@@ -19,7 +19,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_credit, rate_limit, model_not_found,
+// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -140,6 +140,12 @@ type Usage = { in?: number; out?: number; stop?: string };
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
 function failKind(status: number, text: string): string {
   const t = text.toLowerCase();
+  // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
+  // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
+  // "GenerateRequestsPerDayPerProjectPerModel-FreeTier"; Qwen says "free tier ... exhausted".
+  const perMinute = /per ?minute/.test(t), perDay = /per ?day/.test(t);
+  if (/free.?tier|free allocated quota|free quota/.test(t)) return perMinute && !perDay ? 'rate_limit' : 'free_quota';
+  if (status === 429 && perMinute && !perDay) return 'rate_limit';
   if (status === 402 || /insufficient|quota|balance|credit|billing|payment|arrear|overdue|good standing/.test(t)) return 'no_credit';
   if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
   if (status === 401 || status === 403) return 'key_rejected';

@@ -21,6 +21,7 @@ function mockFn(body, res) {
     nokey: [500, { error: 'no_key', message: 'The AC_OPENAI_API_KEY secret is not set in Supabase.' }],
     badkey: [502, { error: 'key_rejected', status: 401, message: 'openai answered 401: Incorrect API key provided.' }],
     credit: [502, { error: 'no_credit', status: 429, message: 'openai answered 429: You exceeded your current quota.' }],
+    freeq: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
   };
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
@@ -195,6 +196,14 @@ const server = http.createServer((req, res) => {
   }
   r = await lastReplies(1); assert.match(r[0].body, /partial/); ok('each failure kind shows a plain reason naming the AI, with details');
   assert.ok(await page.locator('.reply').last().locator('.retry').isVisible()); ok('a failed reply offers Retry');
+  await page.selectOption('#prov1', 'gemini');
+  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'freeq');
+  await say('free quota');
+  r = await lastReplies(1);
+  assert.match(r[0].err, /Gemini's free quota for freeq is used up for today\. It resets at midnight US Pacific time: 1600 hrs Singapore/);
+  ok('a used-up free quota says so, and when Gemini resets');
+  await page.selectOption('#prov1', 'openai');
+  await page.selectOption('#model1', '__other__');
   await page.fill('#custom1', 'cut'); await say('cut me');
   const cutNote = await page.locator('.reply').last().locator('.notebox').textContent();
   assert.match(cutNote, /Cut off at the length limit/); ok('a reply cut at the length limit says so');

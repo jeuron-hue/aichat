@@ -308,6 +308,10 @@ function explain(kind, prov, model) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
     case 'key_rejected': return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
     case 'no_credit': return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
+    case 'free_quota':
+      if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
+      if (prov === 'qwen') return `Qwen's free quota for ${model || 'this model'} is used up. Qwen's free quota is per model and does not refill: pick another Qwen model, or turn off "free tier only" in Model Studio to pay per use.`;
+      return `${n}'s free quota is used up. Pick another model, or add billing on ${n}'s developer site.`;
     case 'rate_limit': return `${n} is limiting requests just now. Wait a minute, then press Retry.`;
     case 'model_not_found': return `${n} does not offer the model ${model}, or this key cannot use it. Pick another model.`;
     case 'blocked': return `${n} refused or blocked this request (its content filter).`;
@@ -449,7 +453,7 @@ async function refreshModels(n) {
     delete live[prov];
     const kind = e.kind || 'offline';
     // Say so when the key is the problem; other list failures leave the suggestions usable.
-    listFail[prov] = ['no_key', 'key_rejected', 'no_credit', 'signin', 'forbidden'].includes(kind) ? explain(kind, prov) : '';
+    listFail[prov] = ['no_key', 'key_rejected', 'no_credit', 'free_quota', 'signin', 'forbidden'].includes(kind) ? explain(kind, prov) : '';
     if (kind === 'signin') renderAuth();
   }
   [1, 2].forEach((k) => { if ($('prov' + k).value === prov) fillModels(k); });
