@@ -60,6 +60,11 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  let monthCalls = 0;
+  await ctx.route('**/rest/v1/rpc/ac_usage_summary', (r) => { monthCalls++; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+    { provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 1000000, tokens_out: 100000, estimated_calls: 0 },
+    { provider: 'qwen', model: 'qwen-mystery', calls: 1, tokens_in: 500, tokens_out: 50, estimated_calls: 1 },
+  ]) }); });
   await ctx.addInitScript((fn) => { window.AC_FN_URL = fn; window.AC_TEST_TOKEN = 'test'; }, base + '/fn');
   const page = await ctx.newPage();
   const errors = [];
@@ -89,6 +94,22 @@ const server = http.createServer((req, res) => {
   b = seen.filter((s) => !s.action).at(-1);
   assert.deepEqual(b.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   ok('single AI keeps its own history');
+
+  // usage meter (Gary, 03/12/26)
+  r = await page.$$eval('.reply .reply-foot .meta', (els) => els.map((e) => e.textContent));
+  assert.match(r[0], /10 in \/ 5 out tokens · US\$0\.0001/); ok('each reply shows its tokens and estimated US$');
+  await page.waitForFunction(() => /US\$6\.00/.test(document.getElementById('usage-btn').textContent), null, { timeout: 5000 });
+  assert.match(await page.textContent('#usage-btn'), /^Chat US\$0\.0003 · \w{3} US\$6\.00$/);
+  ok('usage button shows this chat and the month to date (from Supabase)');
+  await page.click('#usage-btn');
+  const ut = await page.$$eval('#usage-table tbody tr', (trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  assert.deepEqual(ut[0], ['Claude', 'claude-opus-5-5', '20', '10', '0.0003', '1,000,000', '100,000', '6.00']);
+  assert.deepEqual(ut[1], ['Qwen', 'qwen-mystery', '0', '0', '', '~500', '50', 'no price']);
+  assert.match(await page.textContent('#usage-note'), /1 model has no price on file/);
+  assert.match(await page.textContent('#usage'), /Only token counts are kept/);
+  ok('usage table: per model, this chat and month, estimates and unpriced models marked');
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-usage.png') });
+  await page.click('#usage-btn');
 
   // side by side
   await page.click('#add2');
@@ -205,7 +226,7 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(qopts, ['Suggested (live list not loaded)']);
   assert.match(await page.textContent('#note1'), /No API key is set for Qwen\. Add the secret AC_QWEN_API_KEY/);
   ok('a provider whose key is missing says so beside the picker');
-  assert.equal(await page.inputValue('#model1'), 'qwen-max'); assert.equal(await page.isVisible('#custom1'), false);
+  assert.equal(await page.inputValue('#model1'), 'qwen4-max'); assert.equal(await page.isVisible('#custom1'), false);
   ok('no key for a provider: suggested ids still offered');
 
   // nothing about the chat stored in the browser

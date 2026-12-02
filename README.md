@@ -2,7 +2,11 @@
 
 Chat with Claude, ChatGPT, Gemini, DeepSeek or Qwen through their APIs, from Chrome on any PC: https://jeuron-hue.github.io/aichat/
 
-Sign in with your travelboard login. Nothing is saved: the chat ends when you close or reload the tab, and closing the tab signs you out.
+Sign in with your travelboard login. Nothing you or the AIs write is saved: the chat ends when you close or reload the tab, and closing the tab signs you out.
+
+## Usage and cost
+
+The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from list prices noted in the page, so treat them as estimates. The provider's own billing page shows the real charge.
 
 ## Putting in your API keys (once per provider)
 

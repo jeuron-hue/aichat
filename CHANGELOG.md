@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.2.0, 03/12/26 0101 hrs
+- Usage meter. The Usage button shows this chat's cost and the month to date (for example "Chat US$0.0123 · Dec US$1.20"); open it for a table per AI and model with tokens in, tokens out and estimated US$, for this chat and for the month.
+- Each reply shows its tokens and estimated US$. A reply stopped or failed part way is estimated at 4 characters a token and marked ~.
+- Costs are estimates from list prices noted 03/12/26, with links to each provider's billing page for the real charge. A model with no price on file shows tokens and "no price".
+- Month totals are kept in Supabase as token counts only (provider, model, tokens, time), never text: aichat migration 0001 (schema ac, applied 03/12/26) and ac-chat v3, which writes one row per reply as you. Gemini's thinking tokens now count as output, as Google bills them.
+- Qwen's suggested models are now qwen4-max, qwen-plus and qwen3.8-flash (qwen-turbo is not on the current price list).
+
 ## v0.1.1, 03/12/26 0056 hrs
 - When a call fails, the reply card now says which AI failed and why, in plain words: no key set (names the Supabase secret to add), key not accepted, out of credit or over the usage limit, too many requests, unknown model, blocked by the content filter, service down, chat server unreachable, or sign-in expired. The provider's own message shows below as details.
 - A failed or stopped reply has a Retry button.

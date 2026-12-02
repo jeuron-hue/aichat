@@ -4,7 +4,8 @@ SOURCE OF RECORD: aichat, Gary's multi-model API chat (index.html).
 One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen), chat. Optionally call
 in a second AI, either side by side (both answer each message on their own) or as a relay
 (the second AI answers after the first and responds to it). The page holds the chat in
-memory only: nothing is stored anywhere, and closing or reloading the tab ends the chat.
+memory only: no chat text is stored anywhere, and closing or reloading the tab ends the chat.
+The usage meter keeps token counts only (ac.usage, through ac-chat) for the month totals.
 API keys never reach the browser: every call goes through the ac-chat Edge Function in the
 travelboard Supabase project, which holds the keys as AC_* secrets.
 Change history: CHANGELOG.md.
@@ -91,6 +92,19 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 .s2 .slot-tag,.tag2{color:var(--accent-2)}
 .slot select{max-width:240px}
 .custom-id{width:200px}
+.usage-btn{font-size:13px;border-color:var(--line-strong)}
+.usage-btn .key{color:var(--accent);font-weight:500}
+.usage{border-bottom:1px solid var(--line);background:var(--paper-raised);padding:var(--space-3) var(--space-4)}
+.usage-scroll{overflow-x:auto}
+.lb-table{border-collapse:collapse;font-size:13px;min-width:100%}
+.lb-table th,.lb-table td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.lb-table th{font-weight:600;color:var(--ink-muted)}
+.lb-table th.grp{text-align:center;border-bottom:1px solid var(--line-strong)}
+.lb-table .lb-num{text-align:right;font-family:var(--font-mono);font-variant-ligatures:none;font-variant-numeric:tabular-nums}
+.lb-table tfoot td{font-weight:600;border-bottom:0;border-top:1px solid var(--line-strong)}
+.lb-table .lb-key{color:var(--accent)}
+.usage p{margin:var(--space-2) 0 0}
+.usage a{color:var(--accent)}
 .picker-note{font-size:13px;line-height:18px;color:var(--fail);max-width:420px}
 .picker-note:empty{display:none}
 
@@ -142,7 +156,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <body>
 <header class="lb-title-block">
   <div class="title-text">
-    <div class="lb-entry-code" id="entry-code">AC · v0.1.1</div>
+    <div class="lb-entry-code" id="entry-code">AC · v0.2.0</div>
     <h1>AI chat</h1>
   </div>
   <div class="title-tools">
@@ -189,12 +203,33 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
       <button type="button" class="quiet" id="drop2">Remove</button>
     </div>
     <span style="flex:1"></span>
+    <button type="button" class="usage-btn mono" id="usage-btn" aria-expanded="false" aria-controls="usage">Usage</button>
     <button type="button" class="quiet" id="newchat">New chat</button>
   </div>
+  <section class="usage" id="usage" hidden aria-label="Usage and estimated cost">
+    <div class="usage-scroll">
+      <table class="lb-table" id="usage-table">
+        <thead>
+          <tr><th rowspan="2">AI</th><th rowspan="2">Model</th><th colspan="3" class="grp">This chat</th><th colspan="3" class="grp" id="month-head">This month</th></tr>
+          <tr><th class="lb-num">Tokens in</th><th class="lb-num">Tokens out</th><th class="lb-num">Est. US$</th><th class="lb-num">Tokens in</th><th class="lb-num">Tokens out</th><th class="lb-num">Est. US$</th></tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+    </div>
+    <p class="small" id="usage-note"></p>
+    <p class="small">Estimates from list prices noted 03/12/26 (DeepSeek at its peak rate, so on the high side). The real charge is on each provider's billing page:
+      <a href="https://console.anthropic.com/settings/usage" target="_blank" rel="noopener">Claude</a>,
+      <a href="https://platform.openai.com/usage" target="_blank" rel="noopener">ChatGPT</a>,
+      <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">Gemini</a>,
+      <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
+      <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>.
+      Only token counts are kept, never what you or the AIs wrote.</p>
+  </section>
 
   <div id="log" aria-live="polite">
     <div class="empty" id="empty">
-      <p>Pick an AI and type below. Nothing is saved: the chat ends when you close or reload this tab.</p>
+      <p>Pick an AI and type below. Nothing you or the AIs write is saved: the chat ends when you close or reload this tab. Only token counts are kept, for the usage meter.</p>
     </div>
   </div>
 
@@ -216,7 +251,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.2.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -229,8 +264,37 @@ const PROVIDERS = {
   openai: { name: 'ChatGPT', models: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] },
   gemini: { name: 'Gemini', models: ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] },
   deepseek: { name: 'DeepSeek', models: ['deepseek-v4-pro', 'deepseek-flash'] },
-  qwen: { name: 'Qwen', models: ['qwen-max', 'qwen-plus', 'qwen-turbo'] },
+  qwen: { name: 'Qwen', models: ['qwen4-max', 'qwen-plus', 'qwen3.8-flash'] },
 };
+// List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
+// pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
+// non-thinking, first tier; OpenAI terra and luna: the higher of two published figures).
+// A model not listed shows tokens with "no price". Fix a price here and every total,
+// past months included, follows, because only token counts are stored.
+const PRICES = {
+  'claude-fable-5-2': [8, 40], 'claude-fable-5-1': [10, 50], 'claude-fable-5': [10, 50],
+  'claude-opus-5-5': [4, 20], 'claude-opus-5': [5, 25], 'claude-opus-4-8': [5, 25], 'claude-opus-4-7': [5, 25], 'claude-opus-4-6': [5, 25],
+  'claude-sonnet-5-5': [2, 10], 'claude-sonnet-5': [2, 10], 'claude-sonnet-4-6': [3, 15],
+  'claude-haiku-5-5': [0.10, 0.50], 'claude-haiku-4-5': [1, 5],
+  'gpt-6.2-sol': [2, 10], 'gpt-6.2-astra': [8, 40], 'gpt-6.1-terra': [1, 5], 'gpt-6-luna': [0.10, 0.50],
+  'gpt-5.5': [5, 30], 'gpt-5.4': [2.5, 15], 'gpt-5.4-mini': [0.75, 4.5], 'gpt-5.4-nano': [0.20, 1.25],
+  'gemini-4-argon': [4, 20], 'gemini-3.5-flash': [1.5, 9], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3.1-pro-preview': [2, 12],
+  'deepseek-flash': [0.30, 1.20], 'deepseek-v4-flash': [0.30, 1.20], 'deepseek-v4-pro': [1.32, 3.96],
+  'qwen4-max': [1.5, 4.5], 'qwen3.8-max': [2, 6], 'qwen3.7-max': [2.5, 7.5], 'qwen-max': [1.6, 6.4], 'qwen-plus': [0.4, 1.2],
+  'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
+  'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
+};
+function priceOf(model) {
+  return PRICES[model] || PRICES[String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '')] || null;
+}
+function costOf(model, tin, tout) {
+  const p = priceOf(model);
+  return p ? (tin * p[0] + tout * p[1]) / 1e6 : null;
+}
+function usd(x) {
+  if (x == null) return 'no price';
+  return x < 1 ? x.toFixed(4) : x.toFixed(2);
+}
 const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
@@ -304,7 +368,7 @@ async function renderAuth() {
   $('signin').hidden = signedIn;
   $('app').hidden = !signedIn;
   $('signout').hidden = !signedIn;
-  if (signedIn) { refreshModels(1); refreshModels(2); $('input').focus(); }
+  if (signedIn) { refreshModels(1); refreshModels(2); loadMonth(); renderUsage(); $('input').focus(); }
 }
 
 $('signin').addEventListener('submit', async (ev) => {
@@ -531,7 +595,11 @@ function paint(e) {
   nb.textContent = e.note || ''; nb.hidden = !e.note;
   const meta = [];
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
-  if (e.usage && e.usage.in != null) meta.push(`${e.usage.in} in / ${e.usage.out ?? '?'} out tokens`);
+  if (e.usage && e.usage.in != null) {
+    meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in / ${e.usage.out ?? '?'} out tokens`);
+    const c = costOf(e.model, e.usage.in, e.usage.out || 0);
+    if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
+  }
   e.el.querySelector('.meta').textContent = meta.join(' · ');
   e.el.querySelector('.copy').hidden = !(e.text && e.state !== 'streaming' && e.state !== 'waiting');
 }
@@ -600,12 +668,101 @@ async function runReply(e, upto, who) {
     }
   } finally {
     clearTimeout(timer);
+    if (!(e.usage && e.usage.in != null) && e.text) {
+      // Stopped or failed part way: no count from the provider. Estimate as ac-chat does.
+      const body = messagesFor(e.slot, upto, who);
+      const chars = body.reduce((n, m) => n + m.content.length, 0) + (systemFor(e.slot, who) || '').length;
+      e.usage = { in: Math.ceil(chars / 4), out: Math.ceil(e.text.length / 4), est: true };
+    }
     e.ms = performance.now() - t0;
     running.delete(e);
     const stick = nearBottom(); paint(e); if (stick) toBottom();
     renderButtons();
+    renderUsage();
+    if (e.usage) loadMonth();
   }
 }
+
+// ---------- usage meter ----------
+// This chat: from the replies in memory. This month: from ac_usage_summary (token counts
+// that ac-chat writes after each reply; never any text).
+let month = null, monthErr = '';
+function monthStart() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); }
+let monthTimer = null;
+function loadMonth() {
+  clearTimeout(monthTimer);
+  monthTimer = setTimeout(async () => {
+    try {
+      if (!sb) throw new Error('no client');
+      const { data, error } = await sb.rpc('ac_usage_summary', { p_from: monthStart().toISOString() });
+      if (error) throw error;
+      month = data || []; monthErr = '';
+    } catch (err) {
+      monthErr = 'Month totals could not be loaded' + (err && err.message ? ': ' + err.message : '.');
+    }
+    renderUsage();
+  }, 1500); // the function writes the row as the reply ends; give it a moment
+}
+function renderUsage() {
+  const rows = new Map(); // provider|model -> row
+  const row = (prov, model) => {
+    const k = prov + '|' + model;
+    if (!rows.has(k)) rows.set(k, { prov, model, cin: 0, cout: 0, cest: false, min: 0, mout: 0, mest: false });
+    return rows.get(k);
+  };
+  for (const e of log) {
+    if (e.kind !== 'ai' || !e.usage || e.usage.in == null) continue;
+    const r = row(e.prov, e.model);
+    r.cin += e.usage.in; r.cout += e.usage.out || 0; r.cest = r.cest || !!e.usage.est;
+  }
+  for (const m of month || []) {
+    const r = row(m.provider, m.model);
+    r.min += Number(m.tokens_in); r.mout += Number(m.tokens_out); r.mest = r.mest || m.estimated_calls > 0;
+  }
+  let cTot = 0, mTot = 0, unpriced = 0;
+  const tb = $('usage-table').tBodies[0];
+  tb.innerHTML = '';
+  const cell = (tr, text, num, key) => { const td = tr.insertCell(); td.textContent = text; if (num) td.className = 'lb-num' + (key ? ' lb-key' : ''); };
+  for (const r of [...rows.values()].sort((a, b) => (a.prov + a.model).localeCompare(b.prov + b.model))) {
+    const cc = costOf(r.model, r.cin, r.cout), mc = costOf(r.model, r.min, r.mout);
+    if (cc != null) cTot += cc; if (mc != null) mTot += mc;
+    if (priceOf(r.model) == null) unpriced++;
+    const tr = tb.insertRow();
+    cell(tr, PROVIDERS[r.prov] ? PROVIDERS[r.prov].name : r.prov);
+    cell(tr, r.model);
+    cell(tr, (r.cest ? '~' : '') + r.cin.toLocaleString('en-GB'), true);
+    cell(tr, r.cout.toLocaleString('en-GB'), true);
+    const est = (flag, c) => (flag && c != null ? '~' : '') + usd(c);
+    cell(tr, r.cin || r.cout ? est(r.cest, cc) : '', true);
+    cell(tr, (r.mest ? '~' : '') + r.min.toLocaleString('en-GB'), true);
+    cell(tr, r.mout.toLocaleString('en-GB'), true);
+    cell(tr, r.min || r.mout ? est(r.mest, mc) : '', true);
+  }
+  if (!rows.size) { const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 8; td.className = 'small'; td.textContent = 'No usage yet.'; }
+  const tf = $('usage-table').tFoot; tf.innerHTML = '';
+  const tr = tf.insertRow();
+  const t0 = tr.insertCell(); t0.colSpan = 4; t0.textContent = 'Total';
+  cell(tr, usd(cTot), true);
+  const sp = tr.insertCell(); sp.colSpan = 2;
+  cell(tr, month ? usd(mTot) : '', true, true);
+  const mName = monthStart().toLocaleString('en-GB', { month: 'short' });
+  $('month-head').textContent = 'This month (' + monthStart().toLocaleString('en-GB', { month: 'long', year: 'numeric' }) + ')';
+  const notes = [];
+  if (monthErr) notes.push(monthErr);
+  if (unpriced) notes.push(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals.`);
+  if ([...rows.values()].some((r) => r.cest || r.mest)) notes.push('~ marks figures estimated at 4 characters a token, for replies stopped or failed part way.');
+  $('usage-note').textContent = notes.join(' ');
+  $('usage-btn').innerHTML = '';
+  const b = $('usage-btn');
+  b.append('Chat US$' + usd(cTot) + ' · ' + mName + ' ');
+  const k = document.createElement('span'); k.className = 'key'; k.textContent = month ? 'US$' + usd(mTot) : 'US$ -'; b.append(k);
+}
+$('usage-btn').addEventListener('click', () => {
+  const open = $('usage').hidden;
+  $('usage').hidden = !open;
+  $('usage-btn').setAttribute('aria-expanded', String(open));
+  if (open) loadMonth();
+});
 
 function newAi(slot, who, relay) {
   const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), name: who[slot], text: '', state: 'waiting', relay };
@@ -654,9 +811,10 @@ function clearChat() {
   log = [];
   $('log').innerHTML = '';
   const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty';
-  em.innerHTML = '<p>Pick an AI and type below. Nothing is saved: the chat ends when you close or reload this tab.</p>';
+  em.innerHTML = '<p>Pick an AI and type below. Nothing you or the AIs write is saved: the chat ends when you close or reload this tab. Only token counts are kept, for the usage meter.</p>';
   $('log').appendChild(em);
   renderButtons();
+  renderUsage();
 }
 function renderButtons() {
   $('send').hidden = busy();
