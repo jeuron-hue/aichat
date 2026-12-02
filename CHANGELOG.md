@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.2.1, 03/12/26 0122 hrs
+- Gemini now starts on gemini-4-hydrogen, which answers on your key; the flash models were failing (not available to new keys, or overloaded). gemini-4-argon and gemini-3.8-flash stay as suggestions.
+- The usage meter now prices gemini-4-hydrogen at US$1.50 in and US$7.50 out per million tokens (list price, 03/12/26).
+- ac-chat v3 deployed 03/12/26 0122 hrs with v0.2.0 (Supabase version 6).
+
 ## v0.2.0, 03/12/26 0120 hrs
 - Usage meter. The Usage button shows this chat's cost and the month to date (for example "Chat US$0.0123 · Dec US$1.20"); open it for a table per AI and model with tokens in, tokens out and estimated US$, for this chat and for the month.
 - Each reply shows its tokens and estimated US$. A reply stopped or failed part way is estimated at 4 characters a token and marked ~.
