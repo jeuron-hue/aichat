@@ -21,6 +21,8 @@ function mockFn(body, res) {
     nokey: [500, { error: 'no_key', message: 'The AC_OPENAI_API_KEY secret is not set in Supabase.' }],
     badkey: [502, { error: 'key_rejected', status: 401, message: 'openai answered 401: Incorrect API key provided.' }],
     credit: [502, { error: 'no_credit', status: 429, message: 'openai answered 429: You exceeded your current quota.' }],
+    freeq: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }],
+    'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
   };
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
@@ -60,6 +62,11 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  let monthCalls = 0;
+  await ctx.route('**/rest/v1/rpc/ac_usage_summary', (r) => { monthCalls++; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+    { provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 1000000, tokens_out: 100000, estimated_calls: 0 },
+    { provider: 'qwen', model: 'qwen-mystery', calls: 1, tokens_in: 500, tokens_out: 50, estimated_calls: 1 },
+  ]) }); });
   await ctx.addInitScript((fn) => { window.AC_FN_URL = fn; window.AC_TEST_TOKEN = 'test'; }, base + '/fn');
   const page = await ctx.newPage();
   const errors = [];
@@ -89,6 +96,22 @@ const server = http.createServer((req, res) => {
   b = seen.filter((s) => !s.action).at(-1);
   assert.deepEqual(b.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   ok('single AI keeps its own history');
+
+  // usage meter (Gary, 03/12/26)
+  r = await page.$$eval('.reply .reply-foot .meta', (els) => els.map((e) => e.textContent));
+  assert.match(r[0], /10 in \/ 5 out tokens · US\$0\.0001/); ok('each reply shows its tokens and estimated US$');
+  await page.waitForFunction(() => /US\$6\.00/.test(document.getElementById('usage-btn').textContent), null, { timeout: 5000 });
+  assert.match(await page.textContent('#usage-btn'), /^Chat US\$0\.0003 · \w{3} US\$6\.00$/);
+  ok('usage button shows this chat and the month to date (from Supabase)');
+  await page.click('#usage-btn');
+  const ut = await page.$$eval('#usage-table tbody tr', (trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  assert.deepEqual(ut[0], ['Claude', 'claude-opus-5-5', '20', '10', '0.0003', '1,000,000', '100,000', '6.00']);
+  assert.deepEqual(ut[1], ['Qwen', 'qwen-mystery', '0', '0', '', '~500', '50', 'no price']);
+  assert.match(await page.textContent('#usage-note'), /1 model has no price on file/);
+  assert.match(await page.textContent('#usage'), /Only token counts are kept/);
+  ok('usage table: per model, this chat and month, estimates and unpriced models marked');
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-usage.png') });
+  await page.click('#usage-btn');
 
   // side by side
   await page.click('#add2');
@@ -174,6 +197,14 @@ const server = http.createServer((req, res) => {
   }
   r = await lastReplies(1); assert.match(r[0].body, /partial/); ok('each failure kind shows a plain reason naming the AI, with details');
   assert.ok(await page.locator('.reply').last().locator('.retry').isVisible()); ok('a failed reply offers Retry');
+  await page.selectOption('#prov1', 'gemini');
+  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'freeq');
+  await say('free quota');
+  r = await lastReplies(1);
+  assert.match(r[0].err, /Gemini's free quota for freeq is used up for today\. It resets at midnight US Pacific time: 1600 hrs Singapore/);
+  ok('a used-up free quota says so, and when Gemini resets');
+  await page.selectOption('#prov1', 'openai');
+  await page.selectOption('#model1', '__other__');
   await page.fill('#custom1', 'cut'); await say('cut me');
   const cutNote = await page.locator('.reply').last().locator('.notebox').textContent();
   assert.match(cutNote, /Cut off at the length limit/); ok('a reply cut at the length limit says so');
@@ -205,7 +236,7 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(qopts, ['Suggested (live list not loaded)']);
   assert.match(await page.textContent('#note1'), /No API key is set for Qwen\. Add the secret AC_QWEN_API_KEY/);
   ok('a provider whose key is missing says so beside the picker');
-  assert.equal(await page.inputValue('#model1'), 'qwen-max'); assert.equal(await page.isVisible('#custom1'), false);
+  assert.equal(await page.inputValue('#model1'), 'qwen4-max'); assert.equal(await page.isVisible('#custom1'), false);
   ok('no key for a provider: suggested ids still offered');
 
   // nothing about the chat stored in the browser
@@ -217,6 +248,25 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
   assert.equal(await page.$$eval('.reply', (e) => e.length), 0);
   ok('New chat clears the screen');
+
+  // switching AI mid chat: the new AI is told which earlier replies another AI wrote (Gary, 03/12/26)
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await say('first question');
+  await page.selectOption('#prov1', 'openai'); await page.selectOption('#model1', 'gpt-6-luna');
+  await say('second question');
+  let sw = seen.filter((b) => b.messages).at(-1);
+  assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user']);
+  assert.match(sw.messages[1].content, /^\[Claude, claude-haiku-5-5\]: /);
+  assert.match(sw.system || '', /switched AIs/);
+  await page.selectOption('#model1', 'gpt-6-luna'); await say('third question');
+  sw = seen.filter((b) => b.messages).at(-1);
+  assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user', 'assistant', 'user']);
+  ok('after a switch of AI, earlier replies by another AI are labelled, own replies stay its own');
+  await page.selectOption('#model1', 'gpt-5.5'); await say('old model');
+  assert.match(await page.locator('#model1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
+  ok('a model that answers not found is marked not available in the picker');
+  await page.click('#newchat');
 
   // narrow screen, dark theme
   await page.click('[data-theme-set="dark"]');

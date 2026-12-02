@@ -28,11 +28,11 @@ function walk(dir, out = []) {
 const files = walk('');
 
 // ---------- files ----------
-const REQUIRED = ['index.html', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
+const REQUIRED = ['index.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
   'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs'];
 const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll'];
 for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
-const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/'));
+const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/') && !/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/.test(f));
 check(!extra.length, `no unexpected files${extra.length ? ': ' + extra.join(', ') : ''}`);
 
 // ---------- index.html ----------
@@ -66,12 +66,27 @@ check(!leaks.length, `no API key, service_role or sb_secret_ in the repo${leaks.
 // ---------- ac-chat ----------
 const fn = read('supabase/functions/ac-chat/index.ts');
 const envs = [...fn.matchAll(/Deno\.env\.get\(([^)]+)\)/g)].map((m) => m[1]);
-check(envs.length > 0 && envs.every((e) => /^SECRET\[/.test(e)), 'ac-chat reads env only through SECRET');
+check(envs.length > 0 && envs.every((e) => /^SECRET\[/.test(e) || e === "'SUPABASE_URL'"), 'ac-chat reads only the AC_* secrets and SUPABASE_URL');
+const rpcs = [...fn.matchAll(/\/rest\/v1\/([a-z0-9_/]+)/g)].map((m) => m[1]);
+check(rpcs.length === 1 && rpcs[0] === 'rpc/ac_usage_add', 'ac-chat calls only rpc/ac_usage_add in the database');
+check(!/p_text|content:\s*b\.messages|JSON\.stringify\(\{ p_provider[^}]*messages/.test(fn), 'usage row carries no chat text');
+check(/forwards the caller's own JWT/.test(fn) && !/SUPABASE_SERVICE_ROLE|service_role/i.test(fn), 'usage written as the caller, no service key');
 const secretNames = [...fn.matchAll(/'(AC_[A-Z_]+)'/g)].map((m) => m[1]);
 check(secretNames.length === 5 && secretNames.every((s) => /^AC_[A-Z]+_API_KEY$/.test(s)), 'five AC_*_API_KEY secrets');
 check(fn.includes("new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147'])"), 'ac-chat admits only Gary');
 check(/verify_jwt on/.test(fn), 'ac-chat header records verify_jwt on');
-check(!/createClient|\.from\(|\.rpc\(/.test(fn), 'ac-chat touches no database');
+check(!/createClient|\.from\(|\.rpc\(/.test(fn), 'ac-chat uses no Supabase client');
+const pageRpcs = [...html.matchAll(/sb\.rpc\('([a-z_]+)'/g)].map((m) => m[1]);
+check(pageRpcs.length === 1 && pageRpcs[0] === 'ac_usage_summary', 'page reads only ac_usage_summary from the database');
+// migrations: guests in travelboard's project, so only ac objects (aichat CLAUDE.md rule 3)
+for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
+  const sql = read(f).replace(/--.*$/gm, '');
+  const made = [...sql.matchAll(/create\s+(?:or\s+replace\s+)?(schema|table|function|index|view)\s+([a-z0-9_."]+)/gi)].map((m) => [m[1].toLowerCase(), m[2].toLowerCase()]);
+  const okObj = ([k, n]) => (k === 'schema' && n === 'ac') || (k === 'table' && n.startsWith('ac.')) || (k === 'function' && n.startsWith('public.ac_')) || (k === 'index' && n.startsWith('usage_'));
+  check(made.length > 0 && made.every(okObj), `${f} creates only ac objects`);
+  check(!/\b(drop|alter\s+table\s+(?!ac\.)|grant\s+[^;]*\bto\s+anon)\b/i.test(sql) || !/drop|to anon/i.test(sql), `${f} drops nothing and grants nothing to anon`);
+  check(/40d3790a-88d0-44f5-8425-2cedbaa6a147/.test(sql) && /security definer/i.test(sql) && /revoke all on ac\.usage from public, anon, authenticated/.test(sql), `${f}: table closed, definer functions admit only Gary`);
+}
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
 // ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const env = { AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q' };
+const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q' };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -17,6 +17,10 @@ const FAILS = {
   'o-rate': { status: 429, body: '{"error":{"message":"Rate limit reached for requests","type":"requests"}}', want: 'rate_limit' },
   'd-402': { status: 402, body: '{"error":{"message":"Insufficient Balance","type":"unknown_error"}}', want: 'no_credit' },
   'q-401': { status: 401, body: '{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}', want: 'key_rejected' },
+  'g-freeday': { status: 429, body: '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 250","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}', want: 'free_quota' },
+  'g-freemin': { status: 429, body: '{"error":{"code":429,"message":"You exceeded your current quota. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 10","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}]}}', want: 'rate_limit' },
+  'g-paidmin': { status: 429, body: '{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"violations":[{"quotaId":"GenerateContentInputTokensPerModelPerMinute"}]}]}}', want: 'rate_limit' },
+  'q-free': { status: 403, body: '{"error":{"code":"AllocationQuota.FreeTierOnly","message":"The free tier of the model has been exhausted. If you wish to continue access the model on a paid basis, please disable the \\"use free tier only\\" mode in the management console."}}', want: 'free_quota' },
   'q-arrear': { status: 400, body: '{"code":"Arrearage","message":"Access denied, please make sure your account is in good standing."}', want: 'no_credit' },
   'o-404': { status: 404, body: '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', want: 'model_not_found' },
   'g-404': { status: 404, body: '{"error":{"code":404,"message":"models/x is not found for API version v1beta","status":"NOT_FOUND"}}', want: 'model_not_found' },
@@ -34,6 +38,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (url.includes('openai')) return Response.json({ data: [{ id: 'gpt-6.2-sol' }, { id: 'gpt-6-realtime' }, { id: 'text-embedding-4' }, { id: 'tts-2' }] });
     return Response.json({ data: [{ id: 'qwen-max' }, { id: 'deepseek-flash' }] });
   }
+  if (url.includes('/rest/v1/rpc/')) return new Response(null, { status: 204 });
   const fb = FAILS[calls.at(-1).body?.model] ?? Object.entries(FAILS).find(([k]) => url.includes('/models/' + k + ':'))?.[1];
   if (fb) return fb.sse ? sse(fb.sse) : new Response(fb.body, { status: fb.status });
   if (url.includes('anthropic.com')) {
@@ -51,7 +56,8 @@ assert.ok(handler, 'Deno.serve called');
 const jwt = (payload) => 'x.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.y';
 const GARY = jwt({ sub: '40d3790a-88d0-44f5-8425-2cedbaa6a147', role: 'authenticated' });
 const ERIC = jwt({ sub: 'b6489367-7466-4f90-97ae-60b2d63ad242', role: 'authenticated' });
-const post = (body, tok = GARY, origin = 'https://jeuron-hue.github.io') => handler(new Request('https://x/functions/v1/ac-chat', { method: 'POST', headers: { authorization: 'Bearer ' + tok, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+const post = (body, tok = GARY, origin = 'https://jeuron-hue.github.io') => handler(new Request('https://x/functions/v1/ac-chat', { method: 'POST', headers: { authorization: 'Bearer ' + tok, apikey: 'sb_publishable_test', origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+const usageRows = () => calls.filter((c) => c.url.includes('/rest/v1/rpc/ac_usage_add'));
 const lines = async (res) => (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
 const msgs = [{ role: 'user', content: 'hi' }];
 let n = 0; const ok = (m) => { n++; console.log('ok', m); };
@@ -81,6 +87,13 @@ const ab = calls[0].body;
 assert.equal(calls[0].init.headers['x-api-key'], 'k-a'); assert.equal(ab.system, 'S'); assert.equal(ab.stream, true);
 assert.deepEqual(ab.messages, [{ role: 'user', content: '(conversation continues)' }, { role: 'assistant', content: 'a' }, { role: 'user', content: 'u1\n\nu2' }]);
 ok('Claude streams; turns merged and start with user');
+let ur = usageRows();
+assert.equal(ur.length, 1);
+assert.equal(ur[0].url, 'https://ref.supabase.co/rest/v1/rpc/ac_usage_add');
+assert.deepEqual(ur[0].body, { p_provider: 'anthropic', p_model: 'claude-opus-5-5', p_in: 11, p_out: 2, p_estimated: false });
+assert.equal(ur[0].init.headers.authorization, 'Bearer ' + GARY); assert.equal(ur[0].init.headers.apikey, 'sb_publishable_test');
+assert.ok(!JSON.stringify(ur[0].body).includes('u1'), 'no chat text in the usage row');
+ok('usage row written as the caller: provider, model, exact tokens, no text');
 
 calls.length = 0;
 out = await lines(await post({ provider: 'gemini', model: 'gemini-4-argon', system: 'S', messages: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'r' }, { role: 'user', content: 'q2' }] }));
@@ -124,6 +137,12 @@ assert.equal(out.at(-1).stop, 'length'); ok('cut at the length limit reported');
 FAILS['a-midstream'] = { sse: [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'par' } }, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }] };
 out = await lines(await post({ provider: 'anthropic', model: 'a-midstream', messages: msgs }));
 assert.deepEqual(out, [{ t: 'par' }, { error: 'provider_error', message: 'Overloaded' }]); ok('error mid-reply passed on after the partial text');
+ur = usageRows().at(-1);
+assert.deepEqual(ur.body, { p_provider: 'anthropic', p_model: 'a-midstream', p_in: 1, p_out: 1, p_estimated: true });
+ok('a reply that failed part way is recorded as an estimate');
+calls.length = 0;
+await post({ provider: 'openai', model: 'o-quota', messages: msgs });
+assert.equal(usageRows().length, 0); ok('a call refused before any reply records nothing');
 const mlist = await post({ action: 'models', provider: 'qwen' });
 assert.equal(mlist.status, 200);
 

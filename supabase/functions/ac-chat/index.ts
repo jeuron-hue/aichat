@@ -19,8 +19,11 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_credit, rate_limit, model_not_found,
+// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
+//
+// Usage: after each reply the function writes provider, model and token counts (never text)
+// through public.ac_usage_add, as the caller.
 //
 // Change history: CHANGELOG.md in the aichat repo.
 
@@ -137,6 +140,12 @@ type Usage = { in?: number; out?: number; stop?: string };
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
 function failKind(status: number, text: string): string {
   const t = text.toLowerCase();
+  // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
+  // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
+  // "GenerateRequestsPerDayPerProjectPerModel-FreeTier"; Qwen says "free tier ... exhausted".
+  const perMinute = /per ?minute/.test(t), perDay = /per ?day/.test(t);
+  if (/free.?tier|free allocated quota|free quota/.test(t)) return perMinute && !perDay ? 'rate_limit' : 'free_quota';
+  if (status === 429 && perMinute && !perDay) return 'rate_limit';
   if (status === 402 || /insufficient|quota|balance|credit|billing|payment|arrear|overdue|good standing/.test(t)) return 'no_credit';
   if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
   if (status === 401 || status === 403) return 'key_rejected';
@@ -214,7 +223,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (
       else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
     } else if (p === 'gemini') {
       for (const part of j.candidates?.[0]?.content?.parts ?? []) if (part.text && !part.thought) emit(part.text);
-      if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = j.usageMetadata.candidatesTokenCount; }
+      if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0); }
       const fr = j.candidates?.[0]?.finishReason;
       if (fr === 'MAX_TOKENS') usage.stop = 'length';
       else if (fr && fr !== 'STOP' && fr !== 'FINISH_REASON_UNSPECIFIED') usage.stop = 'blocked';
@@ -228,6 +237,25 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (
       if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
     }
+  }
+}
+
+// Write one usage row as the caller, through public.ac_usage_add (migration 0001). The
+// function holds no service key: it forwards the caller's own JWT and the page's apikey.
+async function recordUsage(req: Request, p: Provider, model: string, tin: number, tout: number, estimated: boolean) {
+  const base = Deno.env.get('SUPABASE_URL');
+  const apikey = req.headers.get('apikey');
+  if (!base || !apikey) return;
+  try {
+    const r = await fetch(`${base}/rest/v1/rpc/ac_usage_add`, {
+      method: 'POST',
+      headers: { apikey, authorization: req.headers.get('authorization') ?? '', 'content-type': 'application/json' },
+      body: JSON.stringify({ p_provider: p, p_model: model, p_in: tin, p_out: tout, p_estimated: estimated }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!r.ok) console.error('usage not recorded', r.status, (await r.text()).slice(0, 200));
+  } catch (e) {
+    console.error('usage not recorded', (e as Error).message);
   }
 }
 
@@ -292,11 +320,13 @@ Deno.serve(async (req) => {
 
   const enc = new TextEncoder();
   const usage: Usage = {};
+  let outChars = 0;
+  const inChars = (b.system?.length ?? 0) + (b.messages as Msg[]).reduce((n, m) => n + m.content.length, 0);
   const out = new ReadableStream<Uint8Array>({
     async start(c) {
-      const send = (o: unknown) => c.enqueue(enc.encode(JSON.stringify(o) + '\n'));
+      const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
       try {
-        await readStream(p, res.body!, (t) => send({ t }), usage);
+        await readStream(p, res.body!, (t) => { outChars += t.length; send({ t }); }, usage);
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
@@ -306,6 +336,14 @@ Deno.serve(async (req) => {
           : { error: req.signal.aborted ? 'stream' : failKind(0, (e as Error).message), message: (e as Error).message });
       } finally {
         clearTimeout(timer);
+        // Usage meter (Gary, 03/12/26): one row per reply. When the provider gave no count
+        // (Stop pressed, failure mid-reply), estimate at 4 characters a token and flag it.
+        const exact = usage.in != null && usage.out != null;
+        if (exact || outChars > 0) {
+          const job = recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
+          (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+          await job;
+        }
         try { c.close(); } catch { /* already closed */ }
       }
     },
