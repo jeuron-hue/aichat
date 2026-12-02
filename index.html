@@ -429,13 +429,19 @@ function fillModels(n) {
   $('note' + n).textContent = listFail[prov] || '';
   markUnlisted(n);
 }
+// Models that answered "not found" in this tab. Google still lists some models that a new key
+// cannot use (gemini-2.5-flash, 03/12/26), so the picker marks them once they fail. Kept in
+// page memory only.
+const unavailable = new Set();
 function markUnlisted(n) {
-  // Flag a suggested id the provider does not list (renamed or retired).
+  // Flag a suggested id the provider does not list (renamed or retired), and any model that
+  // failed as not available in this tab.
   const prov = $('prov' + n).value, list = live[prov];
-  if (!list) return;
-  const have = new Set(list.map((m) => m.id));
+  const have = list ? new Set(list.map((m) => m.id)) : null;
   [...$('model' + n).options].forEach((o) => {
-    if (o.value !== OTHER && !have.has(o.value) && !o.textContent.endsWith(' (not listed)')) o.textContent += ' (not listed)';
+    if (o.value === OTHER) return;
+    if (unavailable.has(prov + ':' + o.value)) { if (!o.textContent.endsWith(' (not available)')) o.textContent = o.value + ' (not available)'; }
+    else if (have && !have.has(o.value) && !o.textContent.endsWith(' (not listed)')) o.textContent += ' (not listed)';
   });
 }
 async function refreshModels(n) {
@@ -501,24 +507,37 @@ function names() {
   return two && p1 === p2 ? { 1: n1 + ' (1)', 2: n2 + ' (2)' } : { 1: n1, 2: n2 };
 }
 
-function systemFor(slot, who) {
-  if (!(two && mode === 'relay')) return null;
-  const me = who[slot], other = who[slot === 1 ? 2 : 1];
-  return `You are ${me}, taking part in a three-way chat with Gary (the user) and another AI, ${other}. ` +
-    `Messages from ${other} reach you as user turns that start with "[${other}]:". ` +
-    `Answer Gary, and respond to ${other}'s points where useful: agree, disagree, correct or add. ` +
-    `Do not start your reply with your own name or a label.`;
+// An earlier reply in this slot from a different AI or model (Gary switched AI mid chat).
+const otherAi = (me, e) => e.slot === me.slot && (e.prov !== me.prov || e.model !== me.model);
+const label = (e) => `[${PROVIDERS[e.prov] ? PROVIDERS[e.prov].name : e.prov}, ${e.model}]`;
+
+function systemFor(me, upto, who) {
+  const parts = [];
+  if (two && mode === 'relay') {
+    const slot = me.slot, myName = who[slot], other = who[slot === 1 ? 2 : 1];
+    parts.push(`You are ${myName}, taking part in a three-way chat with Gary (the user) and another AI, ${other}. ` +
+      `Messages from ${other} reach you as user turns that start with "[${other}]:". ` +
+      `Answer Gary, and respond to ${other}'s points where useful: agree, disagree, correct or add. ` +
+      `Do not start your reply with your own name or a label.`);
+  }
+  if (log.slice(0, upto).some((e) => e.kind === 'ai' && e.text && otherAi(me, e))) {
+    parts.push(`Gary switched AIs during this chat. Earlier replies written by other AIs reach you as user turns that start with a label such as "[DeepSeek, deepseek-flash]:". You did not write them. Do not start your reply with a label.`);
+  }
+  return parts.length ? parts.join('\n\n') : null;
 }
 
-// Build the message list one AI sees. Its own replies are assistant turns. In relay mode the
-// other AI's replies come in as labelled user turns; side by side, each AI sees only its own.
-function messagesFor(slot, upto, who) {
+// Build the message list one AI sees. Its own replies are assistant turns. A reply in the same
+// slot from another AI or model (switched mid chat) comes in as a labelled user turn, so the
+// AI knows it did not write it. In relay mode the other slot's replies come in as labelled
+// user turns; side by side, each AI sees only its own slot.
+function messagesFor(me, upto, who) {
   const msgs = [];
   for (const e of log.slice(0, upto)) {
     if (e.kind === 'user') msgs.push({ role: 'user', content: e.text });
     else if (e.state !== 'done' && e.state !== 'stopped') continue;
     else if (!e.text) continue;
-    else if (e.slot === slot) msgs.push({ role: 'assistant', content: e.text });
+    else if (otherAi(me, e)) msgs.push({ role: 'user', content: `${label(e)}: ${e.text}` });
+    else if (e.slot === me.slot) msgs.push({ role: 'assistant', content: e.text });
     else if (e.relay) msgs.push({ role: 'user', content: `[${who[e.slot]}]: ${e.text}` });
   }
   return msgs;
@@ -627,8 +646,8 @@ async function runReply(e, upto, who) {
     requestAnimationFrame(() => { pending = false; const stick = nearBottom(); paint(e); if (stick) toBottom(); });
   };
   try {
-    const body = { provider: e.prov, model: e.model, messages: messagesFor(e.slot, upto, who), max_tokens: MAX_TOKENS };
-    const sys = systemFor(e.slot, who);
+    const body = { provider: e.prov, model: e.model, messages: messagesFor(e, upto, who), max_tokens: MAX_TOKENS };
+    const sys = systemFor(e, upto, who);
     if (sys) body.system = sys;
     const res = await callFn(body, ctl.signal);
     if (!res.ok) {
@@ -669,13 +688,17 @@ async function runReply(e, upto, who) {
       e.error = explain(kind, e.prov, e.model);
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
+      if (kind === 'model_not_found') {
+        unavailable.add(e.prov + ':' + e.model);
+        [1, 2].forEach((n) => { if ($('prov' + n).value === e.prov) markUnlisted(n); });
+      }
     }
   } finally {
     clearTimeout(timer);
     if (!(e.usage && e.usage.in != null) && e.text) {
       // Stopped or failed part way: no count from the provider. Estimate as ac-chat does.
-      const body = messagesFor(e.slot, upto, who);
-      const chars = body.reduce((n, m) => n + m.content.length, 0) + (systemFor(e.slot, who) || '').length;
+      const body = messagesFor(e, upto, who);
+      const chars = body.reduce((n, m) => n + m.content.length, 0) + (systemFor(e, upto, who) || '').length;
       e.usage = { in: Math.ceil(chars / 4), out: Math.ceil(e.text.length / 4), est: true };
     }
     e.ms = performance.now() - t0;

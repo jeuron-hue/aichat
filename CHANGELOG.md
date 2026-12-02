@@ -2,12 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
-## v0.2.0, 03/12/26 0115 hrs
+## v0.2.0, 03/12/26 0120 hrs
 - Usage meter. The Usage button shows this chat's cost and the month to date (for example "Chat US$0.0123 · Dec US$1.20"); open it for a table per AI and model with tokens in, tokens out and estimated US$, for this chat and for the month.
 - Each reply shows its tokens and estimated US$. A reply stopped or failed part way is estimated at 4 characters a token and marked ~.
 - Costs are estimates from list prices noted 03/12/26, with links to each provider's billing page for the real charge. A model with no price on file shows tokens and "no price".
 - Month totals are kept in Supabase as token counts only (provider, model, tokens, time), never text: aichat migration 0001 (schema ac, applied 03/12/26) and ac-chat v3, which writes one row per reply as you. Gemini's thinking tokens now count as output, as Google bills them.
 - A used-up free quota (Gemini, Qwen) now says so: Gemini's says it resets at midnight US Pacific time (1600 hrs Singapore), Qwen's says free quota is per model and does not refill. A per-minute limit on a free tier says wait a minute, not out of credit.
+- When you switch AI part way through a chat, the new AI still reads the whole chat, but replies from the earlier AI now reach it labelled with that AI's name and model (for example "[DeepSeek, deepseek-flash]: ..."), so it no longer takes them as its own.
+- A model that answers "not found" (for example gemini-2.5-flash, which Google still lists but no longer gives new keys) is marked "(not available)" in the picker for the rest of the session.
 - Qwen's suggested models are now qwen4-max, qwen-plus and qwen3.8-flash (qwen-turbo is not on the current price list).
 
 ## v0.1.1, 03/12/26 0056 hrs

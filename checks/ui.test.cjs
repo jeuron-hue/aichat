@@ -22,6 +22,7 @@ function mockFn(body, res) {
     badkey: [502, { error: 'key_rejected', status: 401, message: 'openai answered 401: Incorrect API key provided.' }],
     credit: [502, { error: 'no_credit', status: 429, message: 'openai answered 429: You exceeded your current quota.' }],
     freeq: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }],
+    'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
   };
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
@@ -247,6 +248,25 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
   assert.equal(await page.$$eval('.reply', (e) => e.length), 0);
   ok('New chat clears the screen');
+
+  // switching AI mid chat: the new AI is told which earlier replies another AI wrote (Gary, 03/12/26)
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await say('first question');
+  await page.selectOption('#prov1', 'openai'); await page.selectOption('#model1', 'gpt-6-luna');
+  await say('second question');
+  let sw = seen.filter((b) => b.messages).at(-1);
+  assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user']);
+  assert.match(sw.messages[1].content, /^\[Claude, claude-haiku-5-5\]: /);
+  assert.match(sw.system || '', /switched AIs/);
+  await page.selectOption('#model1', 'gpt-6-luna'); await say('third question');
+  sw = seen.filter((b) => b.messages).at(-1);
+  assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user', 'assistant', 'user']);
+  ok('after a switch of AI, earlier replies by another AI are labelled, own replies stay its own');
+  await page.selectOption('#model1', 'gpt-5.5'); await say('old model');
+  assert.match(await page.locator('#model1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
+  ok('a model that answers not found is marked not available in the picker');
+  await page.click('#newchat');
 
   // narrow screen, dark theme
   await page.click('[data-theme-set="dark"]');
