@@ -13,10 +13,14 @@
 //
 // Reply: a stream of newline-delimited JSON objects:
 //   {"t":"text piece"}                    as the answer arrives
-//   {"done":true,"usage":{"in":n,"out":n}} at the end (usage when the provider gives it)
-//   {"error":"code","message":"..."}      on failure (may follow some text)
+//   {"done":true,"usage":{"in":n,"out":n},"stop":"..."} at the end (usage when the provider
+//                                         gives it; stop only when the reply did not end
+//                                         normally: length, blocked)
+//   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
-// request, 401 not signed in, 403 not allowed, 500 key not set.
+// request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
+// error is one kind: no_key, key_rejected, no_credit, rate_limit, model_not_found,
+// blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Change history: CHANGELOG.md in the aichat repo.
 
@@ -57,7 +61,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
     : { authorization: `Bearer ${key}` };
   const res = await fetch(MODEL_LISTS[p], { headers, signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
-  if (!res.ok) throw new Error(`${p} answered ${res.status}: ${providerMessage(text)}`);
+  if (!res.ok) throw Object.assign(new Error(`${p} answered ${res.status}: ${providerMessage(text)}`), { kind: failKind(res.status, text) });
   const j = JSON.parse(text);
   let list: { id: string; name?: string }[];
   if (p === 'gemini') {
@@ -126,7 +130,22 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number };
+type Usage = { in?: number; out?: number; stop?: string };
+
+// Sort a provider failure into one kind the page can explain in plain words. Providers say
+// "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
+// "Insufficient Balance", OpenAI 429 "insufficient_quota".
+function failKind(status: number, text: string): string {
+  const t = text.toLowerCase();
+  if (status === 402 || /insufficient|quota|balance|credit|billing|payment|arrear|overdue|good standing/.test(t)) return 'no_credit';
+  if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
+  if (status === 401 || status === 403) return 'key_rejected';
+  if (status === 429) return 'rate_limit';
+  if (status === 404 || /model.*(not.*(found|exist|support)|does not exist|invalid)|unknown model|no such model/.test(t)) return 'model_not_found';
+  if (/safety|content.?filter|blocked|inappropriate|data_inspection/.test(t)) return 'blocked';
+  if (status >= 500) return 'provider_down';
+  return 'provider_error';
+}
 
 async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const dec = new TextDecoder();
@@ -187,16 +206,26 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (
     if (p === 'anthropic') {
       if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
       else if (j.type === 'message_start') usage.in = j.message?.usage?.input_tokens;
-      else if (j.type === 'message_delta') usage.out = j.usage?.output_tokens;
+      else if (j.type === 'message_delta') {
+        usage.out = j.usage?.output_tokens;
+        const r = j.delta?.stop_reason;
+        if (r === 'max_tokens') usage.stop = 'length'; else if (r === 'refusal') usage.stop = 'blocked';
+      }
       else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
     } else if (p === 'gemini') {
       for (const part of j.candidates?.[0]?.content?.parts ?? []) if (part.text && !part.thought) emit(part.text);
       if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = j.usageMetadata.candidatesTokenCount; }
+      const fr = j.candidates?.[0]?.finishReason;
+      if (fr === 'MAX_TOKENS') usage.stop = 'length';
+      else if (fr && fr !== 'STOP' && fr !== 'FINISH_REASON_UNSPECIFIED') usage.stop = 'blocked';
+      if (j.promptFeedback?.blockReason) usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
     } else {
       const t = j.choices?.[0]?.delta?.content;
       if (t) emit(t);
       if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; }
+      const fr = j.choices?.[0]?.finish_reason;
+      if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
     }
   }
@@ -233,7 +262,7 @@ Deno.serve(async (req) => {
     try {
       return json(200, { models: await listModels(b.provider, key) });
     } catch (e) {
-      return json(502, { error: 'provider', message: (e as Error).message });
+      return json(502, { error: (e as any).kind ?? 'network', message: (e as Error).message });
     }
   }
   const bad = validate(b);
@@ -258,7 +287,7 @@ Deno.serve(async (req) => {
   if (!res.ok || !res.body) {
     clearTimeout(timer);
     const text = await res.text().catch(() => '');
-    return json(502, { error: 'provider', status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+    return json(502, { error: failKind(res.status, text), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
   }
 
   const enc = new TextEncoder();
@@ -268,12 +297,13 @@ Deno.serve(async (req) => {
       const send = (o: unknown) => c.enqueue(enc.encode(JSON.stringify(o) + '\n'));
       try {
         await readStream(p, res.body!, (t) => send({ t }), usage);
-        send({ done: true, usage });
+        const { stop, ...u } = usage;
+        send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
         const timedOut = ctl.signal.aborted && !req.signal.aborted;
         send(timedOut
           ? { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
-          : { error: 'stream', message: (e as Error).message });
+          : { error: req.signal.aborted ? 'stream' : failKind(0, (e as Error).message), message: (e as Error).message });
       } finally {
         clearTimeout(timer);
         try { c.close(); } catch { /* already closed */ }

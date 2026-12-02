@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.1.1, 03/12/26 0056 hrs
+- When a call fails, the reply card now says which AI failed and why, in plain words: no key set (names the Supabase secret to add), key not accepted, out of credit or over the usage limit, too many requests, unknown model, blocked by the content filter, service down, chat server unreachable, or sign-in expired. The provider's own message shows below as details.
+- A failed or stopped reply has a Retry button.
+- An AI that goes silent ends after 150 s with a message, instead of waiting for ever. An empty reply, or one cut off at the length limit, says so.
+- When a provider's key is missing or not accepted, the model picker says so as soon as you choose that AI.
+- ac-chat v2: sorts each provider's failure into one of these kinds and reports why a reply stopped early.
+
 ## v0.1.0, 03/12/26 0043 hrs
 - First version. Sign in with your travelboard login; pick Claude, ChatGPT, Gemini, DeepSeek or Qwen and a model, and chat. Replies stream in and show time taken and tokens.
 - Call in a second AI: side by side (both answer each message on their own) or AI 2 replies to AI 1, with "Another round" to let them carry on.

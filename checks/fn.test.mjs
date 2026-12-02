@@ -9,6 +9,21 @@ let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
 const calls = [];
+// Provider failures as each provider really words them, keyed by a test model id.
+const FAILS = {
+  'a-401': { status: 401, body: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', want: 'key_rejected' },
+  'g-400key': { status: 400, body: '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}', want: 'key_rejected' },
+  'o-quota': { status: 429, body: '{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota"}}', want: 'no_credit' },
+  'o-rate': { status: 429, body: '{"error":{"message":"Rate limit reached for requests","type":"requests"}}', want: 'rate_limit' },
+  'd-402': { status: 402, body: '{"error":{"message":"Insufficient Balance","type":"unknown_error"}}', want: 'no_credit' },
+  'q-401': { status: 401, body: '{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}', want: 'key_rejected' },
+  'q-arrear': { status: 400, body: '{"code":"Arrearage","message":"Access denied, please make sure your account is in good standing."}', want: 'no_credit' },
+  'o-404': { status: 404, body: '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', want: 'model_not_found' },
+  'g-404': { status: 404, body: '{"error":{"code":404,"message":"models/x is not found for API version v1beta","status":"NOT_FOUND"}}', want: 'model_not_found' },
+  'a-529': { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', want: 'provider_down' },
+  'x-html': { status: 503, body: '<html>Service Unavailable</html>', want: 'provider_down' },
+  'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
+};
 const sse = (events) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const ev of events) c.enqueue(e.encode('data: ' + (typeof ev === 'string' ? ev : JSON.stringify(ev)) + '\n\n')); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
@@ -19,6 +34,8 @@ globalThis.fetch = async (url, init = {}) => {
     if (url.includes('openai')) return Response.json({ data: [{ id: 'gpt-6.2-sol' }, { id: 'gpt-6-realtime' }, { id: 'text-embedding-4' }, { id: 'tts-2' }] });
     return Response.json({ data: [{ id: 'qwen-max' }, { id: 'deepseek-flash' }] });
   }
+  const fb = FAILS[calls.at(-1).body?.model] ?? Object.entries(FAILS).find(([k]) => url.includes('/models/' + k + ':'))?.[1];
+  if (fb) return fb.sse ? sse(fb.sse) : new Response(fb.body, { status: fb.status });
   if (url.includes('anthropic.com')) {
     if (calls.at(-1).body.model === 'bad') return new Response(JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'model: bad' } }), { status: 404 });
     return sse([{ type: 'message_start', message: { usage: { input_tokens: 11 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hel' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'lo' } }, { type: 'message_delta', usage: { output_tokens: 2 } }, { type: 'message_stop' }]);
@@ -87,6 +104,28 @@ ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
 
 const bad = await post({ provider: 'anthropic', model: 'bad', messages: msgs });
 assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: model: bad/); ok('provider error message passed on');
+
+// every failure gets a kind and a message naming the provider and status
+for (const [model, f] of Object.entries(FAILS)) {
+  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', x: 'openai' }[model[0]];
+  const r = await post({ provider: p, model, messages: msgs });
+  assert.equal(r.status, 502, model);
+  const j = await r.json();
+  assert.equal(j.error, f.want, model + ' kind');
+  assert.match(j.message, new RegExp('^' + p + ' answered ' + f.status), model + ' message');
+}
+ok('provider failures sorted: key rejected, no credit, rate limit, model not found, down, blocked');
+FAILS['g-safety'] = { sse: [{ candidates: [{ finishReason: 'SAFETY' }] }] };
+out = await lines(await post({ provider: 'gemini', model: 'g-safety', messages: msgs }));
+assert.deepEqual(out, [{ done: true, usage: {}, stop: 'blocked' }]); ok('Gemini safety stop reported as blocked');
+FAILS['o-len'] = { sse: [{ choices: [{ delta: { content: 'abc' } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }] };
+out = await lines(await post({ provider: 'openai', model: 'o-len', messages: msgs }));
+assert.equal(out.at(-1).stop, 'length'); ok('cut at the length limit reported');
+FAILS['a-midstream'] = { sse: [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'par' } }, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }] };
+out = await lines(await post({ provider: 'anthropic', model: 'a-midstream', messages: msgs }));
+assert.deepEqual(out, [{ t: 'par' }, { error: 'provider_error', message: 'Overloaded' }]); ok('error mid-reply passed on after the partial text');
+const mlist = await post({ action: 'models', provider: 'qwen' });
+assert.equal(mlist.status, 200);
 
 // model lists
 let ml = await (await post({ action: 'models', provider: 'openai' })).json();

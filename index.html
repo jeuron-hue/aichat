@@ -91,6 +91,8 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 .s2 .slot-tag,.tag2{color:var(--accent-2)}
 .slot select{max-width:240px}
 .custom-id{width:200px}
+.picker-note{font-size:13px;line-height:18px;color:var(--fail);max-width:420px}
+.picker-note:empty{display:none}
 
 /* transcript */
 #log{flex:1;overflow-y:auto;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
@@ -122,7 +124,11 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 .body h1,.body h2,.body h3,.body h4{font-size:15px;line-height:20px;margin:var(--space-3) 0 var(--space-1)}
 .cursor::after{content:"";display:inline-block;width:7px;height:14px;background:var(--accent);margin-left:2px;vertical-align:-2px;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.errbox{color:var(--fail);font-size:14px;margin-top:var(--space-1)}
+.errbox{margin-top:var(--space-1);padding:var(--space-2);border:1px solid var(--fail);border-radius:var(--radius-sm)}
+.err-plain{color:var(--fail);font-weight:600;font-size:14px;line-height:20px}
+.err-detail{color:var(--ink-muted);font-size:12px;line-height:16px;margin-top:2px;overflow-wrap:anywhere}
+.err-detail:empty{display:none}
+.notebox{margin-top:var(--space-1);font-size:13px;color:var(--watch)}
 
 /* composer */
 .composer{border-top:1px solid var(--line);background:var(--paper-raised);padding:var(--space-3) var(--space-4);display:flex;gap:var(--space-2);align-items:flex-end}
@@ -136,7 +142,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <body>
 <header class="lb-title-block">
   <div class="title-text">
-    <div class="lb-entry-code" id="entry-code">AC · v0.1.0</div>
+    <div class="lb-entry-code" id="entry-code">AC · v0.1.1</div>
     <h1>AI chat</h1>
   </div>
   <div class="title-tools">
@@ -167,6 +173,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
       <select id="prov1" aria-label="AI 1 provider"></select>
       <select id="model1" aria-label="AI 1 model"></select>
       <input id="custom1" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 1 model id" hidden>
+      <span class="picker-note" id="note1" role="status"></span>
     </div>
     <button type="button" id="add2">Call in a second AI</button>
     <div class="slot s2" id="slot2" hidden>
@@ -174,6 +181,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
       <select id="prov2" aria-label="AI 2 provider"></select>
       <select id="model2" aria-label="AI 2 model"></select>
       <input id="custom2" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 2 model id" hidden>
+      <span class="picker-note" id="note2" role="status"></span>
       <div class="seg" role="group" aria-label="How the two AIs answer">
         <button type="button" data-mode="side" aria-pressed="true">Side by side</button>
         <button type="button" data-mode="relay" aria-pressed="false">AI 2 replies to AI 1</button>
@@ -208,7 +216,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.1.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -223,8 +231,36 @@ const PROVIDERS = {
   deepseek: { name: 'DeepSeek', models: ['deepseek-v4-pro', 'deepseek-flash'] },
   qwen: { name: 'Qwen', models: ['qwen-max', 'qwen-plus', 'qwen-turbo'] },
 };
+const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
+const CLIENT_TIMEOUT_MS = 150_000; // ac-chat ends at 140 s; this catches a call that never answers
+
+// Turn a failure kind from ac-chat into a plain sentence naming the AI (Gary, 03/12/26:
+// a failed key or call must say so, never just stay silent).
+function explain(kind, prov, model) {
+  const n = PROVIDERS[prov] ? PROVIDERS[prov].name : prov, sec = SECRET_NAME[prov];
+  switch (kind) {
+    case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
+    case 'key_rejected': return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
+    case 'no_credit': return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
+    case 'rate_limit': return `${n} is limiting requests just now. Wait a minute, then press Retry.`;
+    case 'model_not_found': return `${n} does not offer the model ${model}, or this key cannot use it. Pick another model.`;
+    case 'blocked': return `${n} refused or blocked this request (its content filter).`;
+    case 'provider_down': return `${n}'s service is down or overloaded. Try again shortly.`;
+    case 'network': return `The chat server could not reach ${n}.`;
+    case 'timeout': return `${n} took longer than 140 s, so the reply was cut off.`;
+    case 'client_timeout': return `No answer from ${n} after 150 s.`;
+    case 'offline': return 'Could not reach the chat server. Check the internet connection, then press Retry.';
+    case 'server': return 'The chat server failed. Press Retry; if it keeps failing, tell Claude the details below.';
+    case 'signin': return 'Your sign-in has run out. Sign in again.';
+    case 'forbidden': return 'This account may not use the chat.';
+    case 'bad_request': return 'The chat sent a request the server would not take.';
+    case 'empty': return `${n} sent back an empty reply.`;
+    default: return `${n} failed.`;
+  }
+}
+class CallError extends Error { constructor(kind, detail) { super(detail || kind); this.kind = kind; } }
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -291,6 +327,7 @@ $('signout').addEventListener('click', async () => {
 
 // ---------- model pickers ----------
 const live = {}; // provider -> [{id,name}] from the provider, kept for this tab only
+const listFail = {}; // provider -> sentence saying why its list did not load
 
 function fillProviders(sel, chosen) {
   sel.innerHTML = '';
@@ -321,6 +358,7 @@ function fillModels(n) {
   else if (want) { sel.value = OTHER; $('custom' + n).value = want === OTHER ? '' : want; }
   else { sel.value = suggested[0]; $('custom' + n).value = ''; }
   $('custom' + n).hidden = sel.value !== OTHER;
+  $('note' + n).textContent = listFail[prov] || '';
   markUnlisted(n);
 }
 function markUnlisted(n) {
@@ -338,12 +376,17 @@ async function refreshModels(n) {
   live[prov] = null; // loading
   try {
     const res = await callFn({ action: 'models', provider: prov });
-    const j = await res.json();
-    if (!res.ok) throw new Error(j.message || res.status);
+    const j = await readJson(res);
+    if (!res.ok) throw new CallError(j.error || 'server', j.message || 'HTTP ' + res.status);
     live[prov] = j.models;
+    delete listFail[prov];
   } catch (e) {
     console.warn('model list', prov, e);
     delete live[prov];
+    const kind = e.kind || 'offline';
+    // Say so when the key is the problem; other list failures leave the suggestions usable.
+    listFail[prov] = ['no_key', 'key_rejected', 'no_credit', 'signin', 'forbidden'].includes(kind) ? explain(kind, prov) : '';
+    if (kind === 'signin') renderAuth();
   }
   [1, 2].forEach((k) => { if ($('prov' + k).value === prov) fillModels(k); });
 }
@@ -415,12 +458,30 @@ function messagesFor(slot, upto, who) {
 
 async function callFn(body, signal) {
   const t = await token();
-  if (!t) { renderAuth(); throw new Error('Signed out. Sign in again.'); }
-  return fetch(FN_URL, {
-    method: 'POST', signal,
-    headers: { authorization: 'Bearer ' + t, apikey: SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  if (!t) { renderAuth(); throw new CallError('signin'); }
+  try {
+    return await fetch(FN_URL, {
+      method: 'POST', signal,
+      headers: { authorization: 'Bearer ' + t, apikey: SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+    throw new CallError('offline', e.message);
+  }
+}
+// The function answers JSON; the Supabase gateway may answer plain text or HTML (expired
+// sign-in, function crashed or over its limits). Turn either into { error, message }.
+async function readJson(res) {
+  const text = await res.text().catch(() => '');
+  let j = null;
+  try { j = JSON.parse(text); } catch { /* not JSON */ }
+  if (j && typeof j === 'object' && !Array.isArray(j)) {
+    if (!res.ok && !j.error) j.error = res.status === 401 ? 'signin' : 'server';
+    if (!res.ok && !j.message) j.message = j.msg || `HTTP ${res.status}`;
+    return j;
+  }
+  return res.ok ? {} : { error: res.status === 401 ? 'signin' : 'server', message: `HTTP ${res.status}: ${text.slice(0, 200)}` };
 }
 
 function md(text) {
@@ -438,14 +499,15 @@ function replyCard(e) {
   const c = document.createElement('div');
   c.className = 'reply r' + e.slot;
   c.innerHTML = '<div class="reply-head"><span class="who"></span><span class="model"></span></div>' +
-    '<div class="body"></div><div class="errbox" hidden></div>' +
-    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button></div>';
+    '<div class="body"></div><div class="errbox" role="alert" hidden><div class="err-plain"></div><div class="err-detail mono"></div></div>' +
+    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button><button type="button" class="quiet retry" hidden>Retry</button></div>';
   c.querySelector('.who').textContent = e.name;
   c.querySelector('.who').classList.add('tag' + e.slot);
   c.querySelector('.model').textContent = e.model;
   c.querySelector('.copy').addEventListener('click', async (ev) => {
     try { await navigator.clipboard.writeText(e.text); ev.target.textContent = 'Copied'; setTimeout(() => (ev.target.textContent = 'Copy'), 1500); } catch { /* blocked */ }
   });
+  c.querySelector('.retry').addEventListener('click', () => { if (!busy()) runReply(e, e.upto, e.who); });
   e.el = c;
   return c;
 }
@@ -460,7 +522,13 @@ function paint(e) {
   if (e.state === 'waiting' || e.state === 'stopped') st.classList.add('watch');
   if (e.state === 'error') st.classList.add('fail');
   const eb = e.el.querySelector('.errbox');
-  eb.hidden = !e.error; eb.textContent = e.error || '';
+  eb.hidden = !e.error;
+  eb.querySelector('.err-plain').textContent = e.error || '';
+  eb.querySelector('.err-detail').textContent = e.detail ? 'Details: ' + e.detail : '';
+  e.el.querySelector('.retry').hidden = !(e.state === 'error' || e.state === 'stopped');
+  let nb = e.el.querySelector('.notebox');
+  if (!nb) { nb = document.createElement('div'); nb.className = 'notebox'; e.el.querySelector('.reply-foot').before(nb); }
+  nb.textContent = e.note || ''; nb.hidden = !e.note;
   const meta = [];
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) meta.push(`${e.usage.in} in / ${e.usage.out ?? '?'} out tokens`);
@@ -471,10 +539,14 @@ function paint(e) {
 function nearBottom() { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; }
 function toBottom() { const l = $('log'); l.scrollTop = l.scrollHeight; }
 
-// Run one AI reply. `upto` is the log length the AI may see (its own entry excluded).
+// Run one AI reply. `upto` is the log length the AI may see (its own entry excluded). Every
+// way a call can end shows on the card: the answer, Stopped, or Failed with a plain reason.
 async function runReply(e, upto, who) {
   const ctl = new AbortController();
-  e.ctl = ctl; running.add(e); renderButtons();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
+  Object.assign(e, { ctl, upto, who, text: '', error: '', detail: '', note: '', usage: null, ms: null });
+  running.add(e); renderButtons();
   e.state = 'waiting'; paint(e);
   const t0 = performance.now();
   let pending = false;
@@ -488,8 +560,8 @@ async function runReply(e, upto, who) {
     if (sys) body.system = sys;
     const res = await callFn(body, ctl.signal);
     if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      throw new Error(j.message || `Error ${res.status}`);
+      const j = await readJson(res);
+      throw new CallError(j.error, j.message);
     }
     e.state = 'streaming'; repaint();
     const reader = res.body.getReader();
@@ -503,17 +575,31 @@ async function runReply(e, upto, who) {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line.trim()) continue;
-        const m = JSON.parse(line);
+        let m;
+        try { m = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
         if (m.t) { e.text += m.t; repaint(); }
-        else if (m.done) { e.usage = m.usage; e.state = 'done'; }
-        else if (m.error) throw new Error(m.message || m.error);
+        else if (m.done) {
+          e.usage = m.usage; e.state = 'done';
+          if (m.stop === 'blocked' && !e.text) throw new CallError('blocked', 'finish reason: blocked');
+          if (m.stop === 'blocked') e.note = 'The reply was stopped by the content filter.';
+          if (m.stop === 'length') e.note = 'Cut off at the length limit.';
+          if (!e.text && !m.stop) throw new CallError('empty', 'no text in the reply');
+        }
+        else if (m.error) throw new CallError(m.error, m.message);
       }
     }
-    if (e.state !== 'done') throw new Error('The reply ended early.');
+    if (e.state !== 'done') throw new CallError('server', 'the reply ended early, with no end marker');
   } catch (err) {
-    if (ctl.signal.aborted) e.state = 'stopped';
-    else { e.state = 'error'; e.error = err.message; }
+    if (ctl.signal.aborted && !timedOut) e.state = 'stopped';
+    else {
+      const kind = timedOut ? 'client_timeout' : (err.kind || 'offline');
+      e.state = 'error';
+      e.error = explain(kind, e.prov, e.model);
+      e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
+      if (kind === 'signin') renderAuth();
+    }
   } finally {
+    clearTimeout(timer);
     e.ms = performance.now() - t0;
     running.delete(e);
     const stick = nearBottom(); paint(e); if (stick) toBottom();
