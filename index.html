@@ -251,7 +251,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -262,7 +262,7 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 const PROVIDERS = {
   anthropic: { name: 'Claude', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
   openai: { name: 'ChatGPT', models: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] },
-  gemini: { name: 'Gemini', models: ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] },
+  gemini: { name: 'Gemini', models: ['gemini-4-hydrogen', 'gemini-4-argon', 'gemini-3.8-flash'] },
   deepseek: { name: 'DeepSeek', models: ['deepseek-v4-pro', 'deepseek-flash'] },
   qwen: { name: 'Qwen', models: ['qwen4-max', 'qwen-plus', 'qwen3.8-flash'] },
 };
@@ -278,7 +278,7 @@ const PRICES = {
   'claude-haiku-5-5': [0.10, 0.50], 'claude-haiku-4-5': [1, 5],
   'gpt-6.2-sol': [2, 10], 'gpt-6.2-astra': [8, 40], 'gpt-6.1-terra': [1, 5], 'gpt-6-luna': [0.10, 0.50],
   'gpt-5.5': [5, 30], 'gpt-5.4': [2.5, 15], 'gpt-5.4-mini': [0.75, 4.5], 'gpt-5.4-nano': [0.20, 1.25],
-  'gemini-4-argon': [4, 20], 'gemini-3.5-flash': [1.5, 9], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3.1-pro-preview': [2, 12],
+  'gemini-4-hydrogen': [1.5, 7.5], 'gemini-4-argon': [4, 20], 'gemini-3.5-flash': [1.5, 9], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3.1-pro-preview': [2, 12],
   'deepseek-flash': [0.30, 1.20], 'deepseek-v4-flash': [0.30, 1.20], 'deepseek-v4-pro': [1.32, 3.96],
   'qwen4-max': [1.5, 4.5], 'qwen3.8-max': [2, 6], 'qwen3.7-max': [2.5, 7.5], 'qwen-max': [1.6, 6.4], 'qwen-plus': [0.4, 1.2],
   'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
