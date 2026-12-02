@@ -251,7 +251,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.2.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -262,7 +262,7 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 const PROVIDERS = {
   anthropic: { name: 'Claude', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
   openai: { name: 'ChatGPT', models: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] },
-  gemini: { name: 'Gemini', models: ['gemini-4-hydrogen', 'gemini-4-argon', 'gemini-3.8-flash'] },
+  gemini: { name: 'Gemini', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.8-flash'] },
   deepseek: { name: 'DeepSeek', models: ['deepseek-v4-pro', 'deepseek-flash'] },
   qwen: { name: 'Qwen', models: ['qwen4-max', 'qwen-plus', 'qwen3.8-flash'] },
 };
@@ -312,6 +312,7 @@ function explain(kind, prov, model) {
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
       if (prov === 'qwen') return `Qwen's free quota for ${model || 'this model'} is used up. Qwen's free quota is per model and does not refill: pick another Qwen model, or turn off "free tier only" in Model Studio to pay per use.`;
       return `${n}'s free quota is used up. Pick another model, or add billing on ${n}'s developer site.`;
+    case 'not_free': return `${model || 'This model'} is not on ${n}'s free tier, so it will not answer until billing is turned on for this key. Pick another model.`;
     case 'rate_limit': return `${n} is limiting requests just now. Wait a minute, then press Retry.`;
     case 'model_not_found': return `${n} does not offer the model ${model}, or this key cannot use it. Pick another model.`;
     case 'blocked': return `${n} refused or blocked this request (its content filter).`;
@@ -683,12 +684,15 @@ async function runReply(e, upto, who) {
   } catch (err) {
     if (ctl.signal.aborted && !timedOut) e.state = 'stopped';
     else {
-      const kind = timedOut ? 'client_timeout' : (err.kind || 'offline');
+      let kind = timedOut ? 'client_timeout' : (err.kind || 'offline');
+      // Gemini answers "limit: 0" on a free-tier quota when the model is not on the free tier
+      // at all (gemini-4-neon, 03/12/26), not when today's allowance ran out.
+      if (kind === 'free_quota' && /\blimit: 0\b/.test(err.message || '')) kind = 'not_free';
       e.state = 'error';
       e.error = explain(kind, e.prov, e.model);
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
-      if (kind === 'model_not_found') {
+      if (kind === 'model_not_found' || kind === 'not_free') {
         unavailable.add(e.prov + ':' + e.model);
         [1, 2].forEach((n) => { if ($('prov' + n).value === e.prov) markUnlisted(n); });
       }

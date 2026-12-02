@@ -21,6 +21,7 @@ function mockFn(body, res) {
     nokey: [500, { error: 'no_key', message: 'The AC_OPENAI_API_KEY secret is not set in Supabase.' }],
     badkey: [502, { error: 'key_rejected', status: 401, message: 'openai answered 401: Incorrect API key provided.' }],
     credit: [502, { error: 'no_credit', status: 429, message: 'openai answered 429: You exceeded your current quota.' }],
+    nofree: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 0, model: nofree' }],
     freeq: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }],
     'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
@@ -203,6 +204,11 @@ const server = http.createServer((req, res) => {
   r = await lastReplies(1);
   assert.match(r[0].err, /Gemini's free quota for freeq is used up for today\. It resets at midnight US Pacific time: 1600 hrs Singapore/);
   ok('a used-up free quota says so, and when Gemini resets');
+  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'nofree');
+  await say('not free');
+  r = await lastReplies(1);
+  assert.match(r[0].err, /nofree is not on Gemini's free tier, so it will not answer until billing is turned on/);
+  ok('a model with no free tier (limit 0) says billing is needed, not "used up"');
   await page.selectOption('#prov1', 'openai');
   await page.selectOption('#model1', '__other__');
   await page.fill('#custom1', 'cut'); await say('cut me');
