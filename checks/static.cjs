@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// aichat static checks. Run from anywhere: node checks/static.cjs
+// - only the expected files are in the repo; every vendor script index.html loads exists
+// - index.html: SOURCE OF RECORD header pointing to CHANGELOG.md; inline script parses;
+//   no em dashes; APP_VERSION is x.y.z; the function URL is ac-chat in the travelboard project
+// - nothing saved: index.html writes no chat text to storage (only ac-theme, ac-prov<n>,
+//   ac-model<n>-<provider> keys) and keeps the auth session in sessionStorage
+// - no API key, service_role or sb_secret_ string anywhere in the repo
+// - ac-chat: reads keys only from AC_* secrets, admits only Gary's user id, verify_jwt noted
+// - CHANGELOG.md (versioning rule, 30/10/26)
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const failures = [], passes = [];
+const check = (ok, msg) => (ok ? passes : failures).push(msg);
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+function walk(dir, out = []) {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    if (e.name === '.git' || e.name === 'node_modules') continue;
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    if (e.isDirectory()) walk(rel, out); else out.push(rel);
+  }
+  return out;
+}
+const files = walk('');
+
+// ---------- files ----------
+const REQUIRED = ['index.html', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
+  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs'];
+const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll'];
+for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
+const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/'));
+check(!extra.length, `no unexpected files${extra.length ? ': ' + extra.join(', ') : ''}`);
+
+// ---------- index.html ----------
+const html = read('index.html');
+check(/^<!doctype html>\s*<!--\s*\nSOURCE OF RECORD/.test(html), 'index.html opens with a SOURCE OF RECORD comment');
+check(/<!--[\s\S]*?CHANGELOG\.md[\s\S]*?-->/.test(html.slice(0, 2000)), 'header points to CHANGELOG.md');
+check(!html.includes('—'), 'no em dashes in index.html');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+check(scripts.length === 1, 'one inline script');
+scripts.forEach((s, i) => { try { new vm.Script(s); check(true, `inline script ${i} parses`); } catch (e) { check(false, `inline script ${i} parses: ${e.message}`); } });
+for (const m of html.matchAll(/<script src="([^"]+)"/g)) {
+  check(!/^https?:/.test(m[1]), `script ${m[1]} served from this repo`);
+  check(files.includes(m[1]), `script ${m[1]} exists`);
+}
+const ver = (html.match(/const APP_VERSION = '(\d+\.\d+\.\d+)';/) || [])[1];
+check(!!ver, 'APP_VERSION is x.y.z');
+check(html.includes("const PROJECT_REF = 'nnnnonspfljdkrxstslw'"), 'project is travelboard (Gary, 02/12/26)');
+check(html.includes("'/functions/v1/ac-chat'"), 'calls ac-chat');
+check(/storage: window\.sessionStorage/.test(html), 'auth session kept in sessionStorage');
+check(!/indexedDB|document\.cookie|sessionStorage\.setItem|localStorage\.setItem\(\s*['"`](?!ac-)/.test(html), 'no IndexedDB, cookies or other storage writes');
+const storeKeys = [...html.matchAll(/store\.set\(([^,]+),/g)].map((m) => m[1].trim());
+const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$/.test(k);
+check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme and AI picks (${storeKeys.join(' | ')})`);
+check(/localStorage\.setItem\('ac-' \+ k, v\)/.test(html), 'store writes only ac- keys');
+
+// ---------- secrets ----------
+const KEYISH = /sk-ant-[A-Za-z0-9_-]{10,}|sk-(proj-)?[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|sb_secret_|service_role/;
+const leaks = files.filter((f) => !f.startsWith('vendor/') && f !== 'checks/static.cjs' && KEYISH.test(read(f)));
+check(!leaks.length, `no API key, service_role or sb_secret_ in the repo${leaks.length ? ': ' + leaks.join(', ') : ''}`);
+
+// ---------- ac-chat ----------
+const fn = read('supabase/functions/ac-chat/index.ts');
+const envs = [...fn.matchAll(/Deno\.env\.get\(([^)]+)\)/g)].map((m) => m[1]);
+check(envs.length > 0 && envs.every((e) => /^SECRET\[/.test(e)), 'ac-chat reads env only through SECRET');
+const secretNames = [...fn.matchAll(/'(AC_[A-Z_]+)'/g)].map((m) => m[1]);
+check(secretNames.length === 5 && secretNames.every((s) => /^AC_[A-Z]+_API_KEY$/.test(s)), 'five AC_*_API_KEY secrets');
+check(fn.includes("new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147'])"), 'ac-chat admits only Gary');
+check(/verify_jwt on/.test(fn), 'ac-chat header records verify_jwt on');
+check(!/createClient|\.from\(|\.rpc\(/.test(fn), 'ac-chat touches no database');
+check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
+
+// ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------
+// Every heading is "## <version>, dd/mm/yy HHMM hrs" with an optional ", <label>"; the
+// version is vX.Y.Z, a legacy vN, or Brief. Newest first: the top entry is the current
+// APP_VERSION, x.y.z versions strictly fall, times never rise going down, and every entry
+// has at least one "- " change line.
+function changelogProblems(text, appVersion) {
+  const probs = [];
+  const heads = [];
+  const lines = text.split('\n');
+  lines.forEach((l, i) => { if (l.startsWith('## ')) heads.push(i); });
+  if (!heads.length) return ['no entries'];
+  const cmp = (a, b) => { for (let k = 0; k < 3; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; };
+  let prevVer = null, prevStamp = null;
+  heads.forEach((h, n) => {
+    const m = lines[h].match(/^## (v\d+\.\d+\.\d+|v\d+|Brief), (\d\d)\/(\d\d)\/(\d\d) (\d\d)(\d\d) hrs(, .+)?$/);
+    if (!m) { probs.push(`heading not "## vX.Y.Z, dd/mm/yy HHMM hrs": ${lines[h]}`); return; }
+    const [, label, dd, mo, yy, hh, mi] = m;
+    if (+dd < 1 || +dd > 31 || +mo < 1 || +mo > 12 || +hh > 23 || +mi > 59) probs.push(`bad date or time: ${lines[h]}`);
+    if (n === 0 && label !== 'v' + appVersion) probs.push(`newest entry ${label} is not the current version v${appVersion}`);
+    const stamp = yy + mo + dd + hh + mi;
+    if (prevStamp && stamp > prevStamp) probs.push(`${label} is later than the entry above it`);
+    prevStamp = stamp;
+    const xyz = label.match(/^v(\d+)\.(\d+)\.(\d+)$/);
+    if (xyz) {
+      const v = xyz.slice(1).map(Number);
+      if (prevVer && cmp(v, prevVer) >= 0) probs.push(`${label} is not below the version above it`);
+      prevVer = v;
+    }
+    const body = lines.slice(h + 1, heads[n + 1] ?? lines.length);
+    if (!body.some((l) => l.startsWith('- '))) probs.push(`${label} has no "- " change line`);
+  });
+  return probs;
+}
+const cl = changelogProblems(read('CHANGELOG.md'), ver);
+check(!cl.length, `CHANGELOG.md${cl.length ? ': ' + cl.join('; ') : ' entries in order, newest is the current version'}`);
+
+console.log(passes.map((p) => 'pass  ' + p).join('\n'));
+if (failures.length) { console.log(failures.map((f) => 'FAIL  ' + f).join('\n')); process.exit(1); }
+console.log(`\n${passes.length} passed`);

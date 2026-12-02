@@ -1,0 +1,600 @@
+<!doctype html>
+<!--
+SOURCE OF RECORD: aichat, Gary's multi-model API chat (index.html).
+One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen), chat. Optionally call
+in a second AI, either side by side (both answer each message on their own) or as a relay
+(the second AI answers after the first and responds to it). The page holds the chat in
+memory only: nothing is stored anywhere, and closing or reloading the tab ends the chat.
+API keys never reach the browser: every call goes through the ac-chat Edge Function in the
+travelboard Supabase project, which holds the keys as AC_* secrets.
+Change history: CHANGELOG.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AI chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --paper:#F7F8F6; --paper-raised:#FFFFFF; --line:#DDE3E6; --line-strong:#7A8A94;
+  --ink:#1E2A33; --ink-muted:#5B6B75;
+  --accent:#1F6F8B; --accent-soft:#E3EEF2; --on-accent:#FFFFFF;
+  --accent-2:#7B4B94; --accent-2-soft:#F1E9F5;
+  --accent-3:#A0522D; --accent-3-soft:#F6E7DE;
+  --pass:#2E7D4F; --watch:#B7791F; --fail:#B23A3A;
+  --font-sans:"Source Sans 3",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,monospace;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-10:40px;
+  --radius-sm:4px; --radius-md:6px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#182026; --paper-raised:#222C33; --line:#34414A; --line-strong:#6E7D87;
+  --ink:#E8EDF0; --ink-muted:#9BAAB3;
+  --accent:#66BAD6; --accent-soft:#1E3A45; --on-accent:#0E1B1F;
+  --accent-2:#C49AD8; --accent-2-soft:#36283F;
+  --accent-3:#E09A72; --accent-3-soft:#3F2A1F;
+  --pass:#5BBF85; --watch:#E0A84A; --fail:#E57373;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --paper:#182026; --paper-raised:#222C33; --line:#34414A; --line-strong:#6E7D87;
+  --ink:#E8EDF0; --ink-muted:#9BAAB3;
+  --accent:#66BAD6; --accent-soft:#1E3A45; --on-accent:#0E1B1F;
+  --accent-2:#C49AD8; --accent-2-soft:#36283F;
+  --accent-3:#E09A72; --accent-3-soft:#3F2A1F;
+  --pass:#5BBF85; --watch:#E0A84A; --fail:#E57373;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:15px/22px var(--font-sans);display:flex;flex-direction:column}
+.mono,code,pre,kbd{font-family:var(--font-mono);font-variant-ligatures:none;font-variant-numeric:tabular-nums}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:36px;padding:0 var(--space-3);border:1px solid var(--line-strong);background:var(--paper-raised);border-radius:var(--radius-sm);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.quiet{border-color:transparent;background:transparent;color:var(--ink-muted)}
+button.quiet:hover{color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+select,input[type=email],input[type=password],input[type=text],textarea{background:var(--paper-raised);border:1px solid var(--line-strong);border-radius:var(--radius-sm);min-height:36px;padding:0 var(--space-2)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none !important}
+.small{font-size:13px;line-height:18px;color:var(--ink-muted)}
+.err{color:var(--fail)}
+
+/* title block: graph paper, once */
+.lb-title-block{background-color:var(--paper-raised);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:12px 12px;border-bottom:1px solid var(--line);padding:var(--space-3) var(--space-4);display:flex;align-items:flex-end;gap:var(--space-4);flex-wrap:wrap}
+.lb-entry-code{font:11px/14px var(--font-mono);color:var(--accent);font-variant-ligatures:none;letter-spacing:.02em}
+.lb-title-block h1{font-size:22px;line-height:28px;font-weight:600;margin:2px 0 0}
+.title-text{flex:1 1 auto;min-width:160px}
+.title-tools{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:var(--radius-sm);overflow:hidden;background:var(--paper-raised)}
+.seg button{border:0;border-radius:0;min-height:30px;font-size:13px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink);font-weight:600}
+
+/* sign in */
+#signin{max-width:360px;margin:var(--space-10) auto;padding:var(--space-6);background:var(--paper-raised);border:1px solid var(--line);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:var(--space-3)}
+#signin h2{font-size:18px;line-height:24px;margin:0}
+
+/* controls */
+#app{flex:1;display:flex;flex-direction:column;min-height:0}
+.controls{border-bottom:1px solid var(--line);background:var(--paper);padding:var(--space-2) var(--space-4);display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);align-items:center}
+.slot{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.slot-tag{font:500 12px/16px var(--font-mono);padding:2px 6px;border:1px solid currentColor;border-radius:var(--radius-sm);font-variant-ligatures:none}
+.s1 .slot-tag,.tag1{color:var(--accent)}
+.s2 .slot-tag,.tag2{color:var(--accent-2)}
+.slot select{max-width:240px}
+.custom-id{width:200px}
+
+/* transcript */
+#log{flex:1;overflow-y:auto;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.empty{margin:auto;text-align:center;color:var(--ink-muted);max-width:420px}
+.turn-user{align-self:flex-end;max-width:min(760px,92%);background:var(--accent-soft);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);white-space:pre-wrap;overflow-wrap:anywhere}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3);align-items:start}
+@media (max-width:760px){.pair{grid-template-columns:1fr}}
+.reply{background:var(--paper-raised);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-md);padding:var(--space-3);max-width:100%;min-width:0}
+.reply.r2{border-left-color:var(--accent-2)}
+.single .reply,.relay .reply{max-width:min(860px,100%)}
+.reply-head{display:flex;gap:var(--space-2);align-items:baseline;flex-wrap:wrap;margin-bottom:var(--space-1)}
+.reply-head .who{font-weight:600}
+.reply-head .model{font:12px/16px var(--font-mono);color:var(--ink-muted);font-variant-ligatures:none}
+.reply-foot{display:flex;gap:var(--space-3);align-items:center;margin-top:var(--space-2);font:12px/16px var(--font-mono);color:var(--ink-muted);font-variant-ligatures:none;flex-wrap:wrap}
+.reply-foot button{min-height:28px;font:13px var(--font-sans)}
+.status{font:600 12px/16px var(--font-sans)}
+.status.watch{color:var(--watch)} .status.fail{color:var(--fail)}
+.body{overflow-wrap:anywhere}
+.body > :first-child{margin-top:0} .body > :last-child{margin-bottom:0}
+.body p,.body ul,.body ol{margin:0 0 var(--space-2)}
+.body pre{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--space-2);overflow-x:auto;font-size:13.5px;line-height:20px}
+.body code{font-size:13.5px;background:var(--paper);padding:0 3px;border-radius:3px}
+.body pre code{background:none;padding:0}
+.body table{border-collapse:collapse;margin:0 0 var(--space-2);display:block;overflow-x:auto}
+.body th,.body td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;font-size:14px}
+.body th{font-weight:600}
+.body a{color:var(--accent)}
+.body blockquote{margin:0 0 var(--space-2);padding-left:var(--space-3);border-left:3px solid var(--line-strong);color:var(--ink-muted)}
+.body h1,.body h2,.body h3,.body h4{font-size:15px;line-height:20px;margin:var(--space-3) 0 var(--space-1)}
+.cursor::after{content:"";display:inline-block;width:7px;height:14px;background:var(--accent);margin-left:2px;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.errbox{color:var(--fail);font-size:14px;margin-top:var(--space-1)}
+
+/* composer */
+.composer{border-top:1px solid var(--line);background:var(--paper-raised);padding:var(--space-3) var(--space-4);display:flex;gap:var(--space-2);align-items:flex-end}
+.composer textarea{flex:1;min-height:44px;max-height:40vh;padding:var(--space-2);resize:none;line-height:22px}
+.composer .btns{display:flex;flex-direction:column;gap:var(--space-1)}
+.composer button{min-height:44px}
+.hint{padding:0 var(--space-4) var(--space-2);background:var(--paper-raised)}
+@media (max-width:560px){.slot select{max-width:52vw}.lb-title-block{padding:var(--space-2) var(--space-4)}}
+</style>
+</head>
+<body>
+<header class="lb-title-block">
+  <div class="title-text">
+    <div class="lb-entry-code" id="entry-code">AC · v0.1.0</div>
+    <h1>AI chat</h1>
+  </div>
+  <div class="title-tools">
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="auto" aria-pressed="true">Auto</button>
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+    </div>
+    <button type="button" class="quiet" id="signout" hidden>Sign out</button>
+  </div>
+</header>
+
+<form id="signin" hidden>
+  <h2>Sign in</h2>
+  <p class="small">Use your travelboard sign-in. Closing this tab signs you out.</p>
+  <label class="small" for="email">Email</label>
+  <input id="email" type="email" autocomplete="username" required>
+  <label class="small" for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button class="primary" type="submit">Sign in</button>
+  <p class="err small" id="signin-err" aria-live="polite"></p>
+</form>
+
+<main id="app" hidden>
+  <div class="controls">
+    <div class="slot s1" id="slot1">
+      <span class="slot-tag">AI 1</span>
+      <select id="prov1" aria-label="AI 1 provider"></select>
+      <select id="model1" aria-label="AI 1 model"></select>
+      <input id="custom1" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 1 model id" hidden>
+    </div>
+    <button type="button" id="add2">Call in a second AI</button>
+    <div class="slot s2" id="slot2" hidden>
+      <span class="slot-tag">AI 2</span>
+      <select id="prov2" aria-label="AI 2 provider"></select>
+      <select id="model2" aria-label="AI 2 model"></select>
+      <input id="custom2" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 2 model id" hidden>
+      <div class="seg" role="group" aria-label="How the two AIs answer">
+        <button type="button" data-mode="side" aria-pressed="true">Side by side</button>
+        <button type="button" data-mode="relay" aria-pressed="false">AI 2 replies to AI 1</button>
+      </div>
+      <button type="button" class="quiet" id="drop2">Remove</button>
+    </div>
+    <span style="flex:1"></span>
+    <button type="button" class="quiet" id="newchat">New chat</button>
+  </div>
+
+  <div id="log" aria-live="polite">
+    <div class="empty" id="empty">
+      <p>Pick an AI and type below. Nothing is saved: the chat ends when you close or reload this tab.</p>
+    </div>
+  </div>
+
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="Message" aria-label="Message"></textarea>
+    <div class="btns">
+      <button type="button" class="primary" id="send">Send</button>
+      <button type="button" id="stop" hidden>Stop</button>
+    </div>
+  </div>
+  <div class="hint small">
+    <span>Enter sends, Shift+Enter for a new line.</span>
+    <button type="button" class="quiet" id="again" hidden>Another round between the two AIs</button>
+  </div>
+</main>
+
+<script src="vendor/supabase-js-2.117.2.umd.js"></script>
+<script src="vendor/marked-18.2.1.umd.js"></script>
+<script src="vendor/purify-3.4.18.min.js"></script>
+<script>
+'use strict';
+const APP_VERSION = '0.1.0';
+const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
+const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
+const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
+
+// Providers and suggested models (02/12/26). The list each provider reports live, with
+// the account's own key, replaces these once loaded; "Other model id" takes any id.
+const PROVIDERS = {
+  anthropic: { name: 'Claude', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
+  openai: { name: 'ChatGPT', models: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] },
+  gemini: { name: 'Gemini', models: ['gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] },
+  deepseek: { name: 'DeepSeek', models: ['deepseek-v4-pro', 'deepseek-flash'] },
+  qwen: { name: 'Qwen', models: ['qwen-max', 'qwen-plus', 'qwen-turbo'] },
+};
+const OTHER = '__other__';
+const MAX_TOKENS = 8000;
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem('ac-' + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('ac-' + k, v); } catch { /* private window */ } },
+};
+
+// ---------- theme (the only things kept in the browser: theme and the AI picks) ----------
+function applyTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === (t || 'auto'))));
+}
+applyTheme(store.get('theme') || 'auto');
+document.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => {
+  store.set('theme', b.dataset.themeSet); applyTheme(b.dataset.themeSet);
+}));
+
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} · ${p(d.getHours())}${p(d.getMinutes())} hrs`;
+}
+$('entry-code').textContent = `AC · v${APP_VERSION} · ${stamp()}`;
+
+// ---------- auth: session kept in sessionStorage, so closing the tab signs out ----------
+let sb = null;
+try {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'ac-auth', storage: window.sessionStorage },
+  });
+} catch (e) { console.error('supabase client failed to load', e); }
+
+async function token() {
+  if (window.AC_TEST_TOKEN) return window.AC_TEST_TOKEN;
+  const { data } = await sb.auth.getSession();
+  return data.session ? data.session.access_token : null;
+}
+
+async function renderAuth() {
+  const signedIn = !!(await token().catch(() => null));
+  $('signin').hidden = signedIn;
+  $('app').hidden = !signedIn;
+  $('signout').hidden = !signedIn;
+  if (signedIn) { refreshModels(1); refreshModels(2); $('input').focus(); }
+}
+
+$('signin').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('signin-err').textContent = '';
+  if (!sb) { $('signin-err').textContent = 'The sign-in library failed to load. Reload the page.'; return; }
+  let email = $('email').value.trim();
+  if (!email.includes('@')) email += '@travelboard.local';
+  const { error } = await sb.auth.signInWithPassword({ email, password: $('password').value });
+  if (error) { $('signin-err').textContent = error.message; return; }
+  $('password').value = '';
+  renderAuth();
+});
+$('signout').addEventListener('click', async () => {
+  if (hasChat() && !window.confirm('Sign out and end this chat?')) return;
+  stopAll(); clearChat();
+  if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  renderAuth();
+});
+
+// ---------- model pickers ----------
+const live = {}; // provider -> [{id,name}] from the provider, kept for this tab only
+
+function fillProviders(sel, chosen) {
+  sel.innerHTML = '';
+  for (const [k, p] of Object.entries(PROVIDERS)) sel.add(new Option(p.name, k, false, k === chosen));
+}
+function fillModels(n) {
+  const prov = $('prov' + n).value, sel = $('model' + n);
+  // Keep the current pick when only the list refreshed; on a provider change use the last
+  // pick for that provider, else its first suggestion.
+  const cur = sel.dataset.prov === prov ? (sel.value === OTHER ? $('custom' + n).value.trim() || OTHER : sel.value) : null;
+  const want = cur || store.get(`model${n}-${prov}`);
+  sel.dataset.prov = prov;
+  sel.innerHTML = '';
+  const suggested = PROVIDERS[prov].models;
+  const list = live[prov];
+  const og1 = document.createElement('optgroup'); og1.label = list ? 'Suggested' : 'Suggested (live list not loaded)';
+  suggested.forEach((id) => og1.appendChild(new Option(id, id)));
+  sel.appendChild(og1);
+  if (list) {
+    const og2 = document.createElement('optgroup'); og2.label = 'All from ' + PROVIDERS[prov].name;
+    list.filter((m) => !suggested.includes(m.id)).sort((a, b) => a.id.localeCompare(b.id))
+      .forEach((m) => og2.appendChild(new Option(m.id, m.id)));
+    sel.appendChild(og2);
+  }
+  sel.add(new Option('Other model id...', OTHER));
+  const ids = [...sel.options].map((o) => o.value);
+  if (want && ids.includes(want)) sel.value = want;
+  else if (want) { sel.value = OTHER; $('custom' + n).value = want === OTHER ? '' : want; }
+  else { sel.value = suggested[0]; $('custom' + n).value = ''; }
+  $('custom' + n).hidden = sel.value !== OTHER;
+  markUnlisted(n);
+}
+function markUnlisted(n) {
+  // Flag a suggested id the provider does not list (renamed or retired).
+  const prov = $('prov' + n).value, list = live[prov];
+  if (!list) return;
+  const have = new Set(list.map((m) => m.id));
+  [...$('model' + n).options].forEach((o) => {
+    if (o.value !== OTHER && !have.has(o.value) && !o.textContent.endsWith(' (not listed)')) o.textContent += ' (not listed)';
+  });
+}
+async function refreshModels(n) {
+  const prov = $('prov' + n).value;
+  if (live[prov] !== undefined) { fillModels(n); return; }
+  live[prov] = null; // loading
+  try {
+    const res = await callFn({ action: 'models', provider: prov });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.message || res.status);
+    live[prov] = j.models;
+  } catch (e) {
+    console.warn('model list', prov, e);
+    delete live[prov];
+  }
+  [1, 2].forEach((k) => { if ($('prov' + k).value === prov) fillModels(k); });
+}
+function modelOf(n) {
+  const v = $('model' + n).value;
+  return v === OTHER ? $('custom' + n).value.trim() : v;
+}
+function setupSlot(n, defProv) {
+  fillProviders($('prov' + n), store.get('prov' + n) || defProv);
+  fillModels(n);
+  $('prov' + n).addEventListener('change', () => { store.set('prov' + n, $('prov' + n).value); fillModels(n); refreshModels(n); });
+  $('model' + n).addEventListener('change', () => {
+    $('custom' + n).hidden = $('model' + n).value !== OTHER;
+    if ($('model' + n).value !== OTHER) store.set(`model${n}-${$('prov' + n).value}`, $('model' + n).value);
+    else $('custom' + n).focus();
+  });
+  $('custom' + n).addEventListener('change', () => store.set(`model${n}-${$('prov' + n).value}`, $('custom' + n).value.trim()));
+}
+setupSlot(1, 'anthropic');
+setupSlot(2, 'openai');
+
+// ---------- second AI and mode ----------
+let two = false, mode = 'side';
+function renderSlots() {
+  $('slot2').hidden = !two;
+  $('add2').hidden = two;
+  document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  $('again').hidden = !(two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy());
+}
+$('add2').addEventListener('click', () => { two = true; renderSlots(); refreshModels(2); });
+$('drop2').addEventListener('click', () => { two = false; renderSlots(); });
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; renderSlots(); }));
+
+// ---------- the chat (memory only) ----------
+// log entries: {kind:'user', text} or {kind:'ai', slot, prov, model, name, text, state, ...}
+let log = [];
+const running = new Set();
+const busy = () => running.size > 0;
+const hasChat = () => log.length > 0;
+
+function names() {
+  const p1 = $('prov1').value, p2 = $('prov2').value;
+  const n1 = PROVIDERS[p1].name, n2 = PROVIDERS[p2].name;
+  return two && p1 === p2 ? { 1: n1 + ' (1)', 2: n2 + ' (2)' } : { 1: n1, 2: n2 };
+}
+
+function systemFor(slot, who) {
+  if (!(two && mode === 'relay')) return null;
+  const me = who[slot], other = who[slot === 1 ? 2 : 1];
+  return `You are ${me}, taking part in a three-way chat with Gary (the user) and another AI, ${other}. ` +
+    `Messages from ${other} reach you as user turns that start with "[${other}]:". ` +
+    `Answer Gary, and respond to ${other}'s points where useful: agree, disagree, correct or add. ` +
+    `Do not start your reply with your own name or a label.`;
+}
+
+// Build the message list one AI sees. Its own replies are assistant turns. In relay mode the
+// other AI's replies come in as labelled user turns; side by side, each AI sees only its own.
+function messagesFor(slot, upto, who) {
+  const msgs = [];
+  for (const e of log.slice(0, upto)) {
+    if (e.kind === 'user') msgs.push({ role: 'user', content: e.text });
+    else if (e.state !== 'done' && e.state !== 'stopped') continue;
+    else if (!e.text) continue;
+    else if (e.slot === slot) msgs.push({ role: 'assistant', content: e.text });
+    else if (e.relay) msgs.push({ role: 'user', content: `[${who[e.slot]}]: ${e.text}` });
+  }
+  return msgs;
+}
+
+async function callFn(body, signal) {
+  const t = await token();
+  if (!t) { renderAuth(); throw new Error('Signed out. Sign in again.'); }
+  return fetch(FN_URL, {
+    method: 'POST', signal,
+    headers: { authorization: 'Bearer ' + t, apikey: SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function md(text) {
+  return window.DOMPurify.sanitize(window.marked.parse(text, { gfm: true, breaks: false }));
+}
+
+function addUserBubble(text) {
+  $('empty').hidden = true;
+  const d = document.createElement('div');
+  d.className = 'turn-user'; d.textContent = text;
+  $('log').appendChild(d);
+}
+
+function replyCard(e) {
+  const c = document.createElement('div');
+  c.className = 'reply r' + e.slot;
+  c.innerHTML = '<div class="reply-head"><span class="who"></span><span class="model"></span></div>' +
+    '<div class="body"></div><div class="errbox" hidden></div>' +
+    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button></div>';
+  c.querySelector('.who').textContent = e.name;
+  c.querySelector('.who').classList.add('tag' + e.slot);
+  c.querySelector('.model').textContent = e.model;
+  c.querySelector('.copy').addEventListener('click', async (ev) => {
+    try { await navigator.clipboard.writeText(e.text); ev.target.textContent = 'Copied'; setTimeout(() => (ev.target.textContent = 'Copy'), 1500); } catch { /* blocked */ }
+  });
+  e.el = c;
+  return c;
+}
+
+function paint(e) {
+  const body = e.el.querySelector('.body');
+  body.innerHTML = e.text ? md(e.text) : '';
+  body.classList.toggle('cursor', e.state === 'streaming');
+  const st = e.el.querySelector('.status');
+  st.className = 'status';
+  st.textContent = e.state === 'waiting' ? 'Waiting' : e.state === 'stopped' ? 'Stopped' : e.state === 'error' ? 'Failed' : '';
+  if (e.state === 'waiting' || e.state === 'stopped') st.classList.add('watch');
+  if (e.state === 'error') st.classList.add('fail');
+  const eb = e.el.querySelector('.errbox');
+  eb.hidden = !e.error; eb.textContent = e.error || '';
+  const meta = [];
+  if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
+  if (e.usage && e.usage.in != null) meta.push(`${e.usage.in} in / ${e.usage.out ?? '?'} out tokens`);
+  e.el.querySelector('.meta').textContent = meta.join(' · ');
+  e.el.querySelector('.copy').hidden = !(e.text && e.state !== 'streaming' && e.state !== 'waiting');
+}
+
+function nearBottom() { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; }
+function toBottom() { const l = $('log'); l.scrollTop = l.scrollHeight; }
+
+// Run one AI reply. `upto` is the log length the AI may see (its own entry excluded).
+async function runReply(e, upto, who) {
+  const ctl = new AbortController();
+  e.ctl = ctl; running.add(e); renderButtons();
+  e.state = 'waiting'; paint(e);
+  const t0 = performance.now();
+  let pending = false;
+  const repaint = () => {
+    if (pending) return; pending = true;
+    requestAnimationFrame(() => { pending = false; const stick = nearBottom(); paint(e); if (stick) toBottom(); });
+  };
+  try {
+    const body = { provider: e.prov, model: e.model, messages: messagesFor(e.slot, upto, who), max_tokens: MAX_TOKENS };
+    const sys = systemFor(e.slot, who);
+    if (sys) body.system = sys;
+    const res = await callFn(body, ctl.signal);
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.message || `Error ${res.status}`);
+    }
+    e.state = 'streaming'; repaint();
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const m = JSON.parse(line);
+        if (m.t) { e.text += m.t; repaint(); }
+        else if (m.done) { e.usage = m.usage; e.state = 'done'; }
+        else if (m.error) throw new Error(m.message || m.error);
+      }
+    }
+    if (e.state !== 'done') throw new Error('The reply ended early.');
+  } catch (err) {
+    if (ctl.signal.aborted) e.state = 'stopped';
+    else { e.state = 'error'; e.error = err.message; }
+  } finally {
+    e.ms = performance.now() - t0;
+    running.delete(e);
+    const stick = nearBottom(); paint(e); if (stick) toBottom();
+    renderButtons();
+  }
+}
+
+function newAi(slot, who, relay) {
+  const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), name: who[slot], text: '', state: 'waiting', relay };
+  log.push(e);
+  return e;
+}
+
+async function send() {
+  const text = $('input').value.trim();
+  if (!text || busy()) return;
+  if (!modelOf(1) || (two && !modelOf(2))) { $('input').placeholder = 'Type a model id first'; return; }
+  $('input').value = ''; grow();
+  const who = names();
+  log.push({ kind: 'user', text });
+  addUserBubble(text);
+  if (!two) {
+    const upto = log.length;
+    const e = newAi(1, who, false);
+    const wrap = document.createElement('div'); wrap.className = 'single';
+    wrap.appendChild(replyCard(e)); $('log').appendChild(wrap); toBottom();
+    await runReply(e, upto, who);
+  } else if (mode === 'side') {
+    const upto = log.length;
+    const a = newAi(1, who, false), b = newAi(2, who, false);
+    const pair = document.createElement('div'); pair.className = 'pair';
+    pair.append(replyCard(a), replyCard(b)); $('log').appendChild(pair); toBottom();
+    await Promise.all([runReply(a, upto, who), runReply(b, upto, who)]);
+  } else {
+    await relayRound(who, [1, 2]);
+  }
+}
+
+async function relayRound(who, order) {
+  for (const slot of order) {
+    const upto = log.length;
+    const e = newAi(slot, who, true);
+    const wrap = document.createElement('div'); wrap.className = 'relay';
+    wrap.appendChild(replyCard(e)); $('log').appendChild(wrap); toBottom();
+    await runReply(e, upto, who);
+    if (e.state !== 'done') break; // stopped or failed: do not hand on
+  }
+}
+
+function stopAll() { for (const e of running) e.ctl.abort(); }
+function clearChat() {
+  log = [];
+  $('log').innerHTML = '';
+  const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty';
+  em.innerHTML = '<p>Pick an AI and type below. Nothing is saved: the chat ends when you close or reload this tab.</p>';
+  $('log').appendChild(em);
+  renderButtons();
+}
+function renderButtons() {
+  $('send').hidden = busy();
+  $('stop').hidden = !busy();
+  renderSlots();
+}
+
+$('send').addEventListener('click', send);
+$('stop').addEventListener('click', stopAll);
+$('again').addEventListener('click', () => { if (!busy()) relayRound(names(), [1, 2]); });
+$('newchat').addEventListener('click', () => {
+  if (busy()) stopAll();
+  if (hasChat() && !window.confirm('End this chat and start a new one? It is not saved anywhere.')) return;
+  clearChat();
+});
+function grow() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px'; }
+$('input').addEventListener('input', grow);
+$('input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+});
+window.addEventListener('beforeunload', (ev) => { if (hasChat()) { ev.preventDefault(); ev.returnValue = ''; } });
+
+renderSlots();
+renderAuth();
+</script>
+</body>
+</html>

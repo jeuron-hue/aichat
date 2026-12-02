@@ -1,0 +1,47 @@
+# CLAUDE.md: aichat
+
+## What this is
+
+Gary's multi-model API chat: one web page, opened in Chrome from any PC, where he chats with an AI he picks (Claude, ChatGPT, Gemini, DeepSeek, Qwen) through their APIs. He can call in a second AI (two at most), in one of two modes: side by side (both answer each message on their own) or relay (AI 2 answers after AI 1 and responds to it; "Another round" lets them go on).
+
+Separate from Gary's local three-AI group chat room (a different project; never change it from here).
+
+## Hard rules
+
+1. **Nothing saved.** The chat lives in page memory only. No chat text in localStorage, sessionStorage, IndexedDB, cookies or any server table. Closing or reloading the tab ends the chat. The browser keeps only the theme and the last AI picks. The sign-in session sits in sessionStorage, so closing the tab signs out.
+2. **Keys never in the browser.** Every call goes through the Edge Function `ac-chat`, which reads the provider keys from Supabase secrets. No API key in any file in this repo; `checks/static.cjs` fails on key-shaped strings.
+3. **Home: the travelboard Supabase project** (ref `nnnnonspfljdkrxstslw`), by Gary's decision of 02/12/26 (the free org is at its 2-project limit). This is a stated exception to travelboard's own-project rule. Keep everything prefixed: function `ac-chat`, secrets `AC_ANTHROPIC_API_KEY`, `AC_OPENAI_API_KEY`, `AC_GEMINI_API_KEY`, `AC_DEEPSEEK_API_KEY`, `AC_QWEN_API_KEY`. No tables, no migrations, no database access, no change to anything travelboard owns. Never touch the weatherboard project.
+4. **Only Gary.** Sign-in is travelboard's Supabase Auth; `ac-chat` admits only Gary's user id (`ALLOWED_USERS`), not Eric's. verify_jwt stays on.
+5. **Gary enters keys himself** in the Supabase dashboard (README.md has the steps). Never ask him to paste a key into chat.
+
+## Files
+
+- `index.html`: the whole page (markup, styles, script inline). Opens with a SOURCE OF RECORD comment pointing to CHANGELOG.md.
+- `vendor/`: supabase-js, marked, DOMPurify, pinned and served from this repo.
+- `supabase/functions/ac-chat/index.ts`: source of record for the deployed function. Deploy with the Supabase connector, verify_jwt true.
+- `checks/static.cjs`: static gate. `checks/fn.test.mjs`: the function in Node with Deno shimmed and every provider mocked (`node --experimental-strip-types checks/fn.test.mjs`). `checks/ui.test.cjs`: the page in headless Chromium against a mock function.
+
+## Conventions
+
+- Lab Book design system, Core 1 (lab-book-design skill): tokens on `:root`, light and dark, Auto / Light / Dark switch. AI 1 is `accent` (teal), AI 2 is `accent-2` (plum).
+- Dates dd/mm/yy, times 24-hour with hrs, no em dashes in UI copy.
+- Models: a suggested list per provider in `PROVIDERS` in index.html; the page also loads each provider's live list through `ac-chat` (action `models`) and marks a suggestion the provider no longer lists. "Other model id" takes any id.
+- Provider calls: Claude Messages API; Gemini `streamGenerateContent?alt=sse`; ChatGPT, DeepSeek and Qwen (Singapore endpoint `dashscope-intl`) through the OpenAI chat-completions format. Replies stream to the page as newline-delimited JSON.
+
+## Versions and changes
+The same rule runs in every app repo (retouch, filter, travelboard, icantell, aichat), agreed with Gary 30/10/26. The full method is in the version-release skill.
+- Numbers run x.y.z. Patch (z): a fix or retuning, nothing new to learn. Minor (y): something new Gary can do, a finished module, or a visible redesign; the patch goes back to 0. Major (x): 1.0.0 only when Gary declares the app finished after real use; after that x moves only when something old stops working (saved data, a file format). Until then the app stays on 0.x.
+- One version per release. A release is any change to the app that reaches main. Docs-only and test-only work carries no bump and is listed in the next version's entry. A work-in-progress checkpoint does not bump the version; the bump goes in the commit that completes the release.
+- The bump changes APP_VERSION in index.html (the header line reads it), in the release commit, and the commit subject ends with (vX.Y.Z). There is no service worker.
+- CHANGELOG.md gets the version's entry in the same commit, at the top (newest first): a heading `## vX.Y.Z, dd/mm/yy HHMM hrs`, optionally followed by `, <phase>`, giving the date and time the release commit is made, in Singapore time; then one or more `- ` lines saying what changed, in plain words.
+- checks/static.cjs fails if a heading lacks the version, date or time, the newest entry is not the current version, versions or times are out of order, or an entry has no change line.
+- Each release is built on its own branch and merged by Gary through a pull request; GitHub deletes the branch when the pull request is merged. Releases are tagged vX.Y.Z on their commit in main from the rig, in a batch when Gary asks (version-release skill, section 2). A build session stops at the merge.
+- A change to `ac-chat` is deployed when its release merges, and the deployed version is noted in the CHANGELOG entry.
+
+## Deploy
+
+GitHub Pages from `main`, repo root: https://jeuron-hue.github.io/aichat/. `ac-chat` allows that origin and localhost only (CORS).
+
+## Reporting
+
+Short. What was built, what passed, what Gary needs to do.

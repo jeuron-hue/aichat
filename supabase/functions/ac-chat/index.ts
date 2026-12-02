@@ -1,0 +1,285 @@
+// SOURCE OF RECORD: ac-chat, the API chat's key-holding proxy (aichat repo).
+//
+// Lives in the travelboard Supabase project by Gary's decision of 02/12/26 (free plan at its
+// 2-project limit). Kept apart by name: function ac-chat, secrets AC_*, no tables, no
+// database access at all.
+//
+// One call per AI reply. POST { provider, model, system?, messages, max_tokens? } with the
+// signed-in user's JWT (verify_jwt on). Only Gary's user id is allowed. The function calls
+// the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
+//
+// Or POST { action: "models", provider } to list the provider's live model ids, so the page
+// never depends on a hand-kept list: reply { models: [{ id, name? }] }.
+//
+// Reply: a stream of newline-delimited JSON objects:
+//   {"t":"text piece"}                    as the answer arrives
+//   {"done":true,"usage":{"in":n,"out":n}} at the end (usage when the provider gives it)
+//   {"error":"code","message":"..."}      on failure (may follow some text)
+// Errors before the stream starts come back as plain JSON { error, message } with 400 bad
+// request, 401 not signed in, 403 not allowed, 500 key not set.
+//
+// Change history: CHANGELOG.md in the aichat repo.
+
+const ALLOWED_USERS = new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147']); // gary@travelboard.local
+const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
+
+type Msg = { role: 'user' | 'assistant'; content: string };
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen';
+
+const SECRET: Record<Provider, string> = {
+  anthropic: 'AC_ANTHROPIC_API_KEY',
+  openai: 'AC_OPENAI_API_KEY',
+  gemini: 'AC_GEMINI_API_KEY',
+  deepseek: 'AC_DEEPSEEK_API_KEY',
+  qwen: 'AC_QWEN_API_KEY',
+};
+const OPENAI_STYLE: Partial<Record<Provider, string>> = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  deepseek: 'https://api.deepseek.com/chat/completions',
+  qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+};
+
+const MODEL_LISTS: Record<Provider, string> = {
+  anthropic: 'https://api.anthropic.com/v1/models?limit=1000',
+  openai: 'https://api.openai.com/v1/models',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+  deepseek: 'https://api.deepseek.com/models',
+  qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
+};
+// Ids that are not text chat models (images, speech, embeddings and so on).
+const NOT_CHAT = /embed|image|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|vision|-vl|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
+
+async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
+  const headers: Record<string, string> =
+    p === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+    : p === 'gemini' ? { 'x-goog-api-key': key }
+    : { authorization: `Bearer ${key}` };
+  const res = await fetch(MODEL_LISTS[p], { headers, signal: AbortSignal.timeout(20_000) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${p} answered ${res.status}: ${providerMessage(text)}`);
+  const j = JSON.parse(text);
+  let list: { id: string; name?: string }[];
+  if (p === 'gemini') {
+    list = (j.models ?? [])
+      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+      .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }));
+  } else {
+    list = (j.data ?? []).map((m: any) => ({ id: String(m.id), name: m.display_name }));
+  }
+  if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
+  if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
+  return list.filter((m) => !NOT_CHAT.test(m.id));
+}
+
+function cors(req: Request): Record<string, string> {
+  const o = req.headers.get('origin') ?? '';
+  const ok = ALLOWED_ORIGINS.some((r) => r.test(o));
+  return {
+    'Access-Control-Allow-Origin': ok ? o : 'https://jeuron-hue.github.io',
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  };
+}
+
+function userId(req: Request): string | null {
+  // verify_jwt is on, so the gateway has already checked the signature; read the subject.
+  const tok = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const part = tok.split('.')[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)));
+    return p.role === 'authenticated' && typeof p.sub === 'string' ? p.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+// Merge consecutive same-role turns (some providers insist on strict alternation) and make
+// sure the list starts with the user.
+function tidy(messages: Msg[]): Msg[] {
+  const out: Msg[] = [];
+  for (const m of messages) {
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.content += '\n\n' + m.content;
+    else out.push({ role: m.role, content: m.content });
+  }
+  if (out.length && out[0].role !== 'user') out.unshift({ role: 'user', content: '(conversation continues)' });
+  return out;
+}
+
+function validate(b: any): string | null {
+  if (!b || typeof b !== 'object') return 'body must be JSON';
+  if (!(b.provider in SECRET)) return 'unknown provider';
+  if (typeof b.model !== 'string' || !/^[A-Za-z0-9._:\-\/]{1,100}$/.test(b.model)) return 'bad model id';
+  if (b.system != null && (typeof b.system !== 'string' || b.system.length > 20_000)) return 'bad system text';
+  if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
+  let total = 0;
+  for (const m of b.messages) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') return 'bad message';
+    total += m.content.length;
+  }
+  if (total > 800_000) return 'conversation too long for one call';
+  return null;
+}
+
+// Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
+type Usage = { in?: number; out?: number };
+
+async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const dec = new TextDecoder();
+  let buf = '';
+  for await (const chunk of body) {
+    buf += dec.decode(chunk, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).replace(/\r$/, '');
+      buf = buf.slice(i + 1);
+      if (line.startsWith('data:')) yield line.slice(5).trimStart();
+    }
+  }
+  if (buf.startsWith('data:')) yield buf.slice(5).trimStart();
+}
+
+function request(p: Provider, key: string, b: any): { url: string; init: RequestInit } {
+  const msgs = tidy(b.messages as Msg[]);
+  const maxTokens = Math.min(Math.max(Number(b.max_tokens) || 8000, 256), 32_000);
+  if (p === 'anthropic') {
+    return {
+      url: 'https://api.anthropic.com/v1/messages',
+      init: {
+        method: 'POST',
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...(b.system ? { system: b.system } : {}), messages: msgs }),
+      },
+    };
+  }
+  if (p === 'gemini') {
+    return {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(b.model)}:streamGenerateContent?alt=sse`,
+      init: {
+        method: 'POST',
+        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
+          contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+          generationConfig: { maxOutputTokens: maxTokens },
+        }),
+      },
+    };
+  }
+  const all = b.system ? [{ role: 'system', content: b.system }, ...msgs] : msgs;
+  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true } };
+  if (p === 'openai') body.max_completion_tokens = maxTokens; else body.max_tokens = maxTokens;
+  return {
+    url: OPENAI_STYLE[p]!,
+    init: { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) },
+  };
+}
+
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (t: string) => void, usage: Usage) {
+  for await (const data of sseData(body)) {
+    if (!data || data === '[DONE]') continue;
+    let j: any;
+    try { j = JSON.parse(data); } catch { continue; }
+    if (p === 'anthropic') {
+      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
+      else if (j.type === 'message_start') usage.in = j.message?.usage?.input_tokens;
+      else if (j.type === 'message_delta') usage.out = j.usage?.output_tokens;
+      else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
+    } else if (p === 'gemini') {
+      for (const part of j.candidates?.[0]?.content?.parts ?? []) if (part.text && !part.thought) emit(part.text);
+      if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = j.usageMetadata.candidatesTokenCount; }
+      if (j.error) throw new Error(j.error.message ?? 'provider error');
+    } else {
+      const t = j.choices?.[0]?.delta?.content;
+      if (t) emit(t);
+      if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; }
+      if (j.error) throw new Error(j.error.message ?? 'provider error');
+    }
+  }
+}
+
+function providerMessage(text: string): string {
+  try {
+    const j = JSON.parse(text);
+    const e = Array.isArray(j) ? j[0]?.error : j.error;
+    const m = typeof e === 'string' ? e : e?.message ?? j.message;
+    if (m) return String(m).slice(0, 500);
+  } catch { /* not JSON */ }
+  return text.slice(0, 500);
+}
+
+Deno.serve(async (req) => {
+  const h = cors(req);
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { ...h, 'content-type': 'application/json' } });
+
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: h });
+  if (req.method !== 'POST') return json(405, { error: 'method', message: 'POST only' });
+
+  const uid = userId(req);
+  if (!uid) return json(401, { error: 'signin', message: 'Not signed in.' });
+  if (!ALLOWED_USERS.has(uid)) return json(403, { error: 'forbidden', message: 'This account may not use the chat.' });
+
+  let b: any;
+  try { b = await req.json(); } catch { return json(400, { error: 'bad_request', message: 'body must be JSON' }); }
+  if (b?.action === 'models') {
+    if (!(b.provider in SECRET)) return json(400, { error: 'bad_request', message: 'unknown provider' });
+    const key = Deno.env.get(SECRET[b.provider as Provider]);
+    if (!key) return json(500, { error: 'no_key', message: `The ${SECRET[b.provider as Provider]} secret is not set in Supabase.` });
+    try {
+      return json(200, { models: await listModels(b.provider, key) });
+    } catch (e) {
+      return json(502, { error: 'provider', message: (e as Error).message });
+    }
+  }
+  const bad = validate(b);
+  if (bad) return json(400, { error: 'bad_request', message: bad });
+
+  const p = b.provider as Provider;
+  const key = Deno.env.get(SECRET[p]);
+  if (!key) return json(500, { error: 'no_key', message: `The ${SECRET[p]} secret is not set in Supabase.` });
+
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), WALL_MS);
+  req.signal.addEventListener('abort', () => ctl.abort()); // Stop pressed in the page
+
+  const { url, init } = request(p, key, b);
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: ctl.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    return json(502, { error: 'network', message: `Could not reach ${p}: ${(e as Error).message}` });
+  }
+  if (!res.ok || !res.body) {
+    clearTimeout(timer);
+    const text = await res.text().catch(() => '');
+    return json(502, { error: 'provider', status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+  }
+
+  const enc = new TextEncoder();
+  const usage: Usage = {};
+  const out = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (o: unknown) => c.enqueue(enc.encode(JSON.stringify(o) + '\n'));
+      try {
+        await readStream(p, res.body!, (t) => send({ t }), usage);
+        send({ done: true, usage });
+      } catch (e) {
+        const timedOut = ctl.signal.aborted && !req.signal.aborted;
+        send(timedOut
+          ? { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
+          : { error: 'stream', message: (e as Error).message });
+      } finally {
+        clearTimeout(timer);
+        try { c.close(); } catch { /* already closed */ }
+      }
+    },
+    cancel() { ctl.abort(); },
+  });
+  return new Response(out, { headers: { ...h, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
+});
