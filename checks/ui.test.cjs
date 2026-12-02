@@ -17,6 +17,18 @@ function mockFn(body, res) {
     const lists = { anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], openai: ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.5'] };
     return res.end(JSON.stringify({ models: (lists[body.provider] || []).map((id) => ({ id })) }));
   }
+  const F = {
+    nokey: [500, { error: 'no_key', message: 'The AC_OPENAI_API_KEY secret is not set in Supabase.' }],
+    badkey: [502, { error: 'key_rejected', status: 401, message: 'openai answered 401: Incorrect API key provided.' }],
+    credit: [502, { error: 'no_credit', status: 429, message: 'openai answered 429: You exceeded your current quota.' }],
+    gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
+  };
+  if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
+  if (body.model === 'gw') { res.writeHead(546, { 'content-type': 'text/plain' }); return res.end('WORKER_LIMIT'); }
+  if (body.model === 'empty') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ done: true, usage: {} }) + '\n'); }
+  if (body.model === 'cut') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ t: 'half an ans' }) + '\n' + JSON.stringify({ done: true, usage: {}, stop: 'length' }) + '\n'); }
+  if (body.model === 'midfail') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ t: 'partial ' }) + '\n' + JSON.stringify({ error: 'provider_down', message: 'Overloaded' }) + '\n'); }
+  if (body.model === 'hang') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.write(JSON.stringify({ t: 'start' }) + '\n'); }
   if (body.model === 'boom') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'provider', message: 'openai answered 404: no such model' })); }
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
   const last = body.messages[body.messages.length - 1].content;
@@ -142,11 +154,57 @@ const server = http.createServer((req, res) => {
   assert.equal(r[0].status, 'Failed'); assert.match(r[0].err, /no such model/);
   ok('a provider error shows as Failed with its message');
 
+  // every failure says which AI failed and why, in plain words (Gary, 03/12/26)
+  const cases = [
+    ['nokey', /No API key is set for ChatGPT\. Add the secret AC_OPENAI_API_KEY in Supabase/],
+    ['badkey', /ChatGPT did not accept the API key\. Check that the Supabase secret AC_OPENAI_API_KEY.*Details: openai answered 401: Incorrect API key/],
+    ['credit', /ChatGPT says the account is out of credit.*Details: openai answered 429/],
+    ['gone', /ChatGPT does not offer the model gone/],
+    ['gw', /The chat server failed\..*Details: HTTP 546: WORKER_LIMIT/],
+    ['empty', /ChatGPT sent back an empty reply/],
+    ['midfail', /ChatGPT's service is down or overloaded.*Details: Overloaded/],
+  ];
+  for (const [model, re] of cases) {
+    await page.fill('#custom1', model);
+    await say('case ' + model);
+    r = await lastReplies(1);
+    assert.equal(r[0].status, 'Failed', model);
+    assert.match(r[0].err, re, model);
+    assert.ok(await page.$eval('.reply:last-of-type .retry, .reply >> nth=-1', () => true));
+  }
+  r = await lastReplies(1); assert.match(r[0].body, /partial/); ok('each failure kind shows a plain reason naming the AI, with details');
+  assert.ok(await page.locator('.reply').last().locator('.retry').isVisible()); ok('a failed reply offers Retry');
+  await page.fill('#custom1', 'cut'); await say('cut me');
+  const cutNote = await page.locator('.reply').last().locator('.notebox').textContent();
+  assert.match(cutNote, /Cut off at the length limit/); ok('a reply cut at the length limit says so');
+
+  // chat server unreachable
+  await ctx.route('**/fn', (rt) => rt.abort('connectionrefused'));
+  await page.fill('#custom1', 'x'); await say('offline');
+  r = await lastReplies(1);
+  assert.match(r[0].err, /Could not reach the chat server/); ok('no connection to the chat server says so');
+  await ctx.unroute('**/fn');
+  // Retry after the connection is back
+  await page.locator('.reply').last().locator('.retry').click(); await page.waitForTimeout(50); await idle();
+  r = await lastReplies(1); assert.equal(r[0].status, ''); assert.match(r[0].body, /heard: offline/); ok('Retry re-sends and succeeds');
+
+  // a reply that starts and then goes silent ends at the page's time limit
+  await page.evaluate(() => { window.__t = setTimeout; });
+  await page.fill('#custom1', 'hang');
+  await page.clock.install();
+  await page.fill('#input', 'hang'); await page.press('#input', 'Enter');
+  await page.waitForFunction(() => document.querySelector('.reply:last-of-type .body') && [...document.querySelectorAll('.reply')].pop().querySelector('.body').textContent.includes('start'));
+  await page.clock.runFor(151_000);
+  await idle();
+  r = await lastReplies(1); assert.match(r[0].err, /No answer from ChatGPT after 150 s/); ok('a silent AI ends after 150 s with a message');
+
   // provider without a key: suggested list still offered
   await page.selectOption('#prov1', 'qwen');
   await page.waitForTimeout(200);
   const qopts = await page.$$eval('#model1 optgroup', (g) => g.map((x) => x.label));
   assert.deepEqual(qopts, ['Suggested (live list not loaded)']);
+  assert.match(await page.textContent('#note1'), /No API key is set for Qwen\. Add the secret AC_QWEN_API_KEY/);
+  ok('a provider whose key is missing says so beside the picker');
   assert.equal(await page.inputValue('#model1'), 'qwen-max'); assert.equal(await page.isVisible('#custom1'), false);
   ok('no key for a provider: suggested ids still offered');
 
