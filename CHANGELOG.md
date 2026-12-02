@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.2.2, 03/12/26 0140 hrs
+- A Gemini model that is not on the free tier at all (Google answers "limit: 0", for example gemini-4-neon) now says billing is needed for it, instead of "used up for today", and is marked "(not available)" in the picker.
+- gemini-4-argon (closed to new keys) is replaced in Gemini's suggestions by gemini-4-carbon, which Google names as its successor. No price on file for carbon yet.
+
 ## v0.2.1, 03/12/26 0122 hrs
 - Gemini now starts on gemini-4-hydrogen, which answers on your key; the flash models were failing (not available to new keys, or overloaded). gemini-4-argon and gemini-3.8-flash stay as suggestions.
 - The usage meter now prices gemini-4-hydrogen at US$1.50 in and US$7.50 out per million tokens (list price, 03/12/26).
