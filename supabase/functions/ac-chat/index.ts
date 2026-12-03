@@ -4,7 +4,8 @@
 // 2-project limit). Kept apart by name: function ac-chat, secrets AC_*; its only database
 // access is one usage row per reply through public.ac_usage_add (see Usage below).
 //
-// One call per AI reply. POST { provider, model, system?, messages, max_tokens? } with the
+// One call per AI reply. POST { provider, model, system?, messages, max_tokens?, thinking?,
+// reasoning_summary? } (thinking: the level picked in the page, see Thinking below) with the
 // message content either text or a list of parts: { type: "text", text }, { type: "image",
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
 // provider in its own format and are not kept (Gary, 03/12/26). Gemini also takes
@@ -31,7 +32,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -171,6 +172,48 @@ const MODEL_LISTS: Record<Provider, string> = {
 const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
 const IMAGE_MODEL = /image/i;
 
+// Thinking (v0.13.0, Gary 03/12/26): the page sends thinking = off | minimal | low | medium |
+// high | xhigh | max for a model whose picker offers it (the page knows which levels each model
+// takes); no value leaves the provider's own default. Whatever reasoning the provider will hand
+// back is always asked for, since it is billed either way. Read 03/12/26:
+// - Claude (Anthropic API reference): adaptive thinking with output_config.effort; display
+//   "summarized" returns a summary (the default "omitted" returns empty blocks). Opus 5.5 and
+//   Fable cannot turn thinking off; Sonnet 5.5 turns it off with type "between_tools"; Haiku
+//   5.5 and older 4.6+ models with type "disabled".
+// - Gemini (ai.google.dev thinking guide): thinkingConfig.thinkingLevel on Gemini 3 and later,
+//   includeThoughts returns thought summaries; thinking cannot be turned off.
+// - ChatGPT (developers.openai.com reasoning guide): reasoning.effort and reasoning.summary on
+//   the Responses API; Chat Completions returns no reasoning, so ChatGPT moved to Responses.
+// - DeepSeek (api-docs.deepseek.com thinking mode): thinking.type enabled or disabled,
+//   reasoning_effort low, high or max; reasoning in reasoning_content.
+// - Qwen (Model Studio deep thinking): enable_thinking and thinking_budget; reasoning in
+//   reasoning_content.
+// - Ergo (Bedrock model card): reasoning_effort low to max ("none" is refused); summarized
+//   reasoning.
+const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const CLAUDE_ADAPTIVE = /^claude-(opus-(4-[678]|5)|sonnet-(4-6|5)|haiku-5|fable|mythos)/;
+const CLAUDE_THINKS = /^claude-(opus-5|sonnet-5|haiku-5|fable|mythos)/; // thinking on by default
+const OAI_REASONS = /^(gpt-[5-9]|o[1-9])/;
+const GEMINI_THINKS = /^gemini-(2\.5|[3-9])/, GEMINI_LEVELS = /^gemini-[3-9]/;
+const QWEN_BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 8192 };
+function claudeThinking(model: string, lvl?: string): Record<string, unknown> {
+  if (!CLAUDE_ADAPTIVE.test(model)) return {};
+  if (lvl === 'off') return { thinking: { type: /^claude-sonnet-5-5/.test(model) ? 'between_tools' : 'disabled' } };
+  if (lvl) return { thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort: lvl } };
+  return CLAUDE_THINKS.test(model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {};
+}
+function geminiThinking(model: string, lvl?: string): Record<string, unknown> {
+  if (!GEMINI_THINKS.test(model)) return {};
+  return { thinkingConfig: { includeThoughts: true, ...(lvl && lvl !== 'off' && GEMINI_LEVELS.test(model) ? { thinkingLevel: lvl } : {}) } };
+}
+function chatThinking(p: Provider, lvl?: string): Record<string, unknown> {
+  if (!lvl) return {};
+  if (p === 'deepseek') return lvl === 'off' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' }, reasoning_effort: lvl };
+  if (p === 'qwen') return lvl === 'off' ? { enable_thinking: false } : { enable_thinking: true, ...(QWEN_BUDGET[lvl] ? { thinking_budget: QWEN_BUDGET[lvl] } : {}) };
+  if (p === 'amazon' && lvl !== 'off') return { reasoning_effort: lvl };
+  return {};
+}
+
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
   const bad = p === 'amazon' ? bedrockKeyProblem(key) : null;
   if (bad) throw Object.assign(new Error(bad), { kind: 'key_format' });
@@ -249,6 +292,7 @@ function validate(b: any): string | null {
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
   let total = 0, data = 0, videos = 0;
   if (b.video_detail != null && !(b.video_detail in VIDEO_DETAIL)) return 'bad video detail';
+  if (b.thinking != null && !LEVELS.has(b.thinking)) return 'bad thinking level';
   const takes = b.provider === 'deepseek' && /flash/i.test(b.model) ? { image: true, pdf: false } : TAKES[b.provider as Provider];
   for (const m of b.messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'bad message';
@@ -284,6 +328,11 @@ type Usage = { in?: number; out?: number; stop?: string; video?: number };
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
 function failKind(status: number, text: string, video = false, p?: Provider): string {
   const t = text.toLowerCase();
+  // Thinking (v0.13.0): OpenAI gives reasoning summaries only to verified organisations; a
+  // model that does not take the chosen thinking level or the off switch says so in a 400.
+  if (p === 'openai' && status === 400 && /verif/.test(t) && /summar|reasoning/.test(t)) return 'needs_verification';
+  if (status === 400 && /effort|thinking|reasoning|enable_thinking|between_tools/.test(t) &&
+      /not support|unsupported|invalid|not allowed|not available|does not support|must be|only (supported|available)|is not one of/.test(t)) return 'bad_level';
   // Amazon Bedrock: a quota or throttle is a wait, not a lack of credit; a refusal that is not
   // about the key means this AWS account may not use the model yet (free plan, model access,
   // a key without Bedrock permissions). Bedrock calls a bad key "security token" or "API key", and
@@ -354,6 +403,13 @@ function geminiParts(c: string | Part[], fps?: number) {
     : x.type === 'video' ? { fileData: { fileUri: x.url }, ...(fps ? { videoMetadata: { fps } } : {}) }
     : { inlineData: { mimeType: x.type === 'image' ? x.mime : 'application/pdf', data: x.data } });
 }
+// The Responses API's own part names (ChatGPT, v0.13.0).
+function responsesContent(c: string | Part[]) {
+  if (typeof c === 'string') return c;
+  return c.map((x) => x.type === 'text' ? { type: 'input_text', text: x.text }
+    : x.type === 'image' ? { type: 'input_image', image_url: `data:${x.mime};base64,${x.data}` }
+    : { type: 'input_file', filename: (x as any).name || 'document.pdf', file_data: `data:application/pdf;base64,${(x as any).data}` });
+}
 function openaiContent(c: string | Part[]) {
   if (typeof c === 'string') return c;
   return c.map((x) => x.type === 'text' ? { type: 'text', text: x.text }
@@ -372,6 +428,8 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
       messages: msgs.map((m) => ({ role: m.role, content: [{ text: textOf(m.content).trim() ? textOf(m.content) : '(empty)' }] })),
       ...(b.system ? { system: [{ text: b.system }] } : {}),
       inferenceConfig: { maxTokens: Math.max(maxTokens, ERGO_MIN_OUT) },
+      // Ergo's effort through Converse: the model's own field, passed on as is.
+      ...(b.thinking && b.thinking !== 'off' ? { additionalModelRequestFields: { reasoning_effort: b.thinking } } : {}),
     });
     return { url: url.href, init: { method: 'POST', headers: await sigv4('POST', url, body, cred, BEDROCK_REGION), body }, aws: true };
   }
@@ -381,7 +439,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
       init: {
         method: 'POST',
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...(b.system ? { system: b.system } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
+        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...claudeThinking(b.model, b.thinking), ...(b.system ? { system: b.system } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
       },
     };
   }
@@ -396,16 +454,35 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
           contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content, vd.fps) })),
           // An image model answers with text and images when asked for both.
-          generationConfig: { maxOutputTokens: maxTokens, ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+          generationConfig: { maxOutputTokens: maxTokens, ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+        }),
+      },
+    };
+  }
+  if (p === 'openai') {
+    // ChatGPT on the Responses API (v0.13.0): the only OpenAI API that returns reasoning
+    // summaries. store: false keeps nothing at OpenAI (Gary's rule 1). summary is left out
+    // when the page says this OpenAI organisation may not have summaries (needs_verification).
+    const reasons = OAI_REASONS.test(b.model);
+    const reasoning = { ...(b.thinking && b.thinking !== 'off' ? { effort: b.thinking } : {}), ...(b.reasoning_summary === false ? {} : { summary: 'auto' }) };
+    return {
+      url: 'https://api.openai.com/v1/responses',
+      init: {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: b.model, stream: true, store: false, max_output_tokens: maxTokens,
+          ...(b.system ? { instructions: b.system } : {}),
+          ...(reasons && Object.keys(reasoning).length ? { reasoning } : {}),
+          input: msgs.map((m) => ({ role: m.role, content: m.role === 'assistant' ? textOf(m.content) : responsesContent(m.content) })),
         }),
       },
     };
   }
   const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
   const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
-  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true } };
-  if (p === 'openai') body.max_completion_tokens = maxTokens;
-  else if (p === 'amazon') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
+  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true }, ...chatThinking(p, b.thinking) };
+  if (p === 'amazon') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
   else body.max_tokens = maxTokens;
   return {
     url: OPENAI_STYLE[p]!,
@@ -481,6 +558,10 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
     }
     return;
   }
+  // Reasoning the provider billed but did not show (v0.13.0): a Claude thinking block that came
+  // back empty, or reasoning tokens counted with no summary text. Named, never dropped.
+  let shown = false, unshown = false, hiddenTokens = 0;
+  const think = (t: string) => { if (t) { out.think(t); shown = true; } };
   for await (const data of sseData(body)) {
     if (!data || data === '[DONE]') continue;
     let j: any;
@@ -489,10 +570,12 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       if (j.type === 'content_block_start') {
         const t = j.content_block?.type;
         if (t === 'redacted_thinking') out.other('hidden reasoning');
-        else if (t && t !== 'text' && t !== 'thinking') out.other(String(t).replace(/_/g, ' '));
+        else if (t === 'thinking') { if (shown) out.think('\n\n'); unshown = true; }
+        else if (t && t !== 'text') out.other(String(t).replace(/_/g, ' '));
       }
       else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') out.text(j.delta.text);
-      else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') out.think(j.delta.thinking ?? '');
+      else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') { if (j.delta.thinking) unshown = false; think(j.delta.thinking ?? ''); }
+      else if (j.type === 'content_block_stop' && unshown) { out.other('hidden reasoning'); unshown = false; }
       else if (j.type === 'message_start') usage.in = j.message?.usage?.input_tokens;
       else if (j.type === 'message_delta') {
         usage.out = j.usage?.output_tokens;
@@ -502,7 +585,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
     } else if (p === 'gemini') {
       for (const part of j.candidates?.[0]?.content?.parts ?? []) {
-        if (typeof part.text === 'string') { if (part.thought) out.think(part.text); else if (part.text) out.text(part.text); }
+        if (typeof part.text === 'string') { if (part.thought) think(part.text); else if (part.text) out.text(part.text); }
         else if (part.inlineData?.data) {
           if (part.thought) out.other('draft image from its thinking');
           else out.img(part.inlineData.mimeType || 'application/octet-stream', part.inlineData.data);
@@ -514,6 +597,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       }
       if (j.usageMetadata) {
         usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0);
+        hiddenTokens = j.usageMetadata.thoughtsTokenCount ?? 0;
         // A watched video counts as VIDEO and AUDIO input tokens (part of promptTokenCount).
         const media = (j.usageMetadata.promptTokensDetails ?? []).filter((d: any) => d?.modality === 'VIDEO' || d?.modality === 'AUDIO');
         if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
@@ -523,6 +607,29 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       else if (fr && fr !== 'STOP' && fr !== 'FINISH_REASON_UNSPECIFIED') usage.stop = 'blocked';
       if (j.promptFeedback?.blockReason) usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
+    } else if (p === 'openai') {
+      // Responses API stream (v0.13.0): typed events.
+      const t = String(j.type ?? '');
+      if (t === 'response.output_text.delta' || t === 'response.refusal.delta') { if (j.delta) out.text(j.delta); }
+      else if (t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') think(j.delta ?? '');
+      else if (t === 'response.reasoning_summary_part.added') { if (shown) out.think('\n\n'); }
+      else if (t === 'response.output_item.added') {
+        const k = j.item?.type;
+        if (k && k !== 'message' && k !== 'reasoning') out.other(String(k).replace(/_/g, ' '));
+      }
+      else if (t === 'response.content_part.added') {
+        const k = j.part?.type;
+        if (k && k !== 'output_text' && k !== 'refusal' && k !== 'reasoning_text') out.other(String(k).replace(/_/g, ' '));
+      }
+      else if (t === 'response.completed' || t === 'response.incomplete') {
+        const u = j.response?.usage;
+        if (u) { usage.in = u.input_tokens; usage.out = u.output_tokens; hiddenTokens = u.output_tokens_details?.reasoning_tokens ?? 0; }
+        const why = j.response?.incomplete_details?.reason;
+        if (why === 'max_output_tokens') usage.stop = 'length'; else if (why === 'content_filter') usage.stop = 'blocked';
+        else if (t === 'response.incomplete') usage.stop = 'length';
+      }
+      else if (t === 'response.failed') throw new Error(j.response?.error?.message ?? 'provider error');
+      else if (t === 'error') throw new Error(j.message ?? j.error?.message ?? 'provider error');
     } else {
       const d = j.choices?.[0]?.delta ?? {};
       if (typeof d.content === 'string' && d.content) out.text(d.content);
@@ -535,7 +642,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       }
       if (typeof d.refusal === 'string' && d.refusal) out.text(d.refusal);
       const r = d.reasoning_content ?? d.reasoning;
-      if (typeof r === 'string' && r) out.think(r);
+      if (typeof r === 'string' && r) think(r);
       for (const im of Array.isArray(d.images) ? d.images : []) {
         const u = dataUrl(im?.image_url?.url ?? im?.url);
         if (u) out.img(u.mime, u.data); else out.other('image given as a link');
@@ -543,12 +650,14 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       if (d.audio) out.other('audio');
       if (Array.isArray(d.tool_calls) && d.tool_calls.length) out.other('tool call');
       for (const [k, v] of Object.entries(d)) if (!QUIET_KEYS.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)) out.other(k.replace(/_/g, ' '));
-      if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; }
+      if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; hiddenTokens = j.usage.completion_tokens_details?.reasoning_tokens ?? 0; }
       const fr = j.choices?.[0]?.finish_reason;
       if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
     }
   }
+  if (unshown) out.other('hidden reasoning');
+  if (!shown && hiddenTokens > 0) out.other(`reasoning it did not show (${hiddenTokens.toLocaleString('en-US')} tokens)`);
 }
 
 // Write one usage row as the caller, through public.ac_usage_add (migration 0001). The
