@@ -763,7 +763,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.12.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -775,7 +775,7 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 // model id" takes any id. ChatGPT's Luna is gpt-6-luna (no 6.1 Luna on OpenAI's price list,
 // 03/12/26). deepseek-flash serves DeepSeek-V4.1-Flash-1017 (DeepSeek's price page, 03/12/26).
 // Ergo (v0.12.0, Gary 03/12/26) is Amazon's model on Amazon Bedrock: its ids are Bedrock
-// inference profiles, and from Singapore only the global one answers (Ergo's model card, 03/12/26).
+// inference profiles, and the global one is the cheapest (Ergo's model card, 03/12/26).
 const PROVIDERS = {
   anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
   openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], group: 'gpt-6-luna' },
@@ -913,7 +913,7 @@ function explain(kind, prov, model) {
   switch (kind) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
     case 'key_rejected': return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
-    case 'no_access': return `AWS accepted the key but would not let this account use ${model || 'this model'} on Amazon Bedrock. The account may not have the model yet: the AWS free plan may not include it (upgrading the account lifts that), or the key lacks Bedrock permissions. The details below give AWS's reason.`;
+    case 'no_access': return `AWS would not let this account use ${model || 'this model'} on Amazon Bedrock. Either an AWS account rule blocks this kind of call (the free plan blocks Bedrock API keys: use an IAM access key instead, steps in the README), or the key's IAM user lacks permission for the model. The details below give AWS's reason.`;
     case 'no_credit': return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
     case 'free_quota':
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
