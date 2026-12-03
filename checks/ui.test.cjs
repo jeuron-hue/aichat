@@ -107,7 +107,9 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector('#app:not([hidden])');
   ok('signed-in view shows');
   await page.waitForFunction(() => [...document.querySelectorAll('#more1 option')].some((o) => o.value === 'claude-mystery-9'));
-  assert.deepEqual(await page.$$eval('#model1 option', (os) => os.map((o) => o.value)), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', '__more__', '__other__']);
+  // the picks come from PROVIDERS, which the price run may extend with new models
+  assert.deepEqual((await page.evaluate(() => PROVIDERS.anthropic.models)).slice(0, 4), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']);
+  assert.deepEqual(await page.$$eval('#model1 option', (os) => os.map((o) => o.value)), [...await page.evaluate(() => PROVIDERS.anthropic.models), '__more__', '__other__']);
   assert.equal(await page.isVisible('#more1'), false);
   ok("live model list loads; the picker shows Gary's picks, the rest under More models");
   assert.equal(await page.inputValue('#model1'), 'claude-opus-5-5');
@@ -192,6 +194,21 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.textContent('#prices-asof'), 'Prices as of 03/12/26.');
   staleNext = false;
   ok('Reset to default brings the built-in price back');
+  // the newer price wins: a built-in price the price run changed after Gary saved his beats it
+  const win = await page.evaluate(() => {
+    const keep = PRICES['claude-sonnet-5-5'];
+    PRICES['claude-sonnet-5-5'] = [2, 10];
+    saved.set('claude-sonnet-5-5', { provider: 'anthropic', p: [9, 9], at: new Date(2026, 10, 20) });
+    const a = priceInfo('claude-sonnet-5-5');
+    PRICES['claude-sonnet-5-5'] = [3, 12, '2026-11-25'];
+    const b = priceInfo('claude-sonnet-5-5');
+    saved.set('claude-sonnet-5-5', { provider: 'anthropic', p: [9, 9], at: new Date(2026, 10, 28) });
+    const c = priceInfo('claude-sonnet-5-5');
+    saved.delete('claude-sonnet-5-5'); PRICES['claude-sonnet-5-5'] = keep;
+    return [a.p, a.own, b.p, b.own, !!b.over, c.p];
+  });
+  assert.deepEqual(win, [[9, 9], true, [3, 12], false, true, [9, 9]]);
+  ok('a saved price wins unless the built-in price changed after it was saved');
   // a free model shows "free"
   await page.fill('#price-find', 'deepseek-flash');
   const drow = '#plist .prow[data-model="deepseek-flash"]';
@@ -348,7 +365,7 @@ const server = http.createServer((req, res) => {
   await pk(1); await page.selectOption('#prov1', 'qwen');
   await page.waitForTimeout(200);
   const qopts = await page.$$eval('#model1 option', (os) => os.map((o) => o.value));
-  assert.deepEqual(qopts, ['qwen3.8-flash', 'qwen4-max', '__more__', '__other__']);
+  assert.deepEqual(qopts, [...await page.evaluate(() => PROVIDERS.qwen.models), '__more__', '__other__']);
   assert.ok((await page.$$eval('#more1 option', (os) => os.map((o) => o.value))).includes('qwen-plus')); // built-in price list stands in
   assert.match(await page.textContent('#note1'), /No API key is set for Qwen\. Add the secret AC_QWEN_API_KEY/);
   ok('a provider whose key is missing says so beside the picker');
