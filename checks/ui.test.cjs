@@ -76,7 +76,7 @@ function mockFn(body, res) {
   }
   if (body.model === 'painter') {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-    return res.end(line({ think: 'Sketching a round-bottom flask.' }) + line({ t: 'Here is your flask.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 12, out: 1400 } }));
+    return res.end(line({ think: '**Sketching** a round-bottom flask.' }) + line({ t: 'Here is your flask.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 12, out: 1400 } }));
   }
   if (body.model === 'painter0') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ img: { mime: 'image/jpeg', data: PAINT.toString('base64') } }) + line({ done: true, usage: { in: 5, out: 1290 } })); }
   if (body.model === 'boom') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'provider', message: 'openai answered 404: no such model' })); }
@@ -608,7 +608,8 @@ const server = http.createServer((req, res) => {
   assert.ok(fs.readFileSync(await idl.path()).equals(PAINT), 'the downloaded image is the bytes the model sent');
   assert.equal(await pr.locator('details.think').getAttribute('open'), null);
   assert.equal(await pr.locator('.think summary').textContent(), 'Reasoning (billed as output)');
-  assert.equal(await pr.locator('.think-text').textContent(), 'Sketching a round-bottom flask.');
+  assert.equal((await pr.locator('.think-text').textContent()).trim(), 'Sketching a round-bottom flask.');
+  assert.equal(await pr.locator('.think-text strong').textContent(), 'Sketching', 'reasoning Markdown is rendered, not shown as asterisks');
   assert.equal(await pr.locator(':scope > .notebox').textContent(), 'This reply also returned executable code, which the page cannot show. It was billed.');
   assert.match(await pr.locator('.meta').textContent(), /12 in \/ 1400 out tokens/);
   await pr.locator('.think summary').click();
@@ -630,7 +631,7 @@ const server = http.createServer((req, res) => {
   await page.click('#save');
   const [idl2] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
   const imd = fs.readFileSync(await idl2.path(), 'utf8');
-  assert.ok(imd.includes(`<details><summary>Reasoning</summary>\n\nSketching a round-bottom flask.\n\n</details>\n\nHere is your flask.\n\n_Images: ${iname} (each has its own Download button)_`));
+  assert.ok(imd.includes(`<details><summary>Reasoning</summary>\n\n**Sketching** a round-bottom flask.\n\n</details>\n\nHere is your flask.\n\n_Images: ${iname} (each has its own Download button)_`));
   assert.ok(imd.includes('_This reply also returned executable code, which the page cannot show. It was billed._'));
   ok('Download chat (.md) names the images, keeps the reasoning and the billed notice');
   await page.evaluate(() => {
@@ -650,7 +651,7 @@ const server = http.createServer((req, res) => {
   assert.match(pd.html, /<b>Instructions<\/b>Be brief\./);
   assert.match(pd.html, /<span class="tile" style="background:#A9572F;color:#FFFFFF">C<\/span>Claude <span class="meta">painter/);
   assert.ok(pd.html.includes(`<figcaption>${iname}</figcaption>`));
-  assert.match(pd.html, /<div class="think"><b>Reasoning<\/b>Sketching a round-bottom flask\.<\/div><div class="text"><p>Here is your flask\.<\/p>/);
+  assert.match(pd.html, /<div class="think"><b>Reasoning<\/b><p><strong>Sketching<\/strong> a round-bottom flask\.<\/p>\s*<\/div><div class="text"><p>Here is your flask\.<\/p>/);
   assert.match(pd.html, /class="note">This reply also returned executable code/);
   assert.doesNotMatch(pd.html, /\u2014/);
   await page.waitForFunction(() => !document.querySelector('.printframe'));
@@ -915,7 +916,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await gp.locator('.gbub').isHidden(), true);
   assert.equal(await gp.locator('.imgcard').count(), 1);
   assert.match(await gp.locator('.imgcard .file-name').textContent(), /^solvent-club-claude-\d{4}-\d{2}-\d{2}-\d{4}-image-4\.png$/);
-  assert.equal(await gp.locator('.think-text').textContent(), 'A flask, I think.');
+  assert.equal((await gp.locator('.think-text').textContent()).trim(), 'A flask, I think.');
   assert.equal(await gp.locator('.notebox').textContent(), 'This reply also returned executable code, which the page cannot show. It was billed.');
   assert.equal(await page.locator('#glog .gpill', { hasText: 'Claude read it and passed' }).count(), 0, 'an image is a message, not a pass');
   const luna = seen.filter((b) => b.model === 'gpt-6-luna').at(-1);
