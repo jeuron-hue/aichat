@@ -36,7 +36,7 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
 {
   const dir = sandbox(null);
   const listed = { ...picks, openai: [...picks.openai, 'gpt-5.5', 'gpt-6.2-sol-2026-11-01'] };
-  const out = run(dir, { checked: '2026-12-15', prices: samePrices(), listed });
+  const out = run(dir, { checked: '2026-12-15', prices: samePrices(), listed, complete: Object.fromEntries(PROVS.map((p) => [p, true])) });
   const h = html(dir);
   assert.match(out, /MERGE=yes/);
   assert.match(h, /const PRICES_CHECKED = '2026-12-15'/);
@@ -60,18 +60,19 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   const dir = sandbox(known);
   const s0 = curPrice(base, 'claude-sonnet-5-5'), s1 = { in: s0.in * 1.25, out: s0.out * 1.2, source: 'test' };
   const prices = { ...samePrices(), 'claude-sonnet-5-5': s1, 'claude-opus-6': { in: 5, out: 25, source: 'Opus 6 $5 / $25' } };
-  const listed = { ...picks, anthropic: [...picks.anthropic, 'claude-opus-6', 'claude-opus-6-20270101'] };
+  const listed = { ...picks, anthropic: [...picks.anthropic, 'claude-opus-6', 'claude-opus-6-20270101'],
+    qwen: [...picks.qwen, 'glm-6', 'mindlab/macaron-v2', 'qwen5-vl-plus', 'qwen5-embedding'] };
   const out = run(dir, { checked: '2027-01-01', prices, listed });
   const h = html(dir);
   assert.match(out, /MERGE=yes/);
   assert.ok(h.includes(`'claude-sonnet-5-5': [${s1.in}, ${s1.out}, '2027-01-01']`));
   assert.match(h, /'claude-opus-6': \[5, 25, '2027-01-01'\]/);
   assert.match(h, /anthropic: \{[^\n]*models: \['claude-opus-5-5', [^\]]*'claude-opus-6'\]/);
-  assert.doesNotMatch(h, /'claude-opus-6-20270101'/);
+  assert.doesNotMatch(h, /'claude-opus-6-20270101'|glm-6|macaron|qwen5-vl-plus|qwen5-embedding/);
   assert.match(h, /anthropic: \{[^\n]*group: 'claude-haiku-5-5'/);
   assert.match(out, /New model in the Claude list: claude-opus-6/);
   assert.ok(out.includes(`claude-sonnet-5-5: price changed from US$${s0.in} in, ${s0.out} out to US$${s1.in} in, ${s1.out} out`));
-  ok('a changed price is dated, a new model joins the picks with its price, the default stays');
+  ok('a changed price is dated, a new model joins the picks with its price, the default stays; snapshots, other makers and non-chat models are skipped');
 }
 // 3. guards: a big jump or an unread page stops the merge or the checked date
 {
@@ -87,7 +88,16 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   assert.match(out, /Qwen: page not read/);
   ok('a price that moves by more than half needs Gary; an unread page keeps the old checked date');
 }
-// 4. --dry writes nothing
+// 4. no baseline from a list that was not read in full
+{
+  const dir = sandbox(null);
+  const out = run(dir, { checked: '2026-12-15', prices: samePrices(), listed: picks, complete: { anthropic: true } });
+  const known = JSON.parse(fs.readFileSync(path.join(dir, 'price-run', 'known-models.json'), 'utf8'));
+  assert.deepEqual(Object.keys(known), ['anthropic']);
+  assert.match(out, /Gemini: no list of known models yet, and this run did not read its model list in full/);
+  ok('a known-models list is only started from a model list read in full');
+}
+// 5. --dry writes nothing
 {
   const dir = sandbox(null);
   run(dir, { checked: '2026-12-15', prices: samePrices(), listed: picks }, ['--dry']);

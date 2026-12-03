@@ -8,18 +8,30 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
 
 1. Get the repo: work in `aichat` if it is there, else `git clone https://github.com/jeuron-hue/aichat`. Start from the latest `main` (`git fetch origin main && git checkout -B <branch> origin/main`). Use the branch your session's git instructions name; if they name none, use `price-run/<YYYY-MM-DD>`.
 2. Read `PROVIDERS` (the picks), `PRICES` and `PRICE_PAGES` in `index.html`, and `price-run/known-models.json` if it exists.
-3. Read each provider's official pricing page, the URL in `PRICE_PAGES`. Use WebFetch (curl is blocked by this environment's proxy). If a page cannot be read, try WebSearch limited to that provider's own domain. Never take a price from any other site. If neither works, mark the provider unread (step 4) and go on.
+3. Read the providers' own pages with WebFetch (curl is blocked by this environment's proxy). WebFetch returns only the first 40,000 or so characters verbatim; anything after that comes back as a summary, and summaries have been wrong. Never take a model id or a price from the summary part. Big pricing pages get cut off, so use these smaller pages, which read in full:
+
+   | Provider | Model ids from | Prices from |
+   |---|---|---|
+   | Claude | https://platform.claude.com/docs/en/models/overview.md ("Latest models" table gives the ids) | the same page, "All models" table, base input and output (match by model name) |
+   | ChatGPT | https://developers.openai.com/api/docs/models.md | each model's page, `https://developers.openai.com/api/docs/models/<id>.md`, "Text tokens" table (that table is the Standard tier) |
+   | Gemini | https://aistudio.google.com/docs/models and https://aistudio.google.com/docs/choosing-a-model (the index leaves out some Gemini 4 models; the second page lists them) | each model's page, `https://aistudio.google.com/docs/models/<id>`, Standard tab, paid tier; if it has no price, the choosing-a-model table. Where a price changes on a date, take the one in force today |
+   | DeepSeek | https://api-docs.deepseek.com/quick_start/pricing/ | the same page, standard (peak) rate, cache miss |
+   | Qwen | https://www.alibabacloud.com/help/en/model-studio/newly-released-models (newest first: only the verbatim top part matters, only ids that start with `qwen`, International scope) and https://alibabacloud.com/help/en/model-studio/models | each model's page, `https://www.alibabacloud.com/help/en/model-studio/<id with dots as dashes>.md` (for example `qwen3-8-flash.md`), Singapore tab, non-thinking, first tier; else https://www.alibabacloud.com/help/en/model-studio/model-pricing.md if the row is in its verbatim part |
+
+   If a page will not read, try WebSearch limited to that provider's own domains and read what it finds there. Never take a price or id from any other site. If nothing works, mark the provider unread (step 4) and go on.
 4. Write `/tmp/found.json`:
    ```json
    {
      "checked": "YYYY-MM-DD (today, Singapore time)",
-     "prices": { "<model id>": { "in": 4, "out": 20, "source": "the line on the page you read it from" } },
+     "prices": { "<model id>": { "in": 4, "out": 20, "source": "page URL: the line you read it from" } },
      "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [] },
+     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true },
      "unread": { "<provider>": "why the page could not be read" }
    }
    ```
-   - `prices`: US$ per million tokens, input and output, for every model in `PROVIDERS` and for every model in `listed` that is not yet in `PRICES`. Which figure to take, as noted in `index.html`: Claude, the base input and output price in Anthropic's model table; ChatGPT, the Standard tier (not Batch, Flex or Priority), and where two figures are given (short and long context) the higher; Gemini, the paid tier, standard (not batch), the first tier (prompts up to 200k tokens); DeepSeek, the standard (peak) rate, cache miss; Qwen, the International (Singapore) deployment, non-thinking mode, first tier.
-   - `listed`: the API model ids each page lists for general text chat. Leave out embeddings, image, video, audio, realtime, speech and transcription models, moderation, search-only and computer-use-only models, and specialised variants (coder, vl, omni, math, character, mt, ocr, deep-research). Leave out dated snapshots (an id ending in a date or 4 digits) and `-latest` aliases. A model id is the exact string the API takes, not the marketing name.
+   - `prices`: US$ per million tokens, input and output, for every model in `PROVIDERS` and for every model in `listed` that is not yet in `PRICES`.
+   - `listed`: the API model ids the "Model ids from" pages list for general text chat. List every one you read, old ones too: `apply.mjs` works out which are new against `price-run/known-models.json` and skips snapshots, `-latest` aliases, other makers' models and non-chat models (embedding, image, audio, live, speech, coder, vl, omni and the like) itself. A model id is the exact string the API takes, not the marketing name.
+   - `complete`: true only if you read every "Model ids from" page for that provider verbatim to its end (for Qwen's newly-released page: to entries at least a month old).
    - Leave out of `listed` any provider in `unread`.
 5. Run `node price-run/apply.mjs /tmp/found.json --dry` and read its summary. Re-check on the page any price or new model that looks wrong, fix `/tmp/found.json`, and run it again.
 6. Run `node price-run/apply.mjs /tmp/found.json`. Keep its output: the summary and the last line, `MERGE=yes` or `MERGE=no: <reasons>`. If it says `nothing to release`, stop and report.
