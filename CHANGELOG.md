@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.4.0, 03/12/26 1011 hrs
+- New look, from Gary's interface notes of 03/12/26: a calmer dark theme (deep blue-grey background, slightly raised panels, one border colour, muted cyan kept for Send and for what is active or selected). Light and Auto follow the same rules.
+- The graph-paper grid is now faint and only on the top strip.
+- The top strip shows the version and time in small type above a clearer title, with the theme switch and Sign out grouped quietly on the right.
+- The second row reads as two groups: the AI choice on the left, and Context, the usage meter, Save chat and New chat on the right. Controls share one height and one corner radius.
+- Three button weights: solid cyan for Send, outlined for File, Photo, Camera and Context, plain text for Save chat, New chat and Call in a second AI.
+- File, Photo and Camera sit on the same line as the message box, with small icons, in one panel with Send. The message box has a soft fill instead of a strong outline.
+- The empty chat shows a small icon, "Start a chat", and the note that nothing is saved in smaller type.
+- Technical details (version, model ids, token counts, costs) use IBM Plex Mono; everything else stays in Source Sans 3.
+
 ## v0.3.1, 03/12/26 0940 hrs
 - DeepSeek now reads photos on deepseek-flash, which its API accepts (DeepSeek's vision guide, read 03/12/26). Other DeepSeek models stay text only, with the same warning as before; DeepSeek takes no PDFs.
 - The warning about what an AI cannot see now follows the model you pick, not only the AI.
