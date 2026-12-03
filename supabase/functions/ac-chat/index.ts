@@ -38,8 +38,9 @@ type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data
 type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
 const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
 const MAX_DATA = 14_000_000; // base64 characters of attachments in one call (about 10 MB)
-// Which providers take which attachment kinds through this proxy. DeepSeek's API is text only;
-// Qwen's OpenAI-style endpoint takes images (on its vision models) but not PDFs.
+// Which providers take which attachment kinds through this proxy. Qwen's OpenAI-style endpoint
+// takes images (on its vision models) but not PDFs. DeepSeek takes images on its Flash models
+// only (deepseek-flash, per api-docs.deepseek.com guides/vision, read 03/12/26), no PDFs.
 const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   anthropic: { image: true, pdf: true },
   openai: { image: true, pdf: true },
@@ -144,7 +145,7 @@ function validate(b: any): string | null {
   if (b.system != null && (typeof b.system !== 'string' || b.system.length > 200_000)) return 'bad system text';
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
   let total = 0, data = 0;
-  const takes = TAKES[b.provider as Provider];
+  const takes = b.provider === 'deepseek' && /flash/i.test(b.model) ? { image: true, pdf: false } : TAKES[b.provider as Provider];
   for (const m of b.messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'bad message';
     if (typeof m.content === 'string') { total += m.content.length; continue; }

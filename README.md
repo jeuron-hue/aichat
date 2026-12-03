@@ -42,7 +42,7 @@ File, Photo and Camera (above the message box) attach things to your next messag
 |---|---|---|---|
 | Claude, ChatGPT, Gemini | yes | yes | yes |
 | Qwen | vision models only (qwen-vl and the like) | no | yes |
-| DeepSeek | no | no | yes |
+| DeepSeek | deepseek-flash only | no | yes |
 
 When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
 
