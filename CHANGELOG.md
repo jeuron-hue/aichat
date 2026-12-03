@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.8.2, 03/12/26 1242 hrs
+- Prices of the picked models checked against the five providers' pricing pages on 03/12/26 (fortnightly scheduled run).
+- gemini-4-carbon: price added, US$4 in, 20 out per million tokens.
+- gemini-4-neon: price added, US$3 in, 15 out per million tokens.
+- Recorded the models each provider lists today (price-run/known-models.json), so later runs can spot new ones.
+
 ## v0.8.1, 03/12/26 1238 hrs
 - Prices now keep themselves current. A scheduled run on the 1st and 15th of each month (0947 hrs) checks the prices of your picked models on the five providers' pricing pages, updates any that changed, and adds newly released models to the picks with their prices (your defaults stay). It releases a patch version through a pull request and merges it when the checks pass; a price that moves by more than half, or more than two new models from one provider, waits for you.
 - A price you save in Prices still wins, unless the run changed that built-in price after you saved it: then the newer price applies, and the row's date tooltip says so. Reset clears your saved price.

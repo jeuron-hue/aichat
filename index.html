@@ -672,7 +672,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.8.1';
+const APP_VERSION = '0.8.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -711,6 +711,8 @@ const PRICES = {
   'qwen4-max': [1.5, 4.5], 'qwen3.8-max': [2, 6], 'qwen3.7-max': [2.5, 7.5], 'qwen-max': [1.6, 6.4], 'qwen-plus': [0.4, 1.2],
   'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
+  'gemini-4-carbon': [4, 20, '2026-12-03'],
+  'gemini-4-neon': [3, 15, '2026-12-03'],
 };
 const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
 // The day the built-in prices of Gary's picks (PROVIDERS) were last checked against the
