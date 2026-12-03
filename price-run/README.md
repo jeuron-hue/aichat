@@ -17,6 +17,7 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    | Gemini | https://aistudio.google.com/docs/models and https://aistudio.google.com/docs/choosing-a-model (the index leaves out some Gemini 4 models; the second page lists them) | each model's page, `https://aistudio.google.com/docs/models/<id>`, Standard tab, paid tier; if it has no price, the choosing-a-model table. Where a price changes on a date, take the one in force today |
    | DeepSeek | https://api-docs.deepseek.com/quick_start/pricing/ | the same page, standard (peak) rate, cache miss |
    | Qwen | https://www.alibabacloud.com/help/en/model-studio/newly-released-models (newest first: only the verbatim top part matters, only ids that start with `qwen`, International scope) and https://alibabacloud.com/help/en/model-studio/models | each model's page, `https://www.alibabacloud.com/help/en/model-studio/<id with dots as dashes>.md` (for example `qwen3-8-flash.md`), Singapore tab, non-thinking, first tier; else https://www.alibabacloud.com/help/en/model-studio/model-pricing.md if the row is in its verbatim part |
+   | Ergo (provider `amazon`, on Amazon Bedrock) | https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.md and https://aws.amazon.com/products/ergo/ (a newer Ergo has its own model card, linked from the product page). List only the `global.` inference profile ids (for example `global.amazon.ergo-1.0`): from Singapore only those answer | https://aws.amazon.com/products/ergo/pricing/, Global cross-Region inference, Standard tier, input and output (not cached) |
 
    If a page will not read, try WebSearch limited to that provider's own domains and read what it finds there. Never take a price or id from any other site. If nothing works, mark the provider unread (step 4) and go on.
 4. Write `/tmp/found.json`:
@@ -24,8 +25,8 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    {
      "checked": "YYYY-MM-DD (today, Singapore time)",
      "prices": { "<model id>": { "in": 4, "out": 20, "source": "page URL: the line you read it from" } },
-     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [] },
-     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true },
+     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [] },
+     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true },
      "unread": { "<provider>": "why the page could not be read" }
    }
    ```

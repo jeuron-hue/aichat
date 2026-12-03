@@ -31,7 +31,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
+// error is one kind: no_key, key_rejected, no_access, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -66,6 +66,14 @@ const VIDEO_DETAIL: Record<string, { res?: string; fps?: number }> = {
   high: { res: 'MEDIA_RESOLUTION_HIGH' },
 };
 const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string' && m.content.some((x) => x.type === 'video'));
+// Amazon Ergo (v0.12.0, Gary 03/12/26) runs on Amazon Bedrock. Its model card
+// (docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html, read 03/12/26):
+// text in and out only, always reasons, called through a cross-Region inference profile
+// (global.amazon.ergo-1.0 from Singapore; in-Region calls are refused), Chat Completions on
+// bedrock-runtime/openai/v1 with a Bedrock API key as the bearer token. Reasoning shares the
+// output budget, and the card asks for at least 8,192, so Ergo gets at least ERGO_MIN_OUT.
+const BEDROCK_REGION = 'ap-southeast-1';
+const ERGO_MIN_OUT = 16_384;
 // Which providers take which attachment kinds through this proxy. Qwen's OpenAI-style endpoint
 // takes images (on its vision models) but not PDFs. DeepSeek takes images on its Flash models
 // only (deepseek-flash, per api-docs.deepseek.com guides/vision, read 03/12/26), no PDFs.
@@ -75,10 +83,11 @@ const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   gemini: { image: true, pdf: true },
   deepseek: { image: false, pdf: false },
   qwen: { image: true, pdf: false },
+  amazon: { image: false, pdf: false },
 };
 const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
-type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen';
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon';
 
 const SECRET: Record<Provider, string> = {
   anthropic: 'AC_ANTHROPIC_API_KEY',
@@ -86,11 +95,13 @@ const SECRET: Record<Provider, string> = {
   gemini: 'AC_GEMINI_API_KEY',
   deepseek: 'AC_DEEPSEEK_API_KEY',
   qwen: 'AC_QWEN_API_KEY',
+  amazon: 'AC_BEDROCK_API_KEY',
 };
 const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   openai: 'https://api.openai.com/v1/chat/completions',
   deepseek: 'https://api.deepseek.com/chat/completions',
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+  amazon: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`,
 };
 
 const MODEL_LISTS: Record<Provider, string> = {
@@ -99,6 +110,8 @@ const MODEL_LISTS: Record<Provider, string> = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
   deepseek: 'https://api.deepseek.com/models',
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
+  // Bedrock's model ids for Ergo are inference profiles; list the ones this Region can call.
+  amazon: `https://bedrock.${BEDROCK_REGION}.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000`,
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
@@ -114,10 +127,14 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
     : { authorization: `Bearer ${key}` };
   const res = await fetch(MODEL_LISTS[p], { headers, signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
-  if (!res.ok) throw Object.assign(new Error(`${p} answered ${res.status}: ${providerMessage(text)}`), { kind: failKind(res.status, text) });
+  if (!res.ok) throw Object.assign(new Error(`${p} answered ${res.status}: ${providerMessage(text)}`), { kind: failKind(res.status, text, false, p) });
   const j = JSON.parse(text);
   let list: { id: string; name?: string }[];
-  if (p === 'gemini') {
+  if (p === 'amazon') {
+    list = (j.inferenceProfileSummaries ?? [])
+      .map((m: any) => ({ id: String(m.inferenceProfileId), name: m.inferenceProfileName }))
+      .filter((m: { id: string }) => /amazon\.ergo/i.test(m.id));
+  } else if (p === 'gemini') {
     list = (j.models ?? [])
       .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
       .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }));
@@ -210,8 +227,16 @@ type Usage = { in?: number; out?: number; stop?: string; video?: number };
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
-function failKind(status: number, text: string, video = false): string {
+function failKind(status: number, text: string, video = false, p?: Provider): string {
   const t = text.toLowerCase();
+  // Amazon Bedrock: a quota or throttle is a wait, not a lack of credit; a refusal that is not
+  // about the key means this AWS account may not use the model yet (free plan, model access,
+  // a key without Bedrock permissions). Bedrock calls a bad key "security token" or "API key".
+  if (p === 'amazon') {
+    if (status === 429 || /throttl|too many (tokens|requests)|servicequotaexceeded|service quota/.test(t)) return 'rate_limit';
+    if ((status === 401 || status === 403) && /security token|api[ _-]?key|bearer|expired|signature|unrecogni[sz]ed|invalid.*(token|key|credential)/.test(t)) return 'key_rejected';
+    if (status === 403 || /accessdenied|access denied|don't have access|do not have access|not authori[sz]ed|free plan|marketplace|subscription|not available for (your|this) account/.test(t)) return 'no_access';
+  }
   // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
   // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
   // "GenerateRequestsPerDayPerProjectPerModel-FreeTier"; Qwen says "free tier ... exhausted".
@@ -306,7 +331,9 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
   const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
   const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
   const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true } };
-  if (p === 'openai') body.max_completion_tokens = maxTokens; else body.max_tokens = maxTokens;
+  if (p === 'openai') body.max_completion_tokens = maxTokens;
+  else if (p === 'amazon') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
+  else body.max_tokens = maxTokens;
   return {
     url: OPENAI_STYLE[p]!,
     init: { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) },
@@ -466,7 +493,7 @@ Deno.serve(async (req) => {
   if (!res.ok || !res.body) {
     clearTimeout(timer);
     const text = await res.text().catch(() => '');
-    return json(502, { error: failKind(res.status, text, hasVideo(b.messages)), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+    return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
   }
 
   const enc = new TextEncoder();
@@ -491,7 +518,7 @@ Deno.serve(async (req) => {
         const timedOut = ctl.signal.aborted && !req.signal.aborted;
         send(timedOut
           ? { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
-          : { error: req.signal.aborted ? 'stream' : failKind(0, (e as Error).message), message: (e as Error).message });
+          : { error: req.signal.aborted ? 'stream' : failKind(0, (e as Error).message, false, p), message: (e as Error).message });
       } finally {
         clearTimeout(timer);
         // Usage meter (Gary, 03/12/26): one row per reply. When the provider gave no count

@@ -104,5 +104,9 @@
     "qwen3.8-max",
     "qwen4-max",
     "qwen4-max-preview"
+  ],
+  "amazon": [
+    "global.amazon.ergo-1.0",
+    "us.amazon.ergo-1.0"
   ]
 }

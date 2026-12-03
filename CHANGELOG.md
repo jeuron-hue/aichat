@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.12.0, 03/12/26 2318 hrs
+- Ergo, Amazon's new open-weight coding and agent model, is the sixth AI. Pick it on either screen: alone, as AI 1 or AI 2, or as a group chat member. It has its own green tile, and its tile letter is E.
+- Ergo runs on Amazon Bedrock and is paid for from the AWS account's credits (the free plan's US$100 until 03/06/27). Its key sits in Supabase as `AC_BEDROCK_API_KEY`, like the others. ac-chat calls Bedrock in Singapore through the global route, `global.amazon.ergo-1.0`, the only way Ergo answers from Singapore.
+- Ergo reads text only. Photos and PDFs are held back with the usual note; text files go in as text. It always reasons, and its reasoning folds under the reply as "Reasoning (billed as output)". It gets at least 16,384 output tokens so the reasoning does not crowd out the answer.
+- Prices: US$1 in and US$3 out per million tokens (global route, Standard tier, AWS's Ergo pricing page on 03/12/26), with the US-only route at US$1.10 and US$3.30. Usage links to the AWS billing page.
+- If AWS refuses Ergo for the account (the free plan, model access, or a key without Bedrock permissions), the reply says so in plain words and gives AWS's reason. That is a new error kind, `no_access`. In a group chat, Ergo then sits out the rest of the run.
+- The fortnightly price run now covers Ergo too: its model card and pricing page, global ids only.
+- Migration 0004 lets `ac.usage` and `ac.prices` take the provider `amazon`. Applied through the Supabase SQL editor.
+
 ## v0.11.2, 03/12/26 2302 hrs
 - Gemini watches a video once. After its reply, every later turn (a message you type, Ask ... to reply, Another round) sends only the chat text, so continuing the conversation no longer pays for the video again. The line above the message box says so. Paste the link again if you want Gemini to look again.
 - In "AI 2 replies to AI 1", once AI 2 has replied you get two choices under the message box: "Ask Gemini to reply to ChatGPT" (AI 1 alone, named by your AIs) or "Another round between the two AIs" (both, AI 1 first). Before AI 2 has spoken, only "Ask ChatGPT to reply to Gemini" shows.
