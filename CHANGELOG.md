@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.13.1, 04/12/26 0259 hrs
+- Reasoning under "Reasoning (billed as output)" is now shown as formatted text, like the reply. ChatGPT's summaries showed their headings wrapped in raw asterisks (Gary's test, 04/12/26). The PDF copy formats it too; the .md copy was already Markdown.
+- v0.13.0's ac-chat went live as Supabase version 21 (04/12/26). ac-chat is unchanged in this version.
+
 ## v0.13.0, 04/12/26 0201 hrs
 - New: a Thinking level for each AI (in its picker) and each Group chat member (in Set up). Each model lists only the levels it takes, starting on its provider's default, with Off only where the model allows it: Claude Sonnet 5.5 and Haiku 5.5, DeepSeek and Qwen. The chip and each reply's footer show the level used. The reply room grows with the level, because thinking counts against it. The level lasts for the tab, like the AI picks.
 - Claude, Gemini, ChatGPT and Ergo were reasoning and billing for it without showing any of it, because aichat never asked for their summaries. ac-chat now asks for them, and they fold under "Reasoning (billed as output)" like DeepSeek's and Qwen's.
