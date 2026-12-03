@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.12.4, 04/12/26 0022 hrs
+- Ergo's "Operation not allowed" message now gives the real cause found on Gary's account: Ergo runs only through a cross-Region inference profile, which the AWS Free plan does not allow, so the account needs the Paid plan (Gary upgraded on 04/12/26). It says to wait a few minutes and press Retry after an upgrade, and keeps the AWS Support case as the fallback. v0.12.3 had pointed only to a support case.
+- Checked for spend safety: no failed call is retried on its own. Retry is a button, and in group chat a member that fails for this reason sits out the rest of the run.
+- README.md and CLAUDE.md say Ergo needs an AWS Paid plan account.
+- Correction to v0.12.3: its ac-chat went live as Supabase version 20, not 19. ac-chat is unchanged in this version.
+
 ## v0.12.3, 04/12/26 0010 hrs
 - When AWS answers Ergo with "Operation not allowed", the reply now says what it means: the key works, but AWS has not yet cleared the AWS account to run Bedrock models (a hold common on new accounts), and an AWS Support case lifts it. Before, it said only "Ergo failed." The model is not marked unavailable, since no other Ergo route would help.
 - Correction to v0.12.2: its ac-chat went live as Supabase version 18, not 17. This version's ac-chat is version 19.

@@ -449,7 +449,7 @@ const server = http.createServer((req, res) => {
   r = await lastReplies(1); assert.match(r[0].err, /AWS would not let this account use noaccess on Amazon Bedrock\. Either an AWS account rule blocks this kind of call/);
   await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'notallowed');
   await say('hello again');
-  r = await lastReplies(1); assert.match(r[0].err, /has not yet cleared this AWS account to run Amazon Bedrock models.*AWS Support Center/);
+  r = await lastReplies(1); assert.match(r[0].err, /AWS accepted the key but would not run notallowed\. Ergo runs only through a cross-Region inference profile.*AWS Free plan does not allow cross-Region calls.*Paid plan/);
   ok('Ergo is in the AI list with its Bedrock id; an AWS refusal or an account not yet cleared says why in plain words');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
