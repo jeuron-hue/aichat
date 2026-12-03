@@ -2,6 +2,17 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.9.0, 03/12/26 1411 hrs
+- aichat has its own sign-ins: garyaichat and ericaichat. Type gary or eric and your password; your travelboard logins no longer work here and are signed out with a message.
+- Change password: the Password button (on a phone, ⋯ then Change password). Type the current password and the new one twice (at least 8 characters). The chat stays open.
+- Usage shows "By person" above the table: Gary's month, Eric's and the total. Both of you see the same figures; the Usage button shows the total.
+- Prices are one shared list. Gary saves and resets them; Eric sees them read-only.
+- The AIs are told who they are writing for (Gary or Eric), in the file rule and the relay prompts.
+- Nothing is remembered after the window closes: the AI picks, theme and group setup now last for the tab only, and older saved picks are cleared. A new window always starts at the defaults.
+- The header line shows today's date and the time now, updating each minute, and who is signed in.
+- Database (migration 0003): table ac.members lists the two sign-ins; ac_me tells the page who is signed in; the usage and price functions admit the members; Gary's 15 earlier usage rows moved to his new sign-in, so his month carries over.
+- ac-chat admits only the two aichat sign-ins (deployed 03/12/26 as Supabase version 10).
+
 ## v0.8.2, 03/12/26 1242 hrs
 - Prices of the picked models checked against the five providers' pricing pages on 03/12/26 (fortnightly scheduled run).
 - gemini-4-carbon: price added, US$4 in, 20 out per million tokens.

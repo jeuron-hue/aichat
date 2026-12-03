@@ -76,11 +76,25 @@ const server = http.createServer((req, res) => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
-  let monthCalls = 0;
-  await ctx.route('**/rest/v1/rpc/ac_usage_summary', (r) => { monthCalls++; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
-    { provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 1000000, tokens_out: 100000, estimated_calls: 0 },
-    { provider: 'qwen', model: 'qwen-mystery', calls: 1, tokens_in: 500, tokens_out: 50, estimated_calls: 1 },
+  let monthCalls = 0, extraMonth = [];
+  await ctx.route('**/rest/v1/rpc/ac_usage_summary', (r) => { monthCalls++; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([...extraMonth,
+    { who: 'Gary', provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 1000000, tokens_out: 100000, estimated_calls: 0 },
+    { who: 'Gary', provider: 'qwen', model: 'qwen-mystery', calls: 1, tokens_in: 500, tokens_out: 50, estimated_calls: 1 },
   ]) }); });
+  // Supabase Auth for Change password: the current password is 'old-pass-1'.
+  const authCalls = [];
+  const fakeJwt = 'x.' + Buffer.from(JSON.stringify({ sub: 'a1e638be-09d0-44f3-8cf7-54fc441d0525', exp: Math.floor(Date.now() / 1000) + 3600, role: 'authenticated' })).toString('base64url') + '.y';
+  const authUser = { id: 'a1e638be-09d0-44f3-8cf7-54fc441d0525', aud: 'authenticated', role: 'authenticated', email: 'garyaichat@travelboard.local', app_metadata: {}, user_metadata: {}, created_at: '2026-12-03T05:49:52Z' };
+  await ctx.route('**/auth/v1/token**', (r) => {
+    const a = r.request().postDataJSON(); authCalls.push(['token', a]);
+    if (a.password !== 'old-pass-1') return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'invalid_credentials', error_code: 'invalid_credentials', msg: 'Invalid login credentials' }) });
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: fakeJwt, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r1', user: authUser }) });
+  });
+  await ctx.route('**/auth/v1/user**', (r) => { authCalls.push(['user', r.request().method(), r.request().postDataJSON()]); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(authUser) }); });
+  await ctx.route('**/auth/v1/logout**', (r) => r.fulfill({ status: 204, body: '' }));
+  // Who is signed in (v0.9.0): Gary, who sets prices, unless a test switches to Eric.
+  let meNow = { name: 'Gary', email: 'garyaichat@travelboard.local', can_price: true, people: ['Eric', 'Gary'] };
+  await ctx.route('**/rest/v1/rpc/ac_me', (r) => (meNow ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(meNow) }) : r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'not allowed' }) })));
   // Prices (v0.7.0): a stand-in for ac.prices, kept in this test's memory.
   const priceRows = new Map(); const priceCalls = []; let staleNext = false;
   const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -585,7 +599,7 @@ const server = http.createServer((req, res) => {
   assert.match(gmd, /\*\*\d{2}:\d{2} Host:\*\* Use sieves, not sodium\./);
   ok('Download chat on Group chat gives the transcript as Markdown in the old format');
   // nothing of the group chat in storage: only the setup
-  const gst = await page.evaluate(() => localStorage.getItem('ac-group'));
+  const gst = await page.evaluate(() => sessionStorage.getItem('ac-group'));
   assert.match(gst, /Solvent club/); assert.doesNotMatch(gst, /drying THF|sieves|says ok/);
   ok('the browser keeps the group setup only, never the notice or messages');
   // New chat clears only the screen it is on
@@ -603,6 +617,93 @@ const server = http.createServer((req, res) => {
   ok('members can be removed and added, with the group defaults');
   await page.click('#gsetup-close');
   await page.click('#tab-ai');
+
+  // v0.9.0: usage by person, Change password, Eric's read-only prices, tab-only settings
+  extraMonth = [{ who: 'Eric', provider: 'qwen', model: 'qwen3.8-flash', calls: 2, tokens_in: 1000000, tokens_out: 0, estimated_calls: 0 }];
+  await page.evaluate(() => loadMonth());
+  await page.waitForFunction(() => /Eric1,000,000/.test(document.getElementById('people-table').textContent), null, { timeout: 5000 });
+  if (await page.isHidden('#usage')) await page.click('#usage-btn');
+  const pt = await page.$$eval('#people-table tr', (trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  assert.equal(pt[1][0], 'Gary (you)'); assert.equal(pt[2][0], 'Eric'); assert.equal(pt[2][3], '0.1500');
+  assert.equal(pt[3][0], 'Total'); assert.equal(pt[1][3], '6.00'); assert.equal(pt[3][3], '6.15');
+  assert.match(await page.textContent('#usage-btn'), new RegExp('US\\$' + pt[3][3].replace('.', '\\.') + '$'));
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-usage-people.png') });
+  ok("usage shows Gary's month, Eric's and the total, and the button shows the total");
+  extraMonth = []; await page.click('#usage-btn');
+
+  await say('keep me');
+  await page.click('#pw-btn');
+  assert.ok(await page.isVisible('#pw'));
+  assert.match(await page.textContent('#pw-who'), /garyaichat@travelboard\.local/);
+  await page.fill('#pw-cur', 'old-pass-1'); await page.fill('#pw-new', 'short'); await page.fill('#pw-new2', 'short'); await page.click('#pw-save');
+  assert.match(await page.textContent('#pw-msg'), /at least 8 characters/);
+  await page.fill('#pw-new', 'new-pass-22'); await page.fill('#pw-new2', 'new-pass-23'); await page.click('#pw-save');
+  assert.match(await page.textContent('#pw-msg'), /not the same/);
+  await page.fill('#pw-cur', 'wrong-pass'); await page.fill('#pw-new2', 'new-pass-22'); await page.click('#pw-save');
+  await page.waitForFunction(() => /not right/.test(document.getElementById('pw-msg').textContent));
+  assert.equal(authCalls.filter((c) => c[0] === 'user').length, 0);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-password-wrong.png') });
+  await page.fill('#pw-cur', 'old-pass-1'); await page.click('#pw-save');
+  await page.waitForFunction(() => /Password changed/.test(document.getElementById('pw-msg').textContent));
+  const tok = authCalls.filter((c) => c[0] === 'token').at(-1)[1];
+  assert.equal(tok.email, 'garyaichat@travelboard.local'); assert.equal(tok.password, 'old-pass-1');
+  const upd = authCalls.filter((c) => c[0] === 'user' && c[1] === 'PUT').at(-1);
+  assert.ok(upd, 'updateUser called'); assert.equal(upd[2].password, 'new-pass-22');
+  assert.equal(await page.isVisible('#pw-fields'), false);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-password-done.png') });
+  await page.click('#pw-cancel'); assert.equal(await page.isVisible('#pw'), false);
+  assert.ok((await page.$$('.reply')).length > 0, 'chat still there');
+  ok('Change password checks the current password, then saves the new one; the chat stays');
+
+  // settings last for the tab only: an old localStorage pick is cleared, a new tab starts at the defaults
+  await page.evaluate(() => { localStorage.setItem('ac-prov1', 'openai'); localStorage.setItem('ac-theme', 'dark'); });
+  meNow = { name: 'Eric', email: 'ericaichat@travelboard.local', can_price: false, people: ['Eric', 'Gary'] };
+  const p2 = await ctx.newPage();
+  p2.on('pageerror', (e) => errors.push(e.message));
+  await p2.goto(base + '/');
+  await p2.waitForSelector('#app:not([hidden])');
+  assert.equal(await p2.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ac-')).length), 0);
+  assert.equal(await p2.inputValue('#prov1'), 'anthropic'); assert.equal(await p2.inputValue('#model1'), 'claude-opus-5-5');
+  assert.equal(await p2.getAttribute('#theme-btn', 'aria-label'), 'Theme: Auto. Click to change');
+  ok('a new tab starts at the default AI and theme; nothing is left in localStorage');
+
+  await p2.waitForFunction(() => /Eric/.test(document.getElementById('entry-code').textContent));
+  await p2.click('#usage-btn');
+  await p2.waitForSelector('#plist .prow[data-model]');
+  const ro = await p2.$$eval('#plist .prow[data-model]', (rs) => rs.map((r) => [r.querySelector('input').readOnly, r.querySelector('.pact').hidden]));
+  assert.ok(ro.length > 3 && ro.every(([a, b]) => a && b));
+  assert.match(await p2.textContent('#prices-help'), /Gary sets the prices/);
+  assert.doesNotMatch(await p2.textContent('#usage-note'), /Set a price/);
+  await p2.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-eric-prices.png') });
+  await p2.click('#usage-btn');
+  await p2.fill('#input', 'hi from eric'); await p2.press('#input', 'Enter');
+  await p2.waitForTimeout(50);
+  await p2.waitForFunction(() => !document.getElementById('send').hidden && document.querySelectorAll('.cursor').length === 0);
+  const eb = seen.filter((x) => !x.action).at(-1);
+  assert.match(eb.system, /write a file for Eric/); assert.doesNotMatch(eb.system, /Gary/);
+  ok('Eric sees the prices read-only, and the AIs are told they are writing for Eric');
+  await p2.close();
+
+  // a sign-in that is not an aichat member is signed out with a plain message
+  meNow = null;
+  const p3 = await ctx.newPage();
+  p3.on('pageerror', (e) => errors.push(e.message));
+  await p3.goto(base + '/');
+  await p3.waitForFunction(() => /not for aichat/.test(document.getElementById('signin-err').textContent));
+  assert.ok(await p3.isVisible('#signin')); assert.equal(await p3.isVisible('#app'), false);
+  await p3.close();
+  meNow = { name: 'Gary', email: 'garyaichat@travelboard.local', can_price: true, people: ['Eric', 'Gary'] };
+  ok('a travelboard sign-in is refused and signed out');
+
+  // the header line keeps the date and time live: move a fake clock on 2 minutes and it follows
+  const p4 = await ctx.newPage();
+  await p4.clock.install({ time: new Date(2026, 11, 3, 13, 54, 20) });
+  await p4.goto(base + '/');
+  assert.match(await p4.textContent('#entry-code'), /^AC · v\d+\.\d+\.\d+ · 03\/12\/26 · 1354 hrs/);
+  await p4.clock.runFor(125000);
+  assert.match(await p4.textContent('#entry-code'), /^AC · v\d+\.\d+\.\d+ · 03\/12\/26 · 1356 hrs/);
+  await p4.close();
+  ok('the header date and time stay live');
 
   // theme: one button cycles Auto, Light, Dark
   assert.equal(await page.getAttribute('#theme-btn', 'aria-label'), 'Theme: Auto. Click to change');

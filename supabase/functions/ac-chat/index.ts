@@ -8,7 +8,7 @@
 // message content either text or a list of parts: { type: "text", text }, { type: "image",
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
 // provider in its own format and are not kept (Gary, 03/12/26). Then the
-// signed-in user's JWT (verify_jwt on). Only Gary's user id is allowed. The function calls
+// signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
 // Or POST { action: "models", provider } to list the provider's live model ids, so the page
@@ -30,7 +30,12 @@
 //
 // Change history: CHANGELOG.md in the aichat repo.
 
-const ALLOWED_USERS = new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147']); // gary@travelboard.local
+// aichat's own sign-ins (Gary, 03/12/26): the same two as ac.members in migration 0003.
+// Gary's travelboard sign-in is no longer admitted.
+const ALLOWED_USERS = new Set([
+  'a1e638be-09d0-44f3-8cf7-54fc441d0525', // garyaichat@travelboard.local
+  'ce511d8f-6062-48b8-9576-43cc0c5787aa', // ericaichat@travelboard.local
+]);
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
 
