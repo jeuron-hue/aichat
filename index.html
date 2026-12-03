@@ -763,7 +763,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.12.4';
+const APP_VERSION = '0.12.5';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -916,7 +916,7 @@ function explain(kind, prov, model) {
     case 'key_rejected':
       if (prov === 'amazon') return `AWS did not accept the key in the Supabase secret ${sec}. It should be the IAM user's Access key ID, a colon, then its Secret access key, both still active (IAM, Users, aichat-ergo, Security credentials). A key from Bedrock's own API keys page does not work on the AWS free plan.`;
       return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
-    case 'account_blocked': return `AWS accepted the key but would not run ${model || 'Ergo'}. Ergo runs only through a cross-Region inference profile (global. or us.), and the AWS Free plan does not allow cross-Region calls, so the account needs the Paid plan (AWS Billing). If the account was just upgraded, wait a few minutes, then press Retry. On a Paid plan account the same answer can mean AWS has not yet cleared a new account for Bedrock, which a case in the AWS Support Center fixes. Nothing was charged.`;
+    case 'account_blocked': return `AWS accepted the key but would not run ${model || 'Ergo'}. The AWS account needs "Activate advanced features" (AWS console, Settings, Projects) for Bedrock cross-Region models such as Ergo, which runs only through a global. or us. inference profile. The Free plan does not allow these at all. Activating cannot be undone and removes the project spend limit, so check with AWS first. Nothing was charged.`;
     case 'no_access': return `AWS would not let this account use ${model || 'this model'} on Amazon Bedrock. Either an AWS account rule blocks this kind of call (the free plan blocks Bedrock API keys: use an IAM access key instead, steps in the README), or the key's IAM user lacks permission for the model. The details below give AWS's reason.`;
     case 'no_credit': return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
     case 'free_quota':
@@ -2571,7 +2571,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS plan does not allow it', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access on AWS' };
+const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access on AWS' };
 const G_DEFAULT = {
   groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host',
   members: [
