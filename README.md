@@ -32,7 +32,23 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
    - Gemini: aistudio.google.com/apikey, Create API key. Turn on billing for the key's Google Cloud project for more than the free tier.
    - DeepSeek: platform.deepseek.com/api_keys, Create new API key. Top up under Top up.
    - Qwen: Alibaba Cloud Model Studio, international site (modelstudio.console.alibabacloud.com), region Singapore, API Key, Create API key. A key from the China (Beijing) region will not work.
-   - Ergo (Amazon): AWS Console, Amazon Bedrock, Govern, API keys, then a long-term key (Gary's free-plan account offers "Never expires"). A short-term key lasts 12 hours and will not do. ac-chat calls Ergo through Bedrock in Singapore (ap-southeast-1) with the `global.amazon.ergo-1.0` inference profile; the key needs no region of its own. The AWS free plan's credits pay for it; whether the free plan allows Ergo at all shows on the first call.
+   - Ergo (Amazon, on Amazon Bedrock): an IAM user's access key. The AWS free plan blocks Bedrock API keys (an account rule denies `bedrock:CallWithBearerToken`), so a key from Bedrock's own API keys page is refused there. Make the access key like this:
+     1. AWS Console, search "IAM", open IAM. Policies, Create policy, JSON tab, paste the policy below, Next, name it `aichat-ergo`, Create policy.
+     2. Users, Create user, name `aichat-ergo`, no console access, Next. Attach policies directly, tick `aichat-ergo`, Next, Create user.
+     3. Open the user, Security credentials, Create access key, pick "Application running outside AWS", Next, Create access key. Copy the Access key ID and the Secret access key (shown once).
+     4. In the secret below, put the two joined by a colon: `<Access key ID>:<Secret access key>`.
+
+     ```json
+     {
+       "Version": "2012-10-17",
+       "Statement": [
+         { "Effect": "Allow", "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+           "Resource": ["arn:aws:bedrock:*:*:inference-profile/*amazon.ergo*", "arn:aws:bedrock:*::foundation-model/amazon.ergo*", "arn:aws:bedrock:::foundation-model/amazon.ergo*"] },
+         { "Effect": "Allow", "Action": "bedrock:ListInferenceProfiles", "Resource": "*" }
+       ]
+     }
+     ```
+     ac-chat signs each call with the access key (AWS Signature Version 4) and calls Bedrock's ConverseStream in us-east-1 (the free plan allows us-east-1 and us-west-2) with the `global.amazon.ergo-1.0` inference profile. A Bedrock API key in the same secret still works on an account that allows API keys. The AWS free plan's credits pay for Ergo.
 2. Copy the key. Do not paste it into any chat.
 3. Open https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/functions/secrets (the travelboard project, Edge Functions, Secrets).
 4. Add a secret with the name below and the key as its value, then Save:

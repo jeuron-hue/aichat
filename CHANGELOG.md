@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.12.1, 03/12/26 2329 hrs
+- Ergo works on an AWS free-plan account. The free plan has a fixed account rule that blocks Bedrock API keys, so the first test was refused. ac-chat now also takes an IAM user's access key in `AC_BEDROCK_API_KEY`, written as `<access key id>:<secret access key>`. It signs each call with it (AWS Signature Version 4) and calls Bedrock's ConverseStream in us-east-1, which the free plan allows. A Bedrock API key in the secret still works where an account allows one. README.md has the steps and the permission policy.
+- When an AWS account rule or a missing permission blocks Ergo, the reply now says so. Before, it wrongly said to check the key for spaces.
+- v0.12.0's ac-chat was deployed as Supabase version 15, and migration 0004 was applied in the SQL editor on 03/12/26. This version's ac-chat is version 16.
+
 ## v0.12.0, 03/12/26 2318 hrs
 - Ergo, Amazon's new open-weight coding and agent model, is the sixth AI. Pick it on either screen: alone, as AI 1 or AI 2, or as a group chat member. It has its own green tile, and its tile letter is E.
 - Ergo runs on Amazon Bedrock and is paid for from the AWS account's credits (the free plan's US$100 until 03/06/27). Its key sits in Supabase as `AC_BEDROCK_API_KEY`, like the others. ac-chat calls Bedrock in Singapore through the global route, `global.amazon.ergo-1.0`, the only way Ergo answers from Singapore.

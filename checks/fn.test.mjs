@@ -34,9 +34,25 @@ const FAILS = {
   'e-key': { status: 403, body: '{"Message":"Invalid API Key format: Must start with pre-defined prefix"}', want: 'key_rejected' },
   'e-token': { status: 403, body: '{"message":"The security token included in the request is invalid."}', want: 'key_rejected' },
   'e-throttle': { status: 429, body: '{"message":"Too many tokens per day, please wait before trying again."}', want: 'rate_limit' },
+  'e-scp': { status: 401, body: '{"Message":"User: arn:aws:iam::123456789012:user/MantleApiKey-x is not authorized to perform: bedrock:CallWithBearerToken on resource: * with an explicit deny in a service control policy: arn:aws:organizations::111122223333:policy/o-abc/service_control_policy/p-xyz"}', want: 'no_access' },
+  'e-sig': { status: 403, body: '{"message":"The request signature we calculated does not match the signature you provided. Check your AWS Secret Access Key and signing method."}', want: 'key_rejected' },
   'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
   'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
 };
+// AWS event stream frames (Bedrock ConverseStream), with real CRCs, sent in 7-byte pieces.
+const crc32 = (b) => { let crc = 0xFFFFFFFF; for (const x of b) { let c = (crc ^ x) & 0xFF; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xFFFFFFFF) >>> 0; };
+const frame = (headers, payload) => {
+  const hb = Buffer.concat(Object.entries(headers).map(([k, v]) => { const kb = Buffer.from(k), vb = Buffer.from(v); const o = Buffer.alloc(4 + kb.length + vb.length); o[0] = kb.length; kb.copy(o, 1); o[1 + kb.length] = 7; o.writeUInt16BE(vb.length, 2 + kb.length); vb.copy(o, 4 + kb.length); return o; }));
+  const pb = Buffer.from(JSON.stringify(payload));
+  const pre = Buffer.alloc(8); pre.writeUInt32BE(16 + hb.length + pb.length, 0); pre.writeUInt32BE(hb.length, 4);
+  const pc = Buffer.alloc(4); pc.writeUInt32BE(crc32(pre));
+  const body = Buffer.concat([pre, pc, hb, pb]);
+  const mc = Buffer.alloc(4); mc.writeUInt32BE(crc32(body));
+  return Buffer.concat([body, mc]);
+};
+const awsEv = (type, payload) => frame({ ':event-type': type, ':content-type': 'application/json', ':message-type': 'event' }, payload);
+const awsExc = (type, message) => frame({ ':exception-type': type, ':content-type': 'application/json', ':message-type': 'exception' }, { message });
+const awsStream = (frames) => new Response(new ReadableStream({ start(c) { const all = Buffer.concat(frames); for (let i = 0; i < all.length; i += 7) c.enqueue(new Uint8Array(all.subarray(i, i + 7))); c.close(); } }), { status: 200, headers: { 'content-type': 'application/vnd.amazon.eventstream' } });
 const sse = (events) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const ev of events) c.enqueue(e.encode('data: ' + (typeof ev === 'string' ? ev : JSON.stringify(ev)) + '\n\n')); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
@@ -49,9 +65,16 @@ globalThis.fetch = async (url, init = {}) => {
     return Response.json({ data: [{ id: 'qwen-max' }, { id: 'deepseek-flash' }] });
   }
   if (url.includes('/rest/v1/rpc/')) return new Response(null, { status: 204 });
-  const fb = FAILS[calls.at(-1).body?.model] ?? Object.entries(FAILS).find(([k]) => url.includes('/models/' + k + ':'))?.[1];
+  const conv = /\/model\/([^/]+)\/converse-stream$/.exec(url);
+  const fb = FAILS[calls.at(-1).body?.model] ?? (conv && FAILS[decodeURIComponent(conv[1])]) ?? Object.entries(FAILS).find(([k]) => url.includes('/models/' + k + ':'))?.[1];
   if (fb) return fb.sse ? sse(fb.sse) : new Response(fb.body, { status: fb.status });
-  const mdl = calls.at(-1).body?.model ?? (/models\/([^:]+):/.exec(url)?.[1]);
+  const mdl = calls.at(-1).body?.model ?? (/models\/([^:]+):/.exec(url)?.[1]) ?? (conv && decodeURIComponent(conv[1]));
+  if (conv && mdl === 'e-throttle-mid') return awsStream([awsEv('messageStart', { role: 'assistant' }), awsEv('contentBlockDelta', { contentBlockIndex: 0, delta: { text: 'par' } }), awsExc('throttlingException', 'Too many tokens, please wait before trying again.')]);
+  if (conv) return awsStream([awsEv('messageStart', { role: 'assistant' }),
+    awsEv('contentBlockDelta', { contentBlockIndex: 0, delta: { reasoningContent: { text: 'Think' } } }), awsEv('contentBlockDelta', { contentBlockIndex: 0, delta: { reasoningContent: { signature: 'sig' } } }),
+    awsEv('contentBlockStop', { contentBlockIndex: 0 }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Hello ' } }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Gary' } }),
+    awsEv('contentBlockStart', { contentBlockIndex: 2, start: { toolUse: { name: 'x' } } }),
+    awsEv('messageStop', { stopReason: mdl === 'e-long' ? 'max_tokens' : 'end_turn' }), awsEv('metadata', { usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 }, metrics: { latencyMs: 5 } })]);
   if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
@@ -139,7 +162,7 @@ ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
 calls.length = 0;
 out = await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', system: 'S', messages: msgs, max_tokens: 8000 }));
 assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
-assert.equal(calls[0].url, 'https://bedrock-runtime.ap-southeast-1.amazonaws.com/openai/v1/chat/completions');
+assert.equal(calls[0].url, 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions');
 assert.equal(calls[0].init.headers.authorization, 'Bearer k-b');
 assert.equal(calls[0].body.model, 'global.amazon.ergo-1.0');
 assert.equal(calls[0].body.max_completion_tokens, 16384, 'Ergo gets room to reason');
@@ -154,7 +177,32 @@ delete env.AC_BEDROCK_API_KEY;
 const nkb = await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs });
 assert.equal(nkb.status, 500); assert.match((await nkb.json()).message, /AC_BEDROCK_API_KEY/);
 env.AC_BEDROCK_API_KEY = 'k-b';
-ok('Ergo streams from Bedrock (Singapore, bearer key, room to reason), reasoning passed on, text only, missing key named');
+ok('Ergo with a Bedrock API key: Chat Completions (bearer, room to reason), reasoning passed on, text only, missing key named');
+
+// Ergo with an IAM access key (v0.12.1): ConverseStream signed with SigV4 in us-east-1
+env.AC_BEDROCK_API_KEY = 'AKIAIOSFODNN7EXAMPLE:wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+calls.length = 0;
+let raw = await (await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', system: 'S', messages: [{ role: 'user', content: 'q1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: [{ type: 'text', text: 'q2' }, { type: 'text', text: '\n\n' }] }] })).text();
+out = raw.trim().split('\n').map((l) => JSON.parse(l));
+assert.deepEqual(out, [{ think: 'Think' }, { t: 'Hello ' }, { t: 'Gary' }, { other: 'tool use' }, { done: true, usage: { in: 12, out: 34 } }]);
+assert.equal(calls[0].url, 'https://bedrock-runtime.us-east-1.amazonaws.com/model/global.amazon.ergo-1.0/converse-stream');
+const h0 = calls[0].init.headers;
+assert.match(h0.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/us-east-1\/bedrock\/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=[0-9a-f]{64}$/);
+assert.match(h0['x-amz-date'], /^\d{8}T\d{6}Z$/);
+assert.deepEqual(calls[0].body, { messages: [{ role: 'user', content: [{ text: 'q1' }] }, { role: 'assistant', content: [{ text: 'a1' }] }, { role: 'user', content: [{ text: 'q2\n\n' }] }], system: [{ text: 'S' }], inferenceConfig: { maxTokens: 16384 } });
+assert.ok(!raw.includes('wJalrXUt') && !JSON.stringify(h0).includes('wJalrXUt'), 'secret never sent or echoed');
+assert.deepEqual(usageRows().at(-1).body, { p_provider: 'amazon', p_model: 'global.amazon.ergo-1.0', p_in: 12, p_out: 34, p_estimated: false });
+out = await lines(await post({ provider: 'amazon', model: 'e-long', messages: msgs }));
+assert.equal(out.at(-1).stop, 'length');
+out = await lines(await post({ provider: 'amazon', model: 'e-throttle-mid', messages: msgs }));
+assert.deepEqual(out, [{ t: 'par' }, { error: 'rate_limit', message: 'throttlingException: Too many tokens, please wait before trying again.' }]);
+for (const m of ['e-scp', 'e-sig', 'e-noaccess']) assert.equal((await (await post({ provider: 'amazon', model: m, messages: msgs })).json()).error, FAILS[m].want, m);
+calls.length = 0;
+const mlAws = await (await post({ action: 'models', provider: 'amazon' })).json();
+assert.deepEqual(mlAws.models.map((m) => m.id), ['global.amazon.ergo-1.0']);
+assert.match(calls[0].init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\//);
+env.AC_BEDROCK_API_KEY = 'k-b';
+ok('Ergo with an IAM access key: ConverseStream signed with SigV4, event stream read in pieces, reasoning, other parts, length, mid-stream throttle, SCP and signature errors, signed model list');
 
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
@@ -295,8 +343,8 @@ ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon', 'gemini-4-argon-image']); ok('Gemini list keeps generateContent models, image models included');
 ml = await (await post({ action: 'models', provider: 'amazon' })).json();
 assert.deepEqual(ml.models, [{ id: 'global.amazon.ergo-1.0', name: 'GLOBAL Amazon Ergo 1.0' }]);
-assert.equal(calls.at(-1).url, 'https://bedrock.ap-southeast-1.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000');
-assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-b'); ok('Ergo list: Bedrock inference profiles in Singapore, Ergo only');
+assert.equal(calls.at(-1).url, 'https://bedrock.us-east-1.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000');
+assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-b'); ok('Ergo list: Bedrock inference profiles in us-east-1, Ergo only');
 assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs an aichat sign-in');
 
 // no key ever in a reply

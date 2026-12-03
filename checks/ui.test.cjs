@@ -445,7 +445,7 @@ const server = http.createServer((req, res) => {
   assert.ok((await page.$$eval('#prov1 option', (os) => os.map((o) => o.textContent))).includes('Ergo'));
   await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'noaccess');
   await say('hello Ergo');
-  r = await lastReplies(1); assert.match(r[0].err, /AWS accepted the key but would not let this account use noaccess on Amazon Bedrock/);
+  r = await lastReplies(1); assert.match(r[0].err, /AWS would not let this account use noaccess on Amazon Bedrock\. Either an AWS account rule blocks this kind of call/);
   ok('Ergo is in the AI list with its Bedrock id; an AWS refusal says why in plain words');
 
   // attachments: files, photos, camera (Gary, 03/12/26)

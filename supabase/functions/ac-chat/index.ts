@@ -69,11 +69,50 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 // Amazon Ergo (v0.12.0, Gary 03/12/26) runs on Amazon Bedrock. Its model card
 // (docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html, read 03/12/26):
 // text in and out only, always reasons, called through a cross-Region inference profile
-// (global.amazon.ergo-1.0 from Singapore; in-Region calls are refused), Chat Completions on
-// bedrock-runtime/openai/v1 with a Bedrock API key as the bearer token. Reasoning shares the
-// output budget, and the card asks for at least 8,192, so Ergo gets at least ERGO_MIN_OUT.
-const BEDROCK_REGION = 'ap-southeast-1';
+// (global.amazon.ergo-1.0; in-Region calls are refused) on bedrock-runtime. Reasoning shares
+// the output budget, and the card asks for at least 8,192, so Ergo gets at least ERGO_MIN_OUT.
+// The secret AC_BEDROCK_API_KEY holds one of two things (v0.12.1):
+// - "<access key id>:<secret access key>" of an IAM user: calls ConverseStream, signed with
+//   AWS Signature Version 4. Gary's free-plan AWS account runs under AWS's project SCPs, which
+//   deny bedrock:CallWithBearerToken (so Bedrock API keys are refused) but allow
+//   bedrock:InvokeModel* in us-east-1 and us-west-2
+//   (docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html, 03/12/26).
+// - a Bedrock API key: Chat Completions on bedrock-runtime/openai/v1 with it as bearer token,
+//   for an account whose rules allow API keys.
+const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
+type AwsCred = { id: string; secret: string };
+const awsCred = (key: string): AwsCred | null => {
+  const i = key.indexOf(':');
+  return i > 0 && /^A[KS]IA[A-Z0-9]{12,}$/.test(key.slice(0, i).trim()) ? { id: key.slice(0, i).trim(), secret: key.slice(i + 1).trim() } : null;
+};
+
+// AWS Signature Version 4 (docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html),
+// with Web Crypto. Signs content-type, host and x-amz-date; the path is encoded once more,
+// as every service but S3 expects.
+const utf8 = new TextEncoder();
+const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sha256hex = async (s: string) => hex(await crypto.subtle.digest('SHA-256', utf8.encode(s)));
+async function hmac(k: ArrayBuffer | Uint8Array, s: string): Promise<ArrayBuffer> {
+  const key = await crypto.subtle.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return crypto.subtle.sign('HMAC', key, utf8.encode(s));
+}
+const rfc3986 = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+async function sigv4(method: string, url: URL, body: string, cred: AwsCred, region: string, now = new Date()): Promise<Record<string, string>> {
+  const service = 'bedrock';
+  const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const day = amzDate.slice(0, 8);
+  const path = url.pathname.split('/').map((x) => encodeURIComponent(x)).join('/');
+  const query = [...url.searchParams].map(([k, v]) => [rfc3986(k), rfc3986(v)]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('&');
+  const signed = 'content-type;host;x-amz-date';
+  const canonical = [method, path, query, `content-type:application/json\nhost:${url.host}\nx-amz-date:${amzDate}\n`, signed, await sha256hex(body)].join('\n');
+  const scope = `${day}/${region}/${service}/aws4_request`;
+  const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, await sha256hex(canonical)].join('\n');
+  let k = await hmac(utf8.encode('AWS4' + cred.secret), day);
+  for (const part of [region, service, 'aws4_request']) k = await hmac(k, part);
+  const sig = hex(await hmac(k, toSign));
+  return { 'content-type': 'application/json', 'x-amz-date': amzDate, authorization: `AWS4-HMAC-SHA256 Credential=${cred.id}/${scope}, SignedHeaders=${signed}, Signature=${sig}` };
+}
 // Which providers take which attachment kinds through this proxy. Qwen's OpenAI-style endpoint
 // takes images (on its vision models) but not PDFs. DeepSeek takes images on its Flash models
 // only (deepseek-flash, per api-docs.deepseek.com guides/vision, read 03/12/26), no PDFs.
@@ -121,9 +160,11 @@ const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|da
 const IMAGE_MODEL = /image/i;
 
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
+  const cred = p === 'amazon' ? awsCred(key) : null;
   const headers: Record<string, string> =
     p === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
     : p === 'gemini' ? { 'x-goog-api-key': key }
+    : cred ? await sigv4('GET', new URL(MODEL_LISTS[p]), '', cred, BEDROCK_REGION)
     : { authorization: `Bearer ${key}` };
   const res = await fetch(MODEL_LISTS[p], { headers, signal: AbortSignal.timeout(20_000) });
   const text = await res.text();
@@ -231,8 +272,11 @@ function failKind(status: number, text: string, video = false, p?: Provider): st
   const t = text.toLowerCase();
   // Amazon Bedrock: a quota or throttle is a wait, not a lack of credit; a refusal that is not
   // about the key means this AWS account may not use the model yet (free plan, model access,
-  // a key without Bedrock permissions). Bedrock calls a bad key "security token" or "API key".
+  // a key without Bedrock permissions). Bedrock calls a bad key "security token" or "API key", and
+  // a wrong secret access key "signature".
   if (p === 'amazon') {
+    // An AWS account rule (an Organizations SCP, such as the free plan's) blocks the call.
+    if (/service control polic|explicit deny/.test(t)) return 'no_access';
     if (status === 429 || /throttl|too many (tokens|requests)|servicequotaexceeded|service quota/.test(t)) return 'rate_limit';
     if ((status === 401 || status === 403) && /security token|api[ _-]?key|bearer|expired|signature|unrecogni[sz]ed|invalid.*(token|key|credential)/.test(t)) return 'key_rejected';
     if (status === 403 || /accessdenied|access denied|don't have access|do not have access|not authori[sz]ed|free plan|marketplace|subscription|not available for (your|this) account/.test(t)) return 'no_access';
@@ -299,9 +343,20 @@ function openaiContent(c: string | Part[]) {
     : { type: 'file', file: { filename: x.name || 'document.pdf', file_data: `data:application/pdf;base64,${x.data}` } });
 }
 
-function request(p: Provider, key: string, b: any): { url: string; init: RequestInit } {
+async function request(p: Provider, key: string, b: any): Promise<{ url: string; init: RequestInit; aws?: boolean }> {
   const msgs = tidy(b.messages as Msg[]);
   const maxTokens = Math.min(Math.max(Number(b.max_tokens) || 8000, 256), 32_000);
+  const cred = p === 'amazon' ? awsCred(key) : null;
+  if (cred) {
+    // Bedrock ConverseStream, text only (Ergo reads no attachments); Converse refuses blank text.
+    const url = new URL(`https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/model/${encodeURIComponent(b.model)}/converse-stream`);
+    const body = JSON.stringify({
+      messages: msgs.map((m) => ({ role: m.role, content: [{ text: textOf(m.content).trim() ? textOf(m.content) : '(empty)' }] })),
+      ...(b.system ? { system: [{ text: b.system }] } : {}),
+      inferenceConfig: { maxTokens: Math.max(maxTokens, ERGO_MIN_OUT) },
+    });
+    return { url: url.href, init: { method: 'POST', headers: await sigv4('POST', url, body, cred, BEDROCK_REGION), body }, aws: true };
+  }
   if (p === 'anthropic') {
     return {
       url: 'https://api.anthropic.com/v1/messages',
@@ -347,7 +402,67 @@ type Out = { text: (t: string) => void; img: (mime: string, data: string) => voi
 const QUIET_KEYS = new Set(['role', 'content', 'refusal', 'reasoning_content', 'reasoning', 'images', 'annotations', 'logprobs', 'obfuscation', 'function_call', 'tool_calls', 'audio']);
 const dataUrl = (u: unknown) => { const m = /^data:([\w.+-]+\/[\w.+-]+);base64,(.+)$/s.exec(String(u ?? '')); return m ? { mime: m[1], data: m[2] } : null; };
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage) {
+// AWS event stream (Bedrock ConverseStream): binary frames of [total length, headers length,
+// prelude CRC, headers, JSON payload, CRC]. Headers name the event (:event-type) or, for a
+// failure, :message-type "exception" and :exception-type. TLS already guards the bytes, so the
+// CRCs are not checked.
+const HEADER_SIZE: Record<number, number> = { 0: 0, 1: 0, 2: 1, 3: 2, 4: 4, 5: 8, 8: 8, 9: 16 };
+async function* awsEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ type: string; kind: string; data: any }> {
+  const dec = new TextDecoder();
+  let buf = new Uint8Array(0);
+  for await (const chunk of body) {
+    const joined = new Uint8Array(buf.length + chunk.length); joined.set(buf); joined.set(chunk, buf.length); buf = joined;
+    while (buf.length >= 12) {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const total = dv.getUint32(0), hlen = dv.getUint32(4);
+      if (total < 16 || buf.length < total) break;
+      const h: Record<string, string> = {};
+      let i = 12;
+      const hend = 12 + hlen;
+      while (i < hend) {
+        const nl = buf[i];
+        const name = dec.decode(buf.subarray(i + 1, i + 1 + nl));
+        i += 1 + nl;
+        const t = buf[i++];
+        if (t === 6 || t === 7) { const l = dv.getUint16(i); if (t === 7) h[name] = dec.decode(buf.subarray(i + 2, i + 2 + l)); i += 2 + l; }
+        else i += HEADER_SIZE[t] ?? hend - i;
+      }
+      const text = dec.decode(buf.subarray(hend, total - 4));
+      buf = buf.slice(total);
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
+      yield { type: h[':message-type'] ?? 'event', kind: h[':event-type'] ?? h[':exception-type'] ?? '', data };
+    }
+  }
+}
+const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().trim();
+
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false) {
+  if (aws) {
+    for await (const ev of awsEvents(body)) {
+      const d = ev.data ?? {};
+      if (ev.type !== 'event') throw new Error(`${ev.kind || 'error'}: ${d.message ?? d.Message ?? 'no detail'}`);
+      if (ev.kind === 'contentBlockDelta') {
+        const x = d.delta ?? {};
+        if (typeof x.text === 'string') { if (x.text) out.text(x.text); }
+        else if (x.reasoningContent) {
+          if (typeof x.reasoningContent.text === 'string') { if (x.reasoningContent.text) out.think(x.reasoningContent.text); }
+          else if (x.reasoningContent.redactedContent) out.other('hidden reasoning');
+          // a signature carries no output of its own
+        } else { const k = Object.keys(x)[0]; if (k) out.other(spaced(k)); }
+      } else if (ev.kind === 'contentBlockStart') {
+        const k = Object.keys(d.start ?? {})[0];
+        if (k) out.other(spaced(k));
+      } else if (ev.kind === 'messageStop') {
+        const r = d.stopReason;
+        if (r === 'max_tokens' || r === 'model_context_window_exceeded') usage.stop = 'length';
+        else if (r === 'content_filtered' || r === 'guardrail_intervened') usage.stop = 'blocked';
+      } else if (ev.kind === 'metadata' && d.usage) {
+        usage.in = d.usage.inputTokens; usage.out = d.usage.outputTokens;
+      }
+    }
+    return;
+  }
   for await (const data of sseData(body)) {
     if (!data || data === '[DONE]') continue;
     let j: any;
@@ -482,7 +597,7 @@ Deno.serve(async (req) => {
   const timer = setTimeout(() => ctl.abort(), WALL_MS);
   req.signal.addEventListener('abort', () => ctl.abort()); // Stop pressed in the page
 
-  const { url, init } = request(p, key, b);
+  const { url, init, aws } = await request(p, key, b);
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: ctl.signal });
@@ -511,7 +626,7 @@ Deno.serve(async (req) => {
           img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
           think: (t) => { outChars += t.length; send({ think: t }); },
           other: (k) => { outChars += 1; if (!told.has(k)) { told.add(k); send({ other: k }); } },
-        }, usage);
+        }, usage, aws);
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
