@@ -30,8 +30,8 @@ const files = walk('');
 
 // ---------- files ----------
 const REQUIRED = ['index.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
-  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs'];
-const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll'];
+  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'price-run/README.md', 'price-run/apply.mjs'];
+const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll', 'price-run/known-models.json'];
 for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
 const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/') && !/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/.test(f));
 check(!extra.length, `no unexpected files${extra.length ? ': ' + extra.join(', ') : ''}`);

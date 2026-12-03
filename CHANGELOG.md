@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.8.1, 03/12/26 1238 hrs
+- Prices now keep themselves current. A scheduled run on the 1st and 15th of each month (0947 hrs) checks the prices of your picked models on the five providers' pricing pages, updates any that changed, and adds newly released models to the picks with their prices (your defaults stay). It releases a patch version through a pull request and merges it when the checks pass; a price that moves by more than half, or more than two new models from one provider, waits for you.
+- A price you save in Prices still wins, unless the run changed that built-in price after you saved it: then the newer price applies, and the row's date tooltip says so. Reset clears your saved price.
+- A picked model's price age counts from the last check, so the 45-day amber flag means the run has not managed to check it.
+- The run's procedure and helper are in price-run/ (README.md, apply.mjs), tested by checks/price-run.test.mjs.
+
 ## v0.8.0, 03/12/26 1232 hrs
 - Group chat is now inside the page. The title is a toggle, "AI chat | Group chat"; switching never clears either chat, and while the group runs in the background the toggle shows a green dot and the round.
 - Up to 3 AIs take turns in rounds about the Group notice (on the same header button as Instructions). Each message is capped at Max characters, and an AI can pass ("read it and passed").

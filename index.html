@@ -672,7 +672,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.8.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -693,8 +693,11 @@ const PROVIDERS = {
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
 // non-thinking, first tier; OpenAI terra and luna: the higher of two published figures).
-// These are the built-in defaults. A price Gary saves in Prices (table ac.prices, from v0.7.0)
-// overrides the default for that model. A model with neither shows tokens with "no price".
+// These are the built-in defaults. An entry may carry a third item, 'YYYY-MM-DD': the day that
+// built-in price last changed (set by the fortnightly price run, price-run/README.md).
+// A price Gary saves in Prices (table ac.prices, from v0.7.0) overrides the default for that
+// model, unless the built-in price changed after he saved it: the newer price wins.
+// A model with neither shows tokens with "no price".
 // Every total, past months included, follows the current price, because only token counts are stored.
 const PRICES = {
   'claude-fable-5-2': [8, 40], 'claude-fable-5-1': [10, 50], 'claude-fable-5': [10, 50],
@@ -710,6 +713,9 @@ const PRICES = {
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
 };
 const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
+// The day the built-in prices of Gary's picks (PROVIDERS) were last checked against the
+// providers' pricing pages. The price run sets it; a picked model's age counts from here.
+const PRICES_CHECKED = '2026-12-03';
 const STALE_DAYS = 45; // older prices show in the warning colour
 const PRICE_PAGES = {
   anthropic: 'https://platform.claude.com/docs/en/about-claude/pricing',
@@ -723,11 +729,23 @@ const saved = new Map();
 const baseId = (model) => String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '');
 // The price that applies to a model, and when it was set. A dated id (claude-x-20261001)
 // falls back to its base id.
+// A saved price wins over the built-in one unless the built-in price changed after it was
+// saved (over: true then marks the saved price as set aside).
+const dayOf = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+function builtIn(id) {
+  const e = PRICES[id];
+  if (!e) return null;
+  const changed = e[2] ? dayOf(e[2]) : null;
+  let at = changed || PRICES_NOTED;
+  if (Object.values(PROVIDERS).some((p) => p.models.includes(id))) { const c = dayOf(PRICES_CHECKED); if (c > at) at = c; }
+  return { p: [e[0], e[1]], changed, at };
+}
 function priceInfo(model) {
   const b = baseId(model);
   for (const id of b === model ? [model] : [model, b]) {
-    if (saved.has(id)) { const r = saved.get(id); return { p: r.p, at: r.at, own: id === model }; }
-    if (PRICES[id]) return { p: PRICES[id], at: PRICES_NOTED, own: false };
+    const s = saved.get(id), d = builtIn(id);
+    if (s && !(d && d.changed && d.changed > s.at)) return { p: s.p, at: s.at, own: id === model };
+    if (d) return { p: d.p, at: d.at, own: false, over: s ? s.at : null };
   }
   return null;
 }
@@ -1768,7 +1786,7 @@ function priceRow(r, name) {
   inp.setAttribute('aria-label', 'Input price for ' + r.model); out.setAttribute('aria-label', 'Output price for ' + r.model);
   inp.value = r.i ? fmtPrice(r.i.p[0]) : ''; out.value = r.i ? fmtPrice(r.i.p[1]) : '';
   const set = row.querySelector('.pset');
-  if (r.i) { set.textContent = ddmmyy(r.i.at) + (r.i.own ? '' : ' built in'); set.title = (r.i.own ? 'You set this price on ' : 'Built-in list price, noted ') + ddmmyy(r.i.at) + (r.rank === 2 ? '. Over 45 days old.' : '.'); }
+  if (r.i) { set.textContent = ddmmyy(r.i.at) + (r.i.own ? '' : ' built in'); set.title = (r.i.own ? 'You set this price on ' : 'Built-in list price, checked ') + ddmmyy(r.i.at) + (r.rank === 2 ? '. Over 45 days old.' : '.') + (r.i.over ? ' It is newer than the price you saved on ' + ddmmyy(r.i.over) + ', so it applies. Reset clears your saved price.' : ''); }
   row.querySelector('.ppage').href = PRICE_PAGES[r.prov];
   row.querySelector('.ppage').setAttribute('aria-label', name + ' pricing page');
   const save = row.querySelector('.psave'), reset = row.querySelector('.preset'), msg = row.querySelector('.pmsg');
