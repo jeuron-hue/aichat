@@ -32,6 +32,11 @@ function mockFn(body, res) {
   if (body.model === 'cut') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ t: 'half an ans' }) + '\n' + JSON.stringify({ done: true, usage: {}, stop: 'length' }) + '\n'); }
   if (body.model === 'midfail') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ t: 'partial ' }) + '\n' + JSON.stringify({ error: 'provider_down', message: 'Overloaded' }) + '\n'); }
   if (body.model === 'hang') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.write(JSON.stringify({ t: 'start' }) + '\n'); }
+  if (body.model === 'filer') {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    const t = 'Here it is.\n\n```notes.md\n# Plan\n\n- step <one> & two\n```\n\nAnd an example:\n\n```python\nprint(1)\n```\n';
+    return res.end(JSON.stringify({ t }) + '\n' + JSON.stringify({ done: true, usage: { in: 3, out: 4 } }) + '\n');
+  }
   if (body.model === 'boom') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'provider', message: 'openai answered 404: no such model' })); }
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
   const last = body.messages[body.messages.length - 1].content;
@@ -91,7 +96,7 @@ const server = http.createServer((req, res) => {
   assert.equal(r[0].who, 'Claude'); assert.match(r[0].body, /anthropic\/claude-opus-5-5 heard: hello one/);
   assert.match(r[0].html, /<strong>/);
   let b = seen.filter((s) => !s.action).at(-1);
-  assert.deepEqual(b.messages, [{ role: 'user', content: 'hello one' }]); assert.equal(b.system, undefined);
+  assert.deepEqual(b.messages, [{ role: 'user', content: 'hello one' }]); assert.match(b.system, /^When you write a file for Gary.*fenced code block whose label is the file name/);
   ok('single AI streams a markdown reply');
   await say('second');
   b = seen.filter((s) => !s.action).at(-1);
@@ -318,9 +323,29 @@ const server = http.createServer((req, res) => {
   assert.match(saved, /_Failed: /);
   ok('Save chat downloads the whole chat as Markdown, with context, attachments named and failures noted');
 
+  // files the AI writes: a fenced block labelled with a file name becomes a file card
+  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'filer');
+  await say('write me a plan file');
+  const cards = await page.$$eval('.reply:last-of-type .filecard, .reply .filecard', (els) => els.map((c) => ({ name: c.dataset.file, size: c.querySelector('.file-size').textContent, code: c.querySelector('code').textContent })));
+  assert.equal(cards.length, 1); assert.equal(cards[0].name, 'notes.md'); assert.equal(cards[0].code, '# Plan\n\n- step <one> & two');
+  assert.match(cards[0].size, /^\d+ B$/);
+  const lastReply = page.locator('.reply').last();
+  assert.equal(await lastReply.locator('pre code').count(), 2, 'the python example stays an ordinary code block');
+  const [fdl] = await Promise.all([page.waitForEvent('download'), lastReply.locator('.file-dl').click()]);
+  assert.equal(fdl.suggestedFilename(), 'notes.md');
+  assert.equal(fs.readFileSync(await fdl.path(), 'utf8'), '# Plan\n\n- step <one> & two\n');
+  ok('a file the AI writes shows as a file card and downloads with its own name and exact text');
+  const [rdl] = await Promise.all([page.waitForEvent('download'), lastReply.locator('.savemd').click()]);
+  assert.match(rdl.suggestedFilename(), /^claude-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
+  assert.match(fs.readFileSync(await rdl.path(), 'utf8'), /^Here it is\.\n\n```notes\.md\n# Plan/);
+  ok('Save .md on a reply downloads that reply as Markdown');
+  const fn = await page.evaluate(() => ['notes.md', 'python', 'python report.py', 'md title="a b.md"', 'title="plan.md"', 'docs/x.csv', 'c++', 'python3.11', '1.5'].map(fileNameOf));
+  assert.deepEqual(fn, ['notes.md', null, 'report.py', 'a b.md', 'plan.md', 'x.csv', null, null, null]);
+  ok('file names are read from the block label, ordinary language labels are not');
+
   // nothing about the chat stored in the browser
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
-  assert.ok(!/hello one|both of you|discuss X|heard|iVBORw0|secret notes|spec\.pdf|Be brief/.test(stored), 'chat text in storage');
+  assert.ok(!/hello one|both of you|discuss X|heard|iVBORw0|secret notes|spec\.pdf|Be brief|step <one>/.test(stored), 'chat text in storage');
   ok('no chat text in localStorage or sessionStorage');
 
   // new chat clears

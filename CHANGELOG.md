@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.5.0, 03/12/26 1047 hrs
+- The AI can hand you files. Every AI is now told to put any file it writes (a .md note, a script, a CSV) in one block labelled with the file name. The page shows each one as a file card with the name, size, Copy and Download, and Download saves it under that name. Markdown and text files wrap on a phone; code keeps its lines.
+- Save .md under each reply downloads that reply as a Markdown file, named after the AI and the time.
+- Files are built in the browser when you press Download; nothing is stored.
+
 ## v0.4.1, 03/12/26 1023 hrs
 - Look retuned to Gary's revised aesthetic spec of 03/12/26. Nothing works differently.
 - Surfaces: the chat area is darkest; the header, composer, message box and dropdowns each sit one shade lighter, with one border colour throughout. Cyan stays on Send, the chosen theme and other selected states.

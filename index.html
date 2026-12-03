@@ -176,6 +176,15 @@ select:hover{border-color:var(--line-strong)}
 .err-plain{color:var(--fail);font-weight:600;font-size:14px;line-height:20px}
 .err-detail{color:var(--ink-muted);font:11px/16px var(--font-mono);margin-top:2px;overflow-wrap:anywhere}
 .err-detail:empty{display:none}
+.filecard{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin:0 0 var(--space-2);background:var(--bg)}
+.file-head{display:flex;align-items:center;gap:var(--space-2);min-height:40px;padding:4px 6px 4px var(--space-3);background:var(--control);border-bottom:1px solid var(--line)}
+.file-head svg.ic{color:var(--ink-muted)}
+.file-name{font:500 12px/1.4 var(--font-mono);color:var(--ink);font-variant-ligatures:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.file-size{font:400 11px/1.4 var(--font-mono);color:var(--ink-muted);font-variant-numeric:tabular-nums;margin-right:auto;white-space:nowrap}
+.file-head button{min-height:28px;padding:0 10px}
+.body.cursor .file-head button{visibility:hidden}
+.filecard.wrap pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.filecard pre{margin:0;border:0;border-radius:0;max-height:360px;overflow:auto;background:var(--bg)}
 .notebox{margin-top:var(--space-1);font-size:13px;color:var(--watch)}
 
 
@@ -358,7 +367,7 @@ select:hover{border-color:var(--line-strong)}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.5.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -769,6 +778,12 @@ const label = (e) => `[${PROVIDERS[e.prov] ? PROVIDERS[e.prov].name : e.prov}, $
 const MAX_CONTEXT = 150_000; // characters; ac-chat takes up to 200 000 of system text
 const contextText = () => $('ctx-text').value.trim();
 
+// Every AI is asked to hand over any file it writes as one fenced block labelled with the
+// file name, so the page can show it as a file card with Copy and Download.
+const FILE_RULE = 'When you write a file for Gary (for example a Markdown document, a script, a CSV or a config file), ' +
+  'put the whole file in one fenced code block whose label is the file name with its extension, for example ```notes.md or ```clean_data.py. ' +
+  'Use one block per file and nothing else inside the block. The page shows each such block as a file Gary can download. ' +
+  'Short code examples that are not files keep an ordinary language label such as ```python.';
 function systemFor(me, upto, who) {
   const parts = [];
   // Gary's context (typed or a .md file) comes first, for every AI in the chat.
@@ -784,7 +799,8 @@ function systemFor(me, upto, who) {
   if (log.slice(0, upto).some((e) => e.kind === 'ai' && e.text && otherAi(me, e))) {
     parts.push(`Gary switched AIs during this chat. Earlier replies written by other AIs reach you as user turns that start with a label such as "[DeepSeek, deepseek-flash]:". You did not write them. Do not start your reply with a label.`);
   }
-  return parts.length ? parts.join('\n\n') : null;
+  parts.push(FILE_RULE);
+  return parts.join('\n\n');
 }
 
 // Build the message list one AI sees. Its own replies are assistant turns. A reply in the same
@@ -863,9 +879,54 @@ async function readJson(res) {
   return res.ok ? {} : { error: res.status === 401 ? 'signin' : 'server', message: `HTTP ${res.status}: ${text.slice(0, 200)}` };
 }
 
-function md(text) {
-  return window.DOMPurify.sanitize(window.marked.parse(text, { gfm: true, breaks: false }));
+// A fenced block labelled with a file name (```notes.md, ```python report.py, ```md title="a.md")
+// is shown as a file card. Its text is only ever in page memory; Download builds the file on the spot.
+function fileNameOf(info) {
+  if (!info) return null;
+  const q = info.match(/(?:title|file|filename|name)=["']([^"']+)["']/i);
+  if (q) { const n = q[1].trim().split(/[\\/]/).pop(); return /^[\w][\w .()+-]{0,100}\.[A-Za-z0-9]{1,10}$/.test(n) ? n : null; }
+  for (let w of info.trim().split(/\s+/)) {
+    w = w.replace(/^(title|file|filename|name)=/i, '').replace(/^["'`]+|["'`:,]+$/g, '');
+    w = w.split(/[\\/]/).pop();
+    if (/^[A-Za-z0-9_][\w.()+-]{0,100}\.[A-Za-z0-9]{1,10}$/.test(w) && /[A-Za-z]/.test(w.split('.').pop())) return w;
+  }
+  return null;
 }
+const escHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const FILE_ICON = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+const sizeOf = (t) => { const b = new TextEncoder().encode(t).length; return b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} kB`; };
+const mdr = new window.marked.Marked({ gfm: true, breaks: false, renderer: {
+  code(tok) {
+    const name = fileNameOf(tok.lang);
+    if (!name) return false;
+    const text = tok.text;
+    const wrap = /\.(md|markdown|txt|text)$/i.test(name) ? ' wrap' : '';
+    return `<div class="filecard${wrap}" data-file="${escHtml(name)}"><div class="file-head">${FILE_ICON}` +
+      `<span class="file-name">${escHtml(name)}</span><span class="file-size">${sizeOf(text)}</span>` +
+      `<button type="button" class="quiet file-copy">Copy</button><button type="button" class="file-dl">Download</button></div>` +
+      `<pre><code>${escHtml(text)}</code></pre></div>`;
+  },
+} });
+function md(text) {
+  return window.DOMPurify.sanitize(mdr.parse(text));
+}
+const MIME = { md: 'text/markdown', markdown: 'text/markdown', csv: 'text/csv', tsv: 'text/tab-separated-values', json: 'application/json', html: 'text/html', htm: 'text/html', xml: 'application/xml', svg: 'image/svg+xml' };
+function downloadText(name, text) {
+  const ext = name.split('.').pop().toLowerCase();
+  const url = URL.createObjectURL(new Blob([text], { type: `${MIME[ext] || 'text/plain'};charset=utf-8` }));
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+const flash = (btn, said, back) => { btn.textContent = said; setTimeout(() => (btn.textContent = back), 1500); };
+$('log').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('.file-copy, .file-dl');
+  if (!btn) return;
+  const card = btn.closest('.filecard');
+  const text = card.querySelector('code').textContent;
+  if (btn.classList.contains('file-dl')) { downloadText(card.dataset.file, text.endsWith('\n') ? text : text + '\n'); return; }
+  try { await navigator.clipboard.writeText(text); flash(btn, 'Copied', 'Copy'); } catch { /* blocked */ }
+});
 
 function addUserBubble(text, atts) {
   $('empty').hidden = true;
@@ -893,12 +954,17 @@ function replyCard(e) {
   c.className = 'reply r' + e.slot;
   c.innerHTML = '<div class="reply-head"><span class="who"></span><span class="model"></span></div>' +
     '<div class="body"></div><div class="errbox" role="alert" hidden><div class="err-plain"></div><div class="err-detail mono"></div></div>' +
-    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button><button type="button" class="quiet retry" hidden>Retry</button></div>';
+    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button><button type="button" class="quiet savemd" hidden>Save .md</button><button type="button" class="quiet retry" hidden>Retry</button></div>';
   c.querySelector('.who').textContent = e.name;
   c.querySelector('.who').classList.add('tag' + e.slot);
   c.querySelector('.model').textContent = e.model;
   c.querySelector('.copy').addEventListener('click', async (ev) => {
     try { await navigator.clipboard.writeText(e.text); ev.target.textContent = 'Copied'; setTimeout(() => (ev.target.textContent = 'Copy'), 1500); } catch { /* blocked */ }
+  });
+  c.querySelector('.savemd').addEventListener('click', () => {
+    const d = e.at ? new Date(e.at) : new Date();
+    const slug = e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reply';
+    downloadText(`${slug}-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`, e.text);
   });
   c.querySelector('.retry').addEventListener('click', () => { if (!busy()) runReply(e, e.upto, e.who); });
   e.el = c;
@@ -931,7 +997,7 @@ function paint(e) {
     if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
   }
   e.el.querySelector('.meta').textContent = meta.join(' · ');
-  e.el.querySelector('.copy').hidden = !(e.text && e.state !== 'streaming' && e.state !== 'waiting');
+  e.el.querySelector('.copy').hidden = e.el.querySelector('.savemd').hidden = !(e.text && e.state !== 'streaming' && e.state !== 'waiting');
 }
 
 function nearBottom() { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; }
@@ -1241,10 +1307,7 @@ $('save').addEventListener('click', () => {
   if (!hasChat()) return;
   const d = new Date();
   const name = `aichat-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`;
-  const url = URL.createObjectURL(new Blob([chatMarkdown()], { type: 'text/markdown;charset=utf-8' }));
-  const a = document.createElement('a'); a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadText(name, chatMarkdown());
 });
 
 renderCtx();
