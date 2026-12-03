@@ -52,6 +52,10 @@ Context: type background, or load a .md file, and every AI in the chat reads it 
 
 Save chat downloads the whole chat, context included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
 
+## Files the AI writes
+
+Every AI is told to hand over any file it writes (a .md note, a script, a CSV) as one fenced block labelled with the file name, such as ```` ```notes.md ````. The page shows each one as a file card with its name and size, Copy, and Download, which saves it under that name. Short code examples with an ordinary label such as ```` ```python ```` stay as plain code blocks. Save .md under any reply downloads that reply as a Markdown file. All of it is made in the browser; nothing is kept.
+
 ## How it works
 
 The page (index.html, on GitHub Pages) never sees a key. It sends each message, with the chat so far, to the Edge Function `ac-chat` in the travelboard Supabase project. The function checks you are signed in as Gary, adds the key from its secret, calls the provider and streams the answer back. It stores nothing. See CLAUDE.md for the rules and CHANGELOG.md for the history.
