@@ -28,6 +28,7 @@ const FAILS = {
   'g-404': { status: 404, body: '{"error":{"code":404,"message":"models/x is not found for API version v1beta","status":"NOT_FOUND"}}', want: 'model_not_found' },
   'a-529': { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', want: 'provider_down' },
   'x-html': { status: 503, body: '<html>Service Unavailable</html>', want: 'provider_down' },
+  'g-modelturn': { status: 400, body: '{"error":{"code":400,"message":"Requests ending with a model turn are not supported.","status":"INVALID_ARGUMENT"}}', want: 'provider_error' },
   'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
 };
 const sse = (events) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const ev of events) c.enqueue(e.encode('data: ' + (typeof ev === 'string' ? ev : JSON.stringify(ev)) + '\n\n')); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
