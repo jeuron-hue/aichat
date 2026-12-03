@@ -51,6 +51,13 @@ function mockFn(body, res) {
     const end = () => res.end(JSON.stringify({ t: text }) + '\n' + JSON.stringify({ done: true, usage: { in: 100, out: 20 } }) + '\n');
     return body.model === 'slowg' ? setTimeout(end, 1500) : end(), undefined;
   }
+  F.privvid = [502, { error: 'video_unavailable', status: 400, message: 'gemini answered 400: Request contains an invalid argument.' }];
+  F.ytfree = [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }];
+  // a Gemini call with a YouTube video in it (v0.11.0)
+  if (!F[body.model] && !body.system?.startsWith('You are a member') && body.messages?.some((m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'video'))) {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    return res.end(line({ t: 'I watched it: three steps.' }) + line({ done: true, usage: { in: 60000, out: 50, video: 57000 } }));
+  }
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
   if (body.model === 'gw') { res.writeHead(546, { 'content-type': 'text/plain' }); return res.end('WORKER_LIMIT'); }
   if (body.model === 'empty') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ done: true, usage: {} }) + '\n'); }
@@ -630,6 +637,69 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
 
 
+  // ---------- YouTube videos (v0.11.0): Gemini watches them, the others get the link only ----------
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  assert.equal(await page.isVisible('#vidbar'), false);
+  await page.fill('#input', 'walk me through https://youtu.be/9hE5-98ZeCg?t=10');
+  await page.waitForSelector('#vidbar:not([hidden])');
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch this video\. Standard: about 5,700 tokens a minute of video \(~US\$0\.00\d\d a minute on gemini-4-hydrogen\)\. The video is sent again with each message/);
+  await page.selectOption('#vid-detail', 'light');
+  assert.match(await page.textContent('#vid-text'), /Light: about 2,340 tokens a minute/);
+  ok('a YouTube link in the box shows who will watch it, the detail and tokens a minute');
+  await page.press('#input', 'Enter'); await page.waitForTimeout(50); await idle();
+  let vb = seen.filter((b) => b.messages).at(-1);
+  assert.equal(vb.provider, 'gemini'); assert.equal(vb.video_detail, 'light');
+  assert.deepEqual(vb.messages[0].content, [{ type: 'text', text: 'walk me through https://youtu.be/9hE5-98ZeCg?t=10' }, { type: 'video', url: 'https://www.youtube.com/watch?v=9hE5-98ZeCg' }]);
+  const vr = page.locator('.reply').last();
+  assert.match(await vr.locator('.body').textContent(), /I watched it/);
+  assert.match(await vr.locator('.meta').textContent(), /60000 in \(57000 video\) \/ 50 out tokens/);
+  assert.ok(await page.isVisible('#vidbar'), 'the line stays while the chat holds a video');
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch the videos in this chat\. Light/);
+  ok('Gemini gets the link as a video (as a watch link) with the detail; the reply shows the video tokens');
+  // Claude called in to review, relay: Gemini watches again, Claude gets the link as text and is told so
+  await page.click('#add2'); await pk(2); await page.selectOption('#prov2', 'anthropic'); await page.selectOption('#model2', 'claude-haiku-5-5');
+  await page.click('[data-mode="relay"]');
+  assert.match(await page.textContent('#vid-text'), /Claude cannot watch videos and gets the link only\./);
+  await page.fill('#input', 'and this one https://youtu.be/abcdefghijk');
+  await page.locator('#app').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-video.png') });
+  await page.fill('#input', '');
+  const v0 = seen.length;
+  await say('Claude, check that walkthrough');
+  const [gv, cv] = seen.slice(v0).filter((b) => b.messages);
+  assert.equal(gv.provider, 'gemini'); assert.ok(gv.messages[0].content.some((x) => x.type === 'video'));
+  assert.equal(cv.provider, 'anthropic'); assert.equal(cv.video_detail, undefined);
+  assert.equal(typeof cv.messages[0].content, 'string');
+  assert.match(cv.messages[0].content, /youtu\.be\/9hE5-98ZeCg[\s\S]*\[This YouTube link reached you as text only: you cannot watch videos here \(only Gemini can\)\. Do not describe what a video shows as if you had seen it\.\]/);
+  assert.match(cv.messages.at(-1).content, /^\[Gemini\]: I watched it/);
+  ok('relay: Claude reviews Gemini\'s walkthrough, with the link as text and a note that it cannot watch');
+  await page.evaluate(() => renderUsage());
+  assert.match(await page.textContent('#usage-note'), /Video watched in this chat: 114,000 tokens, part of the tokens in above \(~US\$0\.\d{4}\)\. Google lists YouTube links as free of charge while the feature is in preview/);
+  ok('Usage names the video tokens in this chat, with a cost estimate');
+  await page.click('#newchat'); await page.click('#drop2');
+  await say('what is a Soxhlet?');
+  assert.equal(await page.isVisible('#vidbar'), false);
+  // other AIs: a note under the reply; failures say why
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await page.fill('#input', 'see https://www.youtube.com/watch?v=abcdefghijk');
+  await page.waitForSelector('#vidbar:not([hidden])');
+  assert.equal(await page.textContent('#vid-text'), 'Only Gemini can watch YouTube videos. Claude gets the link only.');
+  assert.equal(await page.isVisible('#vid-detail'), false);
+  await page.press('#input', 'Enter'); await page.waitForTimeout(50); await idle();
+  assert.equal(await page.locator('.reply').last().locator(':scope > .notebox').textContent(), 'Claude cannot watch videos, so it had the link only. Only Gemini watches YouTube videos.');
+  ok('another AI gets the link only, and the reply says so');
+  await page.click('#newchat');
+  await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'privvid');
+  await say('https://www.youtube.com/shorts/abcdefghijk');
+  assert.match(await page.locator('.reply').last().locator('.err-plain').textContent(), /^Gemini could not watch the video\. Only public YouTube videos work/);
+  await page.fill('#custom1', 'ytfree');
+  await say('again https://m.youtube.com/watch?feature=share&v=abcdefghijk');
+  assert.match(await page.locator('.reply').last().locator('.err-plain').textContent(), /free quota for ytfree is used up for today\. The free tier allows 8 hours of YouTube video a day, so this key is still on the free tier\. Turn on billing/);
+  assert.deepEqual(seen.filter((b) => b.model === 'ytfree').at(-1).messages.at(-1).content.filter((x) => x.type === 'video').map((x) => x.url), ['https://www.youtube.com/watch?v=abcdefghijk']);
+  ok('a video Gemini cannot watch, and a free-tier limit, each get a plain reason');
+  await page.click('#newchat');
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+
   // ---------- Group chat (v0.8.0): its own screen behind the toggle, both chats stay alive ----------
   const aiLogHtml = await page.innerHTML('#log');
   await page.click('#tab-group');
@@ -898,6 +968,22 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(await page.locator('.pair').last().locator('.reply').evaluateAll((els) => els.map((e) => getComputedStyle(e).display !== 'none')), [false, true]);
   ok('phone: menu, one AI bar, and side-by-side replies under two tabs');
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-phone-dark.png') });
+
+  // Group chat (v0.11.0): a Gemini member gets a shared YouTube link as a video, once; the others as text
+  const gvid = await page.evaluate(() => {
+    const from = gc.messages.length;
+    gc.messages.push({ kind: 'human', name: 'Host', text: 'watch https://youtu.be/abcdefghijk', atts: [], videos: ytLinks('https://youtu.be/abcdefghijk') });
+    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, from);
+    const cla = gAttach({ id: 'x2', prov: 'anthropic', model: 'claude-haiku-5-5' }, from);
+    gBadVid.add('abcdefghijk');
+    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, from);
+    gBadVid.clear(); gc.messages.pop();
+    return { gem, cla, bad };
+  });
+  assert.deepEqual(gvid.gem.parts, [{ type: 'video', url: 'https://www.youtube.com/watch?v=abcdefghijk' }]);
+  assert.deepEqual(gvid.cla.parts, []); assert.match(gvid.cla.extra[0], /Host shared the YouTube link https:\/\/www\.youtube\.com\/watch\?v=abcdefghijk\. You cannot watch videos here/);
+  assert.deepEqual(gvid.bad.parts, []); assert.match(gvid.bad.extra[0], /which Gemini could not watch/);
+  ok('Group chat: a Gemini member gets a shared YouTube link as a video, the others as text; one it could not watch is not sent again');
 
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();

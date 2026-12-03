@@ -82,6 +82,18 @@ Click **Group chat** in the header (the title is a toggle). Both screens keep th
 
 If an AI runs out of credit (or has no key, or its model is gone), it says so once and sits out the rest of the run, and its chip says "Out of credit". Resume tries it again. Each round's divider shows its tokens and cost, and Set up shows each member's running cost. Download chat saves the group transcript as Markdown or PDF; New chat clears only the screen you are on.
 
+## YouTube videos (v0.11.0)
+
+Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
+
+- Only public videos work: private, unlisted, removed or age-restricted ones fail with a message saying so.
+- The video goes with every message you send in that chat, so each follow-up question costs the video again.
+- Claude, ChatGPT, DeepSeek and Qwen cannot watch videos. They get the link as text and are told not to pretend they watched; the reply says so. Call in Claude as AI 2 with "AI 2 replies to AI 1" to have it review Gemini's walkthrough.
+- In Group chat, each Gemini member watches a shared video once.
+- Free tier: Google allows 8 hours of YouTube video a day. If the key is still on the free tier and hits that, the error says so: turn on billing for the key in Google AI Studio.
+- Google lists the YouTube feature as a preview, free of charge for now. The usage meter still prices video tokens at the normal input rate, so its figure may be higher than the bill.
+- A very long video can take Gemini longer than the 140 s the chat server allows: use Light, or ask about a shorter one.
+
 ## Images and other output (v0.10.0)
 
 Some models answer with pictures as well as text, such as Gemini's image models (ids ending `-image`, Nano Banana), listed under More models. Every picture a model returns shows under its reply as a card with its name, size and **Download**, which saves the exact file. In Group chat a member's picture shows in its bubble, and the others are told it posted an image. The pictures live in the page only, like the chat, and go when you press New chat or close the tab: download any you want to keep. Download chat names them in the .md and puts them in the PDF.

@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.11.0, 03/12/26 2209 hrs
+- Gemini watches YouTube videos. Paste a public YouTube link into your message (watch, youtu.be, Shorts or live links) and Gemini gets the video along with your text, so you can ask it to walk you through it. Gemini fetches the video from YouTube itself; nothing is downloaded or kept.
+- A line above the message box says who will watch the video and about how many tokens a minute it costs, with a Video detail choice: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340) or High (sharper frames, about 18,300). It also says the video is sent again with each message.
+- Claude, ChatGPT, DeepSeek and Qwen get the link as text only and are told they cannot watch it, so they do not pretend; the reply carries a note saying so. In "AI 2 replies to AI 1" Claude can review Gemini's walkthrough.
+- Group chat: a Gemini member watches a shared video once; the others get the link. A video Gemini could not watch is not sent again.
+- Each reply shows how many of its tokens were the video, and Usage shows the video tokens in the chat with a cost estimate (Google lists YouTube links as free of charge while in preview).
+- Clear errors for a private, unlisted or removed video, for the free tier's 8 hours of YouTube a day (it says the key is still on the free tier and how to turn on billing), and a hint to use Light when a long video runs past the time limit.
+- ac-chat passes YouTube links to Gemini as video parts, with media resolution and frame rate for Light and High, and reports the video tokens. Deployed as Supabase version 12.
+
 ## v0.10.0, 03/12/26 1458 hrs
 - Pictures a model makes now show under its reply as a card with Download, which saves the exact file. Before, a picture was billed and then dropped without a word.
 - Nothing a model is paid for is dropped: reasoning text folds under the reply as "Reasoning (billed as output)", and anything else the page cannot show is named in a notice that says it was billed.

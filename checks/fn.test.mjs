@@ -185,6 +185,48 @@ await lines(await post({ provider: 'anthropic', model: 'claude-opus-5-5', messag
 assert.deepEqual(calls[0].body.messages[0].content.map((x) => x.type), ['image', 'text']);
 ok('merged user turns keep their attachments, with no blank text blocks for Claude');
 
+// YouTube videos (v0.11.0): Gemini gets the link as fileData, video first, and watches it
+const YT = 'https://www.youtube.com/watch?v=9hE5-98ZeCg';
+const VID = { type: 'video', url: YT };
+FAILS['g-video'] = { sse: [{ candidates: [{ content: { parts: [{ text: 'It shows' }] } }], usageMetadata: { promptTokenCount: 57500, candidatesTokenCount: 40, promptTokensDetails: [{ modality: 'TEXT', tokenCount: 500 }, { modality: 'VIDEO', tokenCount: 42000 }, { modality: 'AUDIO', tokenCount: 15000 }] } }] };
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'g-video', messages: [{ role: 'user', content: [{ type: 'text', text: 'walk me through this' }, VID] }] }));
+assert.deepEqual(out, [{ t: 'It shows' }, { done: true, usage: { in: 57500, out: 40, video: 57000 } }]);
+assert.deepEqual(calls[0].body.contents[0].parts, [{ fileData: { fileUri: YT } }, { text: 'walk me through this' }]);
+assert.equal(calls[0].body.generationConfig.mediaResolution, undefined, 'standard leaves Gemini at its default');
+ok('Gemini gets a YouTube link as a video part before the text; video tokens reported');
+delete FAILS['g-video'];
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', video_detail: 'light', messages: [{ role: 'user', content: [VID, { type: 'text', text: 'sum up' }] }, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'more' }] }));
+assert.equal(calls[0].body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
+assert.deepEqual(calls[0].body.contents[0].parts[0], { fileData: { fileUri: YT }, videoMetadata: { fps: 0.2 } });
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', video_detail: 'high', messages: [{ role: 'user', content: [VID] }] }));
+assert.equal(calls[0].body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_HIGH');
+assert.equal(calls[0].body.contents[0].parts[0].videoMetadata, undefined);
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', video_detail: 'high', messages: msgs }));
+assert.equal(calls[0].body.generationConfig.mediaResolution, undefined, 'no video, no media setting');
+ok('Light asks for low resolution at one frame every 5 s; High for high resolution; only when a video is in the call');
+for (const [body, why] of [
+  [{ provider: 'anthropic', model: 'claude-opus-5-5', messages: [{ role: 'user', content: [VID] }] }, /only Gemini watches videos/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ type: 'video', url: 'https://evil.example/watch?v=9hE5-98ZeCg' }] }] }, /YouTube watch links/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ type: 'video', url: 'https://youtu.be/9hE5-98ZeCg' }] }] }, /YouTube watch links/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: Array(11).fill(VID) }] }, /at most 10 videos/],
+  [{ provider: 'gemini', model: 'g', video_detail: 'ultra', messages: [{ role: 'user', content: [VID] }] }, /bad video detail/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'assistant', content: [VID] }, { role: 'user', content: 'x' }] }, /only in user turns/],
+]) { const r = await post(body); assert.equal(r.status, 400, String(why)); assert.match((await r.json()).message, why); }
+ok('videos refused for other AIs, for links that are not YouTube watch links, over 10 a call, in AI turns, and with an unknown detail');
+FAILS['g-private'] = { status: 400, body: '{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}', want: 'video_unavailable' };
+FAILS['g-ytdenied'] = { status: 403, body: '{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}', want: 'video_unavailable' };
+for (const m of ['g-private', 'g-ytdenied', 'g-400key', 'g-freeday']) {
+  const r = await post({ provider: 'gemini', model: m, messages: [{ role: 'user', content: [VID, { type: 'text', text: 'x' }] }] });
+  assert.equal((await r.json()).error, FAILS[m].want, m);
+}
+assert.equal((await (await post({ provider: 'gemini', model: 'g-private', messages: msgs })).json()).error, 'provider_error');
+ok('a video Gemini cannot watch is video_unavailable; a bad key or free-tier quota with a video keeps its own kind');
+delete FAILS['g-private']; delete FAILS['g-ytdenied'];
+
 const bad = await post({ provider: 'anthropic', model: 'bad', messages: msgs });
 assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: model: bad/); ok('provider error message passed on');
 
