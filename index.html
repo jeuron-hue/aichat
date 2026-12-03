@@ -417,6 +417,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
       <select id="prov1"></select>
       <label for="model1">Model</label>
       <select id="model1"></select>
+      <select id="more1" class="mono" aria-label="AI 1: more models" hidden></select>
       <input id="custom1" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 1 model id" hidden>
       <span class="picker-note" id="note1" role="status"></span>
       <div class="row"><span class="small" id="warn1"></span><button type="button" class="solid" data-close="1">Done</button></div>
@@ -427,6 +428,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
       <select id="prov2"></select>
       <label for="model2">Model</label>
       <select id="model2"></select>
+      <select id="more2" class="mono" aria-label="AI 2: more models" hidden></select>
       <input id="custom2" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 2 model id" hidden>
       <span class="picker-note" id="note2" role="status"></span>
       <div class="row"><span class="small" id="warn2"></span><button type="button" class="solid" data-close="2">Done</button></div>
@@ -515,20 +517,23 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.7.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
 const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 
-// Providers and suggested models (02/12/26). The list each provider reports live, with
-// the account's own key, replaces these once loaded; "Other model id" takes any id.
+// Providers and Gary's picks (03/12/26): the model list shows only these, the first being the
+// default. Every other model the provider lists live (and any with a built-in price) sits
+// under "More models", and "Other model id" takes any id. ChatGPT's Luna is gpt-6-luna (no
+// 6.1 Luna on OpenAI's price list, 03/12/26). deepseek-flash serves DeepSeek-V4.1-Flash-1017
+// (DeepSeek's price page, 03/12/26).
 const PROVIDERS = {
-  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
-  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'] },
-  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-3.8-flash'] },
-  deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-v4-pro', 'deepseek-flash'] },
-  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen4-max', 'qwen-plus', 'qwen3.8-flash'] },
+  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
+  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'] },
+  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'] },
+  deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'] },
+  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'] },
 };
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
@@ -732,30 +737,33 @@ function fillProviders(sel, chosen) {
   sel.innerHTML = '';
   for (const [k, p] of Object.entries(PROVIDERS)) sel.add(new Option(p.name, k, false, k === chosen));
 }
+const MORE = '__more__';
+// Everything for a provider that is not one of Gary's picks: the live list, else the models
+// with a built-in price. These go under "More models", which stays folded until picked.
+function moreModels(prov) {
+  const picks = PROVIDERS[prov].models, list = live[prov];
+  const ids = list ? list.map((m) => m.id) : Object.keys(PRICES).filter((k) => provOfId(k) === prov);
+  return [...new Set(ids)].filter((id) => !picks.includes(id)).sort();
+}
 function fillModels(n) {
-  const prov = $('prov' + n).value, sel = $('model' + n);
+  const prov = $('prov' + n).value, sel = $('model' + n), more = $('more' + n);
   // Keep the current pick when only the list refreshed; on a provider change use the last
-  // pick for that provider, else its first suggestion.
-  const cur = sel.dataset.prov === prov ? (sel.value === OTHER ? $('custom' + n).value.trim() || OTHER : sel.value) : null;
+  // pick for that provider, else its default.
+  const cur = sel.dataset.prov === prov ? modelOf(n) || null : null;
   const want = cur || store.get(`model${n}-${prov}`);
   sel.dataset.prov = prov;
+  const picks = PROVIDERS[prov].models, rest = moreModels(prov);
   sel.innerHTML = '';
-  const suggested = PROVIDERS[prov].models;
-  const list = live[prov];
-  const og1 = document.createElement('optgroup'); og1.label = list ? 'Suggested' : 'Suggested (live list not loaded)';
-  suggested.forEach((id) => og1.appendChild(new Option(id, id)));
-  sel.appendChild(og1);
-  if (list) {
-    const og2 = document.createElement('optgroup'); og2.label = 'All from ' + PROVIDERS[prov].name;
-    list.filter((m) => !suggested.includes(m.id)).sort((a, b) => a.id.localeCompare(b.id))
-      .forEach((m) => og2.appendChild(new Option(m.id, m.id)));
-    sel.appendChild(og2);
-  }
+  picks.forEach((id) => sel.add(new Option(id, id)));
+  if (rest.length) sel.add(new Option('More models ▸', MORE));
   sel.add(new Option('Other model id...', OTHER));
-  const ids = [...sel.options].map((o) => o.value);
-  if (want && ids.includes(want)) sel.value = want;
-  else if (want) { sel.value = OTHER; $('custom' + n).value = want === OTHER ? '' : want; }
-  else { sel.value = suggested[0]; $('custom' + n).value = ''; }
+  more.innerHTML = '';
+  rest.forEach((id) => more.add(new Option(id, id)));
+  if (want && picks.includes(want)) sel.value = want;
+  else if (want && rest.includes(want)) { sel.value = MORE; more.value = want; }
+  else if (want && want !== OTHER) { sel.value = OTHER; $('custom' + n).value = want; }
+  else { sel.value = picks[0]; $('custom' + n).value = ''; }
+  more.hidden = sel.value !== MORE;
   $('custom' + n).hidden = sel.value !== OTHER;
   $('note' + n).textContent = listFail[prov] || '';
   markUnlisted(n);
@@ -770,8 +778,8 @@ function markUnlisted(n) {
   // failed as not available in this tab.
   const prov = $('prov' + n).value, list = live[prov];
   const have = list ? new Set(list.map((m) => m.id)) : null;
-  [...$('model' + n).options].forEach((o) => {
-    if (o.value === OTHER) return;
+  [...$('model' + n).options, ...$('more' + n).options].forEach((o) => {
+    if (o.value === OTHER || o.value === MORE) return;
     if (unavailable.has(prov + ':' + o.value)) { if (!o.textContent.endsWith(' (not available)')) o.textContent = o.value + ' (not available)'; }
     else if (have && !have.has(o.value) && !o.textContent.endsWith(' (not listed)')) o.textContent += ' (not listed)';
   });
@@ -798,18 +806,21 @@ async function refreshModels(n) {
 }
 function modelOf(n) {
   const v = $('model' + n).value;
-  return v === OTHER ? $('custom' + n).value.trim() : v;
+  return v === OTHER ? $('custom' + n).value.trim() : v === MORE ? $('more' + n).value : v;
 }
 function setupSlot(n, defProv) {
   fillProviders($('prov' + n), store.get('prov' + n) || defProv);
   fillModels(n);
   $('prov' + n).addEventListener('change', () => { store.set('prov' + n, $('prov' + n).value); fillModels(n); refreshModels(n); renderAttachWarn(); renderChips(); });
   $('model' + n).addEventListener('change', () => {
-    $('custom' + n).hidden = $('model' + n).value !== OTHER;
-    if ($('model' + n).value !== OTHER) store.set(`model${n}-${$('prov' + n).value}`, $('model' + n).value);
-    else $('custom' + n).focus();
+    const v = $('model' + n).value;
+    $('custom' + n).hidden = v !== OTHER; $('more' + n).hidden = v !== MORE;
+    if (v === OTHER) $('custom' + n).focus();
+    else store.set(`model${n}-${$('prov' + n).value}`, modelOf(n));
+    if (v === MORE) $('more' + n).focus();
     renderAttachWarn(); renderChips();
   });
+  $('more' + n).addEventListener('change', () => { store.set(`model${n}-${$('prov' + n).value}`, modelOf(n)); renderAttachWarn(); renderChips(); });
   $('custom' + n).addEventListener('change', () => store.set(`model${n}-${$('prov' + n).value}`, $('custom' + n).value.trim()));
   $('custom' + n).addEventListener('input', () => { renderAttachWarn(); renderChips(); });
 }

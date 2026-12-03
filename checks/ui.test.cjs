@@ -14,7 +14,7 @@ function mockFn(body, res) {
   if (body.action === 'models') {
     if (body.provider === 'qwen') { res.writeHead(500, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'no_key', message: 'The AC_QWEN_API_KEY secret is not set in Supabase.' })); }
     res.writeHead(200, { 'content-type': 'application/json' });
-    const lists = { anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], openai: ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.5'] };
+    const lists = { anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-mystery-9'], openai: ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.5'] };
     return res.end(JSON.stringify({ models: (lists[body.provider] || []).map((id) => ({ id })) }));
   }
   const F = {
@@ -98,8 +98,10 @@ const server = http.createServer((req, res) => {
   await page.goto(base + '/');
   await page.waitForSelector('#app:not([hidden])');
   ok('signed-in view shows');
-  await page.waitForFunction(() => [...document.querySelectorAll('#model1 option')].some((o) => o.value === 'claude-fable-5-2'));
-  ok('live model list loads into the picker');
+  await page.waitForFunction(() => [...document.querySelectorAll('#more1 option')].some((o) => o.value === 'claude-mystery-9'));
+  assert.deepEqual(await page.$$eval('#model1 option', (os) => os.map((o) => o.value)), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', '__more__', '__other__']);
+  assert.equal(await page.isVisible('#more1'), false);
+  ok("live model list loads; the picker shows Gary's picks, the rest under More models");
   assert.equal(await page.inputValue('#model1'), 'claude-opus-5-5');
 
   // single AI
@@ -198,7 +200,7 @@ const server = http.createServer((req, res) => {
   await page.click('#add2');
   assert.equal(await page.getAttribute('#input', 'placeholder'), 'Message both AIs');
   assert.equal(await page.textContent('#chip2-btn .tile'), 'G');
-  await page.waitForFunction(() => [...document.querySelectorAll('#model2 option')].some((o) => o.value === 'gpt-5.5'));
+  await page.waitForFunction(() => [...document.querySelectorAll('#more2 option')].some((o) => o.value === 'gpt-5.5'));
   const before = seen.length;
   await say('both of you');
   r = await lastReplies(2);
@@ -332,11 +334,12 @@ const server = http.createServer((req, res) => {
   // provider without a key: suggested list still offered
   await pk(1); await page.selectOption('#prov1', 'qwen');
   await page.waitForTimeout(200);
-  const qopts = await page.$$eval('#model1 optgroup', (g) => g.map((x) => x.label));
-  assert.deepEqual(qopts, ['Suggested (live list not loaded)']);
+  const qopts = await page.$$eval('#model1 option', (os) => os.map((o) => o.value));
+  assert.deepEqual(qopts, ['qwen3.8-flash', 'qwen4-max', '__more__', '__other__']);
+  assert.ok((await page.$$eval('#more1 option', (os) => os.map((o) => o.value))).includes('qwen-plus')); // built-in price list stands in
   assert.match(await page.textContent('#note1'), /No API key is set for Qwen\. Add the secret AC_QWEN_API_KEY/);
   ok('a provider whose key is missing says so beside the picker');
-  assert.equal(await page.inputValue('#model1'), 'qwen4-max'); assert.equal(await page.isVisible('#custom1'), false);
+  assert.equal(await page.inputValue('#model1'), 'qwen3.8-flash'); assert.equal(await page.isVisible('#custom1'), false);
   ok('no key for a provider: suggested ids still offered');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
@@ -459,8 +462,8 @@ const server = http.createServer((req, res) => {
   sw = seen.filter((b) => b.messages).at(-1);
   assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user', 'assistant', 'user']);
   ok('after a switch of AI, earlier replies by another AI are labelled, own replies stay its own');
-  await pk(1); await page.selectOption('#model1', 'gpt-5.5'); await say('old model');
-  assert.match(await page.locator('#model1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
+  await pk(1); await page.selectOption('#model1', '__more__'); await page.selectOption('#more1', 'gpt-5.5'); await say('old model');
+  assert.match(await page.locator('#more1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
   ok('a model that answers not found is marked not available in the picker');
   await page.click('#newchat');
 
