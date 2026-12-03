@@ -2,6 +2,19 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.8.0, 03/12/26 1232 hrs
+- Group chat is now inside the page. The title is a toggle, "AI chat | Group chat"; switching never clears either chat, and while the group runs in the background the toggle shows a green dot and the round.
+- Up to 3 AIs take turns in rounds about the Group notice (on the same header button as Instructions). Each message is capped at Max characters, and an AI can pass ("read it and passed").
+- Row 2 shows the group name, the members' chips and "rounds · characters max". Set up opens a panel on the right (a full sheet on a phone) for the group name, members (name, provider, model, persona), rounds, max characters and My name. Changes apply from the next speaker, and each AI is told what changed.
+- A status bar above the composer shows the round and who is typing, with Start, Pause, Resume or "N more rounds".
+- Jump in at any time: your message, with any photos, PDFs or text files, goes in before the next speaker. The AIs are told a real person joined.
+- An AI that runs out of credit, or has no key or model, says so once and sits out the rest of the run; its chip says "Out of credit". Resume tries it again.
+- Each round's divider shows its tokens and cost, and the setup panel shows each member's running cost. Group replies count in the usage meter.
+- Download chat on Group chat saves the transcript as Markdown, in the same format as the old group chat. New chat clears only the screen you are on.
+- The group setup is kept in this browser like the AI picks. The group notice and messages are never kept.
+- Prices now shows only your picks, the group defaults, models used this month and prices you saved. Every other model is folded under "More models"; a search looks through both.
+- Group members default to Claude Haiku 5.5, Gemini 4 hydrogen and gpt-6-luna. DeepSeek and Qwen members default to deepseek-flash and qwen3.8-flash.
+
 ## v0.7.1, 03/12/26 1225 hrs
 - Shorter model lists, from Gary's picks. Claude: Opus 5.5 (default), Sonnet 5.5, Haiku 5.5, Fable 5.2. ChatGPT: gpt-6.2-sol (default), gpt-6.2-astra, gpt-6.1-terra, gpt-6-luna. Gemini: gemini-4-hydrogen (default), carbon, neon. DeepSeek: deepseek-flash (default), deepseek-v4-pro. Qwen: qwen3.8-flash (default), qwen4-max.
 - Every other model a provider offers stays folded under "More models ▸" in the model list; picking it opens a second list. "Other model id..." still takes any id.

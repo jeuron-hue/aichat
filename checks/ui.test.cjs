@@ -26,6 +26,14 @@ function mockFn(body, res) {
     'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
   };
+  // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
+  if (/^You are a member of a group chat/.test(body.system || '') && !F[body.model]) {
+    const last = body.messages[body.messages.length - 1].content;
+    const text = body.model === 'passer' ? '[pass]' : `${body.model} says ok`;
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    const end = () => res.end(JSON.stringify({ t: text }) + '\n' + JSON.stringify({ done: true, usage: { in: 100, out: 20 } }) + '\n');
+    return body.model === 'slowg' ? setTimeout(end, 1500) : end(), undefined;
+  }
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
   if (body.model === 'gw') { res.writeHead(546, { 'content-type': 'text/plain' }); return res.end('WORKER_LIMIT'); }
   if (body.model === 'empty') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ done: true, usage: {} }) + '\n'); }
@@ -142,6 +150,11 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.getAttribute('#plist .prow[data-model="claude-opus-5-5"] .ppage', 'href'), 'https://platform.claude.com/docs/en/about-claude/pricing');
   assert.equal(await page.textContent('#plist .prow[data-model="claude-opus-5-5"] .pset'), '03/12/26 built in');
   ok('Prices lists every model, unpriced first, with the built-in date and the pricing page');
+  assert.equal(await page.$eval('#plist > .prow[data-model="claude-opus-5-5"]', () => true), true);
+  assert.equal(await page.$eval('#plist .pmore .prow[data-model="claude-opus-4-6"]', () => true), true);
+  assert.equal(await page.$eval('#plist .pmore', (d) => d.open), false);
+  assert.match(await page.textContent('#plist .pmore summary'), /^More models \(\d+\)$/);
+  ok("Prices shows Gary's picks and used models; the rest are folded under More models");
   await page.click('#set-prices');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Input price for qwen-mystery');
   ok('the no-price note links to the editor');
@@ -466,6 +479,113 @@ const server = http.createServer((req, res) => {
   assert.match(await page.locator('#more1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
   ok('a model that answers not found is marked not available in the picker');
   await page.click('#newchat');
+
+
+  // ---------- Group chat (v0.8.0): its own screen behind the toggle, both chats stay alive ----------
+  const aiLogHtml = await page.innerHTML('#log');
+  await page.click('#tab-group');
+  assert.equal(await page.getAttribute('#tab-group', 'aria-selected'), 'true');
+  assert.ok(await page.isVisible('#grow2')); assert.equal(await page.isVisible('#row2'), false);
+  assert.ok(await page.isVisible('#glog')); assert.equal(await page.isVisible('#log'), false);
+  assert.equal(await page.getAttribute('#input', 'placeholder'), 'Jump in…');
+  assert.equal(await page.textContent('#ctx-btn .lbl'), 'Group notice');
+  assert.match(await page.textContent('#gbar'), /Not started.*Start/s);
+  assert.match(await page.textContent('#glog'), /Group chat/);
+  assert.deepEqual(await page.$$eval('#gchips .gchip', (bs) => bs.map((b) => b.textContent)), ['CClaudeclaude-haiku-5-5', 'GGeminigemini-4-hydrogen', 'GChatGPTgpt-6-luna']);
+  assert.equal(await page.textContent('#gread'), '10 rounds · 200 characters max');
+  assert.match(await page.textContent('.hint'), /Your message goes in before the next speaker\..*The AIs do not know you are watching\./s);
+  ok('the toggle opens Group chat: its own row 2, status bar, Group notice and composer');
+  // setup panel: live changes
+  await page.click('#gsetup-btn');
+  assert.ok(await page.isVisible('#gsetup'));
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 3 OF 3');
+  assert.match(await page.textContent('#g-members-note'), /Remove one to add another\. Up to 3 AIs\./);
+  await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
+  await page.fill('#g-max', '50'); await page.press('#g-max', 'Tab');
+  await page.fill('#g-name', 'Solvent club');
+  await page.click('#g-members .gs-mem >> nth=1'); // Gemini
+  await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'credit'); await page.press('#g-members .f-custom', 'Tab');
+  await page.click('#g-members .gs-mem >> nth=1'); // ChatGPT (Gemini now open, so ChatGPT is the second closed row)
+  await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'passer'); await page.press('#g-members .f-custom', 'Tab');
+  assert.equal(await page.textContent('#gread'), '2 rounds · 50 characters max');
+  assert.equal(await page.textContent('#gname-show'), 'Solvent club');
+  ok('Set up: name, rounds, max characters and member models change live');
+  await page.click('#gsetup-close'); assert.equal(await page.isVisible('#gsetup'), false);
+  await page.click('#ctx-btn'); await page.fill('#gnote-text', 'Topic: drying THF. Argue.'); await page.click('#ctx-btn');
+  assert.equal(await page.textContent('#ctx-btn .lbl'), 'Group notice · on');
+  assert.match(await page.textContent('#gnote-strip'), /GROUP NOTICE\s*Topic: drying THF\. Argue\./);
+  ok('Group notice: button reads "Group notice · on" and a strip shows it');
+  // run: Claude speaks, Gemini runs out of credit once and is skipped, ChatGPT passes
+  const g0 = seen.length;
+  await page.click('#gbar-btn');
+  await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent));
+  const gcalls = seen.slice(g0).filter((b) => b.system && /group chat/.test(b.system));
+  assert.deepEqual(gcalls.map((b) => b.model), ['claude-haiku-5-5', 'credit', 'passer', 'claude-haiku-5-5', 'passer']);
+  assert.ok(gcalls.every((b) => !/fenced code block/.test(b.system) && b.max_tokens === 4000));
+  assert.match(gcalls[0].messages[0].content, /This is a group chat called "Solvent club"\.[\s\S]*Group notice: Topic: drying THF\. Argue\.[\s\S]*at most 50 characters/);
+  assert.deepEqual(gcalls[3].messages.map((m) => m.role), ['user', 'assistant', 'user']);
+  const gt = await page.$$eval('#glog > *', (els) => els.filter((e) => !e.hidden).map((e) => e.className + ':' + e.textContent.replace(/\s+/g, ' ').trim()));
+  assert.match(gt[1], /^gdiv:ROUND 1 · 240 tokens · US\$0\.0000$/);
+  assert.match(gt[2], /^gmsg:CClaudeclaude-haiku-5-5 · \d{4} hrsclaude-haiku-5-5 says ok$/);
+  assert.match(gt[3], /^gpill err:Gemini couldn't reply: Gemini says the account is out of credit/);
+  assert.equal(gt[4], 'gpill:ChatGPT read it and passed');
+  assert.match(gt[5], /^gdiv:ROUND 2 · 240 tokens/);
+  assert.equal(gt.filter((x) => /out of credit/.test(x)).length, 1);
+  assert.match(await page.textContent('#gbar'), /Finished · 2 rounds.*Gemini skipped: out of credit.*2 more rounds/s);
+  assert.match(await page.textContent('#gchips'), /Geminicredit\s*Out of credit/);
+  ok('a run takes turns by round; an out-of-credit member is told once, skipped, and marked on its chip');
+  // Gary jumps in: one more round, the AIs are told a real person joined
+  await page.fill('#input', 'Use sieves, not sodium.'); await page.press('#input', 'Enter');
+  await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent) && document.querySelectorAll('#glog .gdiv').length === 3);
+  const lastClaude = seen.filter((b) => b.system && /group chat/.test(b.system) && b.model === 'claude-haiku-5-5').at(-1);
+  assert.match(lastClaude.messages.at(-1).content, /\[System\] There is also a real person in the group, "Host"[\s\S]*Host: Use sieves, not sodium\./);
+  assert.match(await page.textContent('#glog .gme'), /\d{4} hrsHostUse sieves, not sodium\./);
+  assert.match(await page.textContent('.hint'), /The AIs now know you are in the group\./);
+  ok('Gary jumps in: his message goes in before the next speaker and the AIs are told he joined');
+  // both chats stay alive; the toggle shows a background run
+  await page.click('#g-members-head').catch(() => {});
+  await page.click('#gsetup-btn'); await page.click('#g-members .gs-mem >> nth=0');
+  await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'slowg'); await page.press('#g-members .f-custom', 'Tab');
+  await page.click('#gsetup-close');
+  await page.click('#gbar-btn'); // 2 more rounds
+  await page.click('#tab-ai');
+  assert.equal(await page.innerHTML('#log'), aiLogHtml);
+  await page.waitForFunction(() => document.getElementById('tab-group').classList.contains('run'));
+  assert.match(await page.textContent('#tab-group'), /Group chat, running: round 4 of 5/);
+  ok('switching keeps both chats; Group chat shows a green dot and its round while it runs');
+  await page.click('#tab-group');
+  await page.click('#gbar-btn'); // Pause
+  await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  assert.equal(await page.textContent('#gbar-btn'), 'Resume');
+  ok('Pause stops after the current speaker; the button turns to Resume');
+  // Download chat: the group transcript, in the old server's format
+  const [gdl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  assert.match(gdl.suggestedFilename(), /^solvent-club-\d{2}-\d{2}-\d{2}-\d{4}\.md$/);
+  const gmd = fs.readFileSync(await gdl.path(), 'utf8');
+  assert.match(gmd, /^---\ntitle: "AI group chat: Solvent club"\ndate: \d{2}-\d{2}-\d{2}\ntype: archive\n/);
+  assert.match(gmd, /- \*\*Group notice:\*\* Topic: drying THF\. Argue\.\n- \*\*Members:\*\* Claude \(Claude, slowg\); Gemini \(Gemini, credit\); ChatGPT \(ChatGPT, passer\)\n- \*\*You:\*\* Host \(spoke in the chat\)/);
+  assert.match(gmd, /\*\d{2}:\d{2} ChatGPT read it and passed\.\*/);
+  assert.match(gmd, /\*\*\d{2}:\d{2} Host:\*\* Use sieves, not sodium\./);
+  ok('Download chat on Group chat gives the transcript as Markdown in the old format');
+  // nothing of the group chat in storage: only the setup
+  const gst = await page.evaluate(() => localStorage.getItem('ac-group'));
+  assert.match(gst, /Solvent club/); assert.doesNotMatch(gst, /drying THF|sieves|says ok/);
+  ok('the browser keeps the group setup only, never the notice or messages');
+  // New chat clears only the screen it is on
+  await page.click('#newchat');
+  assert.equal(await page.$$eval('#glog .gmsg, #glog .gme, #glog .gpill', (e) => e.length), 0);
+  assert.match(await page.textContent('#gbar'), /Not started/);
+  await page.click('#tab-ai'); assert.equal(await page.innerHTML('#log'), aiLogHtml);
+  ok('New chat on Group chat clears only the group chat');
+  await page.click('#tab-group');
+  await page.click('#gsetup-btn');
+  for (let i = 0; i < 3; i++) { await page.click('#g-members .gs-mem >> nth=0'); await page.click('#g-members .gs-remove'); }
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 0 OF 3');
+  await page.click('#g-members .gs-add'); await page.click('#g-members .gs-add');
+  assert.deepEqual(await page.$$eval('#gchips .gchip .chip-model', (e) => e.map((x) => x.textContent)), ['claude-haiku-5-5', 'gpt-6-luna']);
+  ok('members can be removed and added, with the group defaults');
+  await page.click('#gsetup-close');
+  await page.click('#tab-ai');
 
   // theme: one button cycles Auto, Light, Dark
   assert.equal(await page.getAttribute('#theme-btn', 'aria-label'), 'Theme: Auto. Click to change');

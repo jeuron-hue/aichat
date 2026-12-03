@@ -206,6 +206,10 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .prow .pmsg.err{color:var(--fail)}
 .prow .pmsg:empty{display:none}
 .lbl-m{display:none}
+.pmore summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:600;color:var(--accent);list-style:none}
+.pmore summary::-webkit-details-marker{display:none}
+.pmore summary::before{content:'▸';display:inline-block;margin-right:6px;transition:transform .12s}
+.pmore[open] summary::before{transform:rotate(90deg)}
 
 /* conversation: one column, 1120 px for one AI or relay, up to 1400 px side by side */
 #app.wide{--col:1400px}
@@ -372,6 +376,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 .gs-head .ic{width:16px;height:16px}
 .gs-field{display:flex;flex-direction:column;gap:4px;margin-bottom:14px;font-size:12px;color:var(--ink-2)}
 .gs-field input,.gs-field select{height:36px;min-height:36px;width:100%;box-sizing:border-box}
+.gs-field select.mono,.gs-open-mem .f-more,.gs-open-mem .f-custom{font-size:12.5px}
 .gs-sec{margin:4px 0 8px;font:400 11px/1.4 var(--font-mono);color:var(--ink-muted);letter-spacing:.02em}
 .gs-members{display:flex;flex-direction:column;gap:8px}
 .gs-mem{display:flex;align-items:center;gap:9px;width:100%;height:44px;min-height:44px;padding:0 10px 0 7px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);justify-content:flex-start;text-align:left}
@@ -667,7 +672,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.7.1';
+const APP_VERSION = '0.8.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1664,7 +1669,7 @@ function renderUsage() {
 }
 
 // ---------- Prices: Gary's own, saved in ac.prices (v0.7.0) ----------
-let pricesErr = '';
+let pricesErr = '', pricesMoreOpen = false;
 function putSaved(r) {
   saved.set(r.model, { provider: r.provider, p: [Number(r.price_in), Number(r.price_out)], at: new Date(r.updated_at) });
 }
@@ -1723,13 +1728,24 @@ function renderPrices(force) {
   const head = document.createElement('div'); head.className = 'prow phead';
   head.innerHTML = '<span>AI</span><span>Model</span><span class="lb-num">Input</span><span class="lb-num">Output</span><span>Set</span><span></span><span></span>';
   list.appendChild(head);
-  let shown = 0;
+  // Gary's picks (and group defaults), anything used this month or in a chat here, and any price
+  // he saved show up top; every other model is folded under "More models" (Gary, 03/12/26).
+  // A search looks through both and opens the fold.
+  const used = new Set([...(month || []).map((r) => r.model), ...log.filter((e) => e.usage).map((e) => e.model), ...gc.messages.filter((m) => m.usage).map((m) => m.model), ...gs.members.map((m) => m.model)]);
+  const top = (r) => PROVIDERS[r.prov].models.includes(r.model) || PROVIDERS[r.prov].group === r.model || used.has(r.model) || saved.has(r.model);
+  const fold = document.createElement('details'); fold.className = 'pmore'; fold.open = pricesMoreOpen || !!q;
+  fold.addEventListener('toggle', () => { if (!q) pricesMoreOpen = fold.open; });
+  const sum = document.createElement('summary'); fold.appendChild(sum);
+  let shown = 0, more = 0;
   for (const r of priceRows()) {
     const name = PROVIDERS[r.prov].name;
     if (q && !r.model.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
     shown++;
-    list.appendChild(priceRow(r, name));
+    if (top(r)) list.appendChild(priceRow(r, name));
+    else { more++; fold.appendChild(priceRow(r, name)); }
   }
+  sum.textContent = `More models (${more})`;
+  if (more) list.appendChild(fold);
   if (!shown) { const p = document.createElement('p'); p.className = 'small'; p.textContent = q ? 'No model matches.' : 'No models yet.'; list.appendChild(p); }
   $('prices-err').hidden = !pricesErr; $('prices-err').textContent = pricesErr;
 }
