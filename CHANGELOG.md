@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.11.2, 03/12/26 2302 hrs
+- Gemini watches a video once. After its reply, every later turn (a message you type, Ask ... to reply, Another round) sends only the chat text, so continuing the conversation no longer pays for the video again. The line above the message box says so. Paste the link again if you want Gemini to look again.
+- In "AI 2 replies to AI 1", once AI 2 has replied you get two choices under the message box: "Ask Gemini to reply to ChatGPT" (AI 1 alone, named by your AIs) or "Another round between the two AIs" (both, AI 1 first). Before AI 2 has spoken, only "Ask ChatGPT to reply to Gemini" shows.
+
 ## v0.11.1, 03/12/26 2236 hrs
 - Calling in a second AI after the first has answered now works: in "AI 2 replies to AI 1" the button reads "Ask ChatGPT to reply to Gemini" (with your two AIs' names) and only the second AI speaks, so the first is not run again and a video is not sent again. After that the button is "Another round between the two AIs" as before.
 - Fixed: "Another round" re-ran the first AI on its own last reply, which Gemini refuses ("Requests ending with a model turn are not supported"). A call now always ends with a turn for the AI to answer.

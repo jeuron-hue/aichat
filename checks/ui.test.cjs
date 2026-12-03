@@ -643,7 +643,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.isVisible('#vidbar'), false);
   await page.fill('#input', 'walk me through https://youtu.be/9hE5-98ZeCg?t=10');
   await page.waitForSelector('#vidbar:not([hidden])');
-  assert.match(await page.textContent('#vid-text'), /^Gemini will watch this video\. Standard: about 5,700 tokens a minute of video \(~US\$0\.00\d\d a minute on gemini-4-hydrogen\)\. The video is sent again with each message/);
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch this video\. Standard: about 5,700 tokens a minute of video \(~US\$0\.00\d\d a minute on gemini-4-hydrogen\)\. It watches each video once: later messages send only the chat text, not the video\./);
   await page.selectOption('#vid-detail', 'light');
   assert.match(await page.textContent('#vid-text'), /Light: about 2,340 tokens a minute/);
   ok('a YouTube link in the box shows who will watch it, the detail and tokens a minute');
@@ -655,9 +655,10 @@ const server = http.createServer((req, res) => {
   assert.match(await vr.locator('.body').textContent(), /I watched it/);
   assert.match(await vr.locator('.meta').textContent(), /60000 in \(57000 video\) \/ 50 out tokens/);
   assert.ok(await page.isVisible('#vidbar'), 'the line stays while the chat holds a video');
-  assert.match(await page.textContent('#vid-text'), /^Gemini will watch the videos in this chat\. Light/);
+  assert.equal(await page.textContent('#vid-text'), 'Gemini has watched the video in this chat. Later messages send only the chat text, so they do not pay for the video again.');
+  assert.equal(await page.isVisible('#vid-detail'), false);
   ok('Gemini gets the link as a video (as a watch link) with the detail; the reply shows the video tokens');
-  // Claude called in to review, relay: Gemini watches again, Claude gets the link as text and is told so
+  // Claude called in to review, relay: Gemini does not watch again (v0.11.2), Claude gets the link as text and is told so
   await page.click('#add2'); await pk(2); await page.selectOption('#prov2', 'anthropic'); await page.selectOption('#model2', 'claude-haiku-5-5');
   await page.click('[data-mode="relay"]');
   assert.match(await page.textContent('#vid-text'), /Claude cannot watch videos and gets the link only\./);
@@ -667,11 +668,14 @@ const server = http.createServer((req, res) => {
   const v0 = seen.length;
   await say('Claude, check that walkthrough');
   const [gv, cv] = seen.slice(v0).filter((b) => b.messages);
-  assert.equal(gv.provider, 'gemini'); assert.ok(gv.messages[0].content.some((x) => x.type === 'video'));
+  assert.equal(gv.provider, 'gemini'); assert.equal(gv.video_detail, undefined);
+  assert.ok(!gv.messages.some((m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'video')), 'watched once: not sent again');
+  assert.match(JSON.stringify(gv.messages[0].content), /was watched earlier in this chat and is not sent again/);
+  ok('a video goes to Gemini once: a typed follow-up sends only the chat text');
   assert.equal(cv.provider, 'anthropic'); assert.equal(cv.video_detail, undefined);
   assert.equal(typeof cv.messages[0].content, 'string');
   assert.match(cv.messages[0].content, /youtu\.be\/9hE5-98ZeCg[\s\S]*\[This YouTube link reached you as text only: you cannot watch videos here \(only Gemini can\)\. Do not describe what a video shows as if you had seen it\.\]/);
-  assert.match(cv.messages.at(-1).content, /^\[Gemini\]: I watched it/);
+  assert.match(cv.messages.at(-1).content, /^\[Gemini\]: \*\*gemini\/gemini-4-hydrogen\*\* heard: Claude, check/);
   ok('relay: Claude reviews Gemini\'s walkthrough, with the link as text and a note that it cannot watch');
   // v0.11.1: AI 2 called in after AI 1 replied: Another round asks AI 2 only, and no call ends on the AI's own turn
   await page.click('#newchat'); await page.click('#drop2');
@@ -680,21 +684,36 @@ const server = http.createServer((req, res) => {
   assert.equal(tail.role, 'user'); assert.match(tail.content, /asks you to go on/);
   await page.click('#add2'); await pk(2); await page.selectOption('#prov2', 'openai'); await page.selectOption('#model2', 'gpt-6-luna');
   await page.click('[data-mode="relay"]');
-  assert.equal(await page.textContent('#again'), 'Ask ChatGPT to reply to Gemini');
+  assert.equal(await page.textContent('#ask1'), 'Ask ChatGPT to reply to Gemini');
+  assert.equal(await page.isVisible('#again'), false, 'no full round until AI 2 has spoken');
   const a0 = seen.length;
-  await page.click('#again'); await page.waitForTimeout(50); await idle();
+  await page.click('#ask1'); await page.waitForTimeout(50); await idle();
   const ag = seen.slice(a0).filter((b) => b.messages);
   assert.deepEqual(ag.map((b) => b.provider), ['openai']);
   assert.match(ag[0].messages.at(-1).content, /^\[Gemini\]: I watched it/);
+  // v0.11.2: after AI 2 has spoken, a choice: AI 1 alone, or a full round
+  assert.equal(await page.textContent('#ask1'), 'Ask Gemini to reply to ChatGPT');
   assert.equal(await page.textContent('#again'), 'Another round between the two AIs');
   const a1 = seen.length;
   await page.click('#again'); await page.waitForTimeout(50); await idle();
   const ag2 = seen.slice(a1).filter((b) => b.messages);
   assert.deepEqual(ag2.map((b) => b.provider), ['gemini', 'openai']);
+  assert.ok(!ag2.some((b) => b.messages.some((m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'video'))), 'no video on later turns');
   assert.equal(ag2[0].messages.at(-1).role, 'user'); assert.match(ag2[0].messages.at(-1).content, /^\[ChatGPT\]: /);
   ok('AI 2 called in after AI 1 replied: the button asks AI 2 only; a full round after that; no call ends on the AI\'s own turn');
   await page.evaluate(() => renderUsage());
-  assert.match(await page.textContent('#usage-note'), /Video watched in this chat: 114,000 tokens, part of the tokens in above \(~US\$0\.\d{4}\)\. Google lists YouTube links as free of charge while the feature is in preview/);
+  assert.match(await page.textContent('#usage-note'), /Video watched in this chat: 57,000 tokens, part of the tokens in above \(~US\$0\.\d{4}\)\. Google lists YouTube links as free of charge while the feature is in preview/);
+  const a2 = seen.length;
+  await page.click('#ask1'); await page.waitForTimeout(50); await idle();
+  const ag3 = seen.slice(a2).filter((b) => b.messages);
+  assert.deepEqual(ag3.map((b) => b.provider), ['gemini']);
+  assert.match(ag3[0].messages.at(-1).content, /^\[ChatGPT\]: /);
+  assert.ok(!ag3[0].messages.some((m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'video')), 'not rewatched');
+  assert.equal(ag3[0].video_detail, undefined);
+  assert.equal(await page.textContent('#ask1'), 'Ask ChatGPT to reply to Gemini');
+  assert.equal(await page.isVisible('#again'), false);
+  ok('after AI 2 speaks: "Ask Gemini to reply to ChatGPT" runs AI 1 alone, or "Another round" runs both; neither sends the video again');
+  await page.locator('.dock').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-relay-buttons.png') });
   ok('Usage names the video tokens in this chat, with a cost estimate');
   await page.click('#newchat'); await page.click('#drop2');
   await say('what is a Soxhlet?');
