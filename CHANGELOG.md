@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.12.3, 04/12/26 0010 hrs
+- When AWS answers Ergo with "Operation not allowed", the reply now says what it means: the key works, but AWS has not yet cleared the AWS account to run Bedrock models (a hold common on new accounts), and an AWS Support case lifts it. Before, it said only "Ergo failed." The model is not marked unavailable, since no other Ergo route would help.
+- Correction to v0.12.2: its ac-chat went live as Supabase version 18, not 17. This version's ac-chat is version 19.
+
 ## v0.12.2, 03/12/26 2356 hrs
 - Ergo reads the IAM access key however it was pasted into `AC_BEDROCK_API_KEY`: a colon, spaces or a new line between the two parts, the lines of IAM's .csv file, or labels in front. Spaces and new lines around any secret are dropped. Before, anything but `<id>:<secret>` exactly was sent to AWS as a Bedrock API key, which AWS refused with "Invalid API Key format".
 - When the secret holds neither an access key nor a Bedrock API key, Ergo now says what is missing (the access key ID or the 40-character secret access key), how many characters the secret holds and its first four, and calls nothing. The secret itself is never shown.

@@ -36,6 +36,7 @@ const FAILS = {
   'e-throttle': { status: 429, body: '{"message":"Too many tokens per day, please wait before trying again."}', want: 'rate_limit' },
   'e-scp': { status: 401, body: '{"Message":"User: arn:aws:iam::123456789012:user/MantleApiKey-x is not authorized to perform: bedrock:CallWithBearerToken on resource: * with an explicit deny in a service control policy: arn:aws:organizations::111122223333:policy/o-abc/service_control_policy/p-xyz"}', want: 'no_access' },
   'e-sig': { status: 403, body: '{"message":"The request signature we calculated does not match the signature you provided. Check your AWS Secret Access Key and signing method."}', want: 'key_rejected' },
+  'e-notallowed': { status: 400, body: '{"message":"Operation not allowed"}', want: 'account_blocked' },
   'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
   'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
 };
@@ -196,7 +197,7 @@ out = await lines(await post({ provider: 'amazon', model: 'e-long', messages: ms
 assert.equal(out.at(-1).stop, 'length');
 out = await lines(await post({ provider: 'amazon', model: 'e-throttle-mid', messages: msgs }));
 assert.deepEqual(out, [{ t: 'par' }, { error: 'rate_limit', message: 'throttlingException: Too many tokens, please wait before trying again.' }]);
-for (const m of ['e-scp', 'e-sig', 'e-noaccess']) assert.equal((await (await post({ provider: 'amazon', model: m, messages: msgs })).json()).error, FAILS[m].want, m);
+for (const m of ['e-scp', 'e-sig', 'e-noaccess', 'e-notallowed']) assert.equal((await (await post({ provider: 'amazon', model: m, messages: msgs })).json()).error, FAILS[m].want, m);
 calls.length = 0;
 const mlAws = await (await post({ action: 'models', provider: 'amazon' })).json();
 assert.deepEqual(mlAws.models.map((m) => m.id), ['global.amazon.ergo-1.0']);
