@@ -48,7 +48,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
        ]
      }
      ```
-     ac-chat signs each call with the access key (AWS Signature Version 4) and calls Bedrock's ConverseStream in us-east-1 (an AWS Free plan account's rules allow us-east-1 and us-west-2) with the `global.amazon.ergo-1.0` inference profile. A Bedrock API key in the same secret still works on an account that allows API keys. Ergo needs an AWS Paid plan account: it runs only through a cross-Region inference profile, which the Free plan does not allow (Bedrock answers "Operation not allowed"). Credits are used before the card; set a monthly spend limit under Billing, Cost by project.
+     ac-chat signs each call with the access key (AWS Signature Version 4) and calls Bedrock's ConverseStream in us-east-1 (an AWS Free plan account's rules allow us-east-1 and us-west-2) with the `global.amazon.ergo-1.0` inference profile. A Bedrock API key in the same secret still works on an account that allows API keys. Ergo runs only through a cross-Region inference profile. AWS refuses those (Bedrock answers "Operation not allowed") on the Free plan, and on a Paid plan account made with AWS's new sign-up until "Activate advanced features" is turned on (Settings, Projects; it cannot be undone and removes the project spend limit). Credits are used before the card; set a monthly spend limit under Billing, Cost by project.
 2. Copy the key. Do not paste it into any chat.
 3. Open https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/functions/secrets (the travelboard project, Edge Functions, Secrets).
 4. Add a secret with the name below and the key as its value, then Save:
