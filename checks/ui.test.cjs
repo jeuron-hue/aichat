@@ -268,7 +268,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.locator('.turn-user').last().locator('img').count(), 1);
   assert.match(await page.locator('.turn-user').last().textContent(), /spec\.pdf.*notes\.txt.*what is in these/);
   ok('Claude gets the photo and PDF as parts and the text file inline; the message shows them');
-  await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-flash');
+  await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-v4-pro');
   await page.setInputFiles('#pick-photo', { name: 'dot2.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await page.waitForFunction(() => /DeepSeek cannot see dot2\.png; it will get your text only/.test(document.getElementById('attach-note').textContent));
   ok('before sending, the page warns that DeepSeek cannot see the photo');
@@ -280,6 +280,18 @@ const server = http.createServer((req, res) => {
   assert.ok(first && /\[Gary attached dot\.png \(photo\)/.test(first.content) && /\[Gary attached spec\.pdf \(PDF\)/.test(first.content) && /\[File notes\.txt\]\nsecret notes line/.test(first.content), 'earlier turn: text file kept, photo and PDF named');
   assert.match(await page.locator('.reply').last().locator('.notebox').textContent(), /DeepSeek cannot see dot2\.png, so it got your text only/);
   ok('DeepSeek gets text only, told what it cannot see, and the reply says so');
+  await page.fill('#custom1', 'deepseek-flash');
+  await page.setInputFiles('#pick-photo', { name: 'dot3.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
+  await page.waitForFunction(() => document.querySelectorAll('#tray .att').length === 1);
+  assert.ok(!/DeepSeek cannot see/.test(await page.textContent('#attach-note')));
+  await say('flash look');
+  const fl = seen.filter((b) => b.messages).at(-1);
+  assert.equal(fl.model, 'deepseek-flash');
+  assert.deepEqual(fl.messages.at(-1).content.at(-1), { type: 'image', mime: 'image/png', data: PNG });
+  const earlier = fl.messages.find((m) => Array.isArray(m.content) && m.content[0].text.startsWith('and this one?'));
+  assert.deepEqual(earlier.content.slice(1), [{ type: 'image', mime: 'image/png', data: PNG }]);
+  assert.ok(fl.messages.some((m) => Array.isArray(m.content) && /\[Gary attached spec\.pdf \(PDF\), which you cannot see here/.test(m.content[0].text)));
+  ok('deepseek-flash gets photos, earlier ones too; PDFs stay named only');
   await page.click('#att-cam');
   await page.waitForFunction(() => /No camera found/.test(document.getElementById('attach-note').textContent));
   ok('Camera with no webcam says so plainly');
@@ -302,7 +314,7 @@ const server = http.createServer((req, res) => {
   const saved = fs.readFileSync(await dl.path(), 'utf8');
   assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Context\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
   assert.match(saved, /### Gary · \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n_Attached: dot\.png, spec\.pdf, notes\.txt_\n\nwhat is in these\?/);
-  assert.match(saved, /### DeepSeek \(deepseek-flash\) · [^\n]+\n\n[^\n]+\n\n_DeepSeek cannot see dot2\.png, so it got your text only\._/);
+  assert.match(saved, /### DeepSeek \(deepseek-v4-pro\) · [^\n]+\n\n[^\n]+\n\n_DeepSeek cannot see dot2\.png, so it got your text only\._/);
   assert.match(saved, /_Failed: /);
   ok('Save chat downloads the whole chat as Markdown, with context, attachments named and failures noted');
 

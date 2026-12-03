@@ -302,7 +302,7 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -529,8 +529,10 @@ function setupSlot(n, defProv) {
     $('custom' + n).hidden = $('model' + n).value !== OTHER;
     if ($('model' + n).value !== OTHER) store.set(`model${n}-${$('prov' + n).value}`, $('model' + n).value);
     else $('custom' + n).focus();
+    renderAttachWarn();
   });
   $('custom' + n).addEventListener('change', () => store.set(`model${n}-${$('prov' + n).value}`, $('custom' + n).value.trim()));
+  $('custom' + n).addEventListener('input', () => renderAttachWarn());
 }
 setupSlot(1, 'anthropic');
 setupSlot(2, 'openai');
@@ -558,12 +560,14 @@ const hasChat = () => log.length > 0;
 // ---------- attachments (Gary, 03/12/26): files, photos and camera ----------
 // Held in page memory only, like the chat: never written to storage, gone with the tab.
 // Each one: { kind: 'image' | 'pdf' | 'text', name, mime, data (base64), text, url (preview) }.
-// Which AIs can see which kinds through ac-chat. DeepSeek's API takes text only; Qwen takes
-// photos (on its vision models) but not PDFs. Text files go to every AI as text.
+// Which AIs can see which kinds through ac-chat. Qwen takes photos (on its vision models) but
+// not PDFs. DeepSeek takes photos on its Flash models only (deepseek-flash; api-docs.deepseek.com
+// guides/vision, read 03/12/26), no PDFs. Text files go to every AI as text.
 const TAKES = {
   anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
   deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false },
 };
+const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false } : (TAKES[prov] || {});
 const MAX_ATTS = 10;
 const MAX_PDF = 8 * 1024 * 1024;
 const MAX_TEXT_CHARS = 300_000;
@@ -649,14 +653,14 @@ function renderAttachWarn() {
   const warn = [];
   const slots = two ? [1, 2] : [1];
   for (const n of slots) {
-    const prov = $('prov' + n).value, cant = cantSee(prov, pending);
+    const prov = $('prov' + n).value, cant = cantSee(prov, modelOf(n), pending);
     if (cant.length) warn.push(`${PROVIDERS[prov].name} cannot see ${cant.join(', ')}; it will get your text only.`);
   }
   const base = $('attach-note').dataset.err || '';
   $('attach-note').textContent = [base, ...warn].filter(Boolean).join(' ');
 }
-function cantSee(prov, atts) {
-  const t = TAKES[prov] || {};
+function cantSee(prov, model, atts) {
+  const t = takes(prov, model);
   return atts.filter((a) => (a.kind === 'image' && !t.image) || (a.kind === 'pdf' && !t.pdf)).map((a) => a.name);
 }
 
@@ -738,7 +742,7 @@ function systemFor(me, upto, who) {
 function messagesFor(me, upto, who) {
   const msgs = [];
   const seen = log.slice(0, upto);
-  const t = TAKES[me.prov] || {};
+  const t = takes(me.prov, me.model);
   const send = new Set();
   let budget = MAX_CALL_DATA;
   const lastUser = seen.map((e) => e.kind).lastIndexOf('user');
