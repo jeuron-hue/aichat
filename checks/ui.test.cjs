@@ -8,6 +8,18 @@ const assert = require('assert/strict');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
+// A 160 x 100 PNG made here, standing in for an image a model returns (v0.10.0).
+const PAINT = (() => {
+  const zlib = require('zlib');
+  const w = 160, h = 100, rows = [];
+  for (let y = 0; y < h; y++) { const r = [0]; for (let x = 0; x < w; x++) r.push(20 + Math.round(200 * x / w), 120 + Math.round(100 * y / h), 160); rows.push(Buffer.from(r)); }
+  const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+})();
+const line = (o) => JSON.stringify(o) + '\n';
 const seen = []; // bodies the mock function received
 function mockFn(body, res) {
   seen.push(body);
@@ -27,6 +39,11 @@ function mockFn(body, res) {
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
   };
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
+  // a member that answers with an image only, its reasoning, and a part the page cannot show
+  if (/^You are a member of a group chat/.test(body.system || '') && body.model === 'gpaint') {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    return res.end(line({ think: 'A flask, I think.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 50, out: 1300 } }));
+  }
   if (/^You are a member of a group chat/.test(body.system || '') && !F[body.model]) {
     const last = body.messages[body.messages.length - 1].content;
     const text = body.model === 'passer' ? '[pass]' : `${body.model} says ok`;
@@ -45,6 +62,11 @@ function mockFn(body, res) {
     const t = 'Here it is.\n\n```notes.md\n# Plan\n\n- step <one> & two\n```\n\nAnd an example:\n\n```python\nprint(1)\n```\n';
     return res.end(JSON.stringify({ t }) + '\n' + JSON.stringify({ done: true, usage: { in: 3, out: 4 } }) + '\n');
   }
+  if (body.model === 'painter') {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    return res.end(line({ think: 'Sketching a round-bottom flask.' }) + line({ t: 'Here is your flask.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 12, out: 1400 } }));
+  }
+  if (body.model === 'painter0') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ img: { mime: 'image/jpeg', data: PAINT.toString('base64') } }) + line({ done: true, usage: { in: 5, out: 1290 } })); }
   if (body.model === 'boom') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'provider', message: 'openai answered 404: no such model' })); }
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
   const last = body.messages[body.messages.length - 1].content;
@@ -475,7 +497,10 @@ const server = http.createServer((req, res) => {
   ok('context typed and loaded from a .md file reaches the AI as its system text');
 
   // Save chat: the whole chat as a .md download, made in the browser
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  await page.click('#save');
+  assert.ok(await page.isVisible('#savemenu')); assert.equal((await page.textContent('#savemenu')).replace(/\s+/g, ' ').trim(), 'Markdown (.md) PDF');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  assert.equal(await page.isVisible('#savemenu'), false);
   assert.match(dl.suggestedFilename(), /^aichat-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
   const saved = fs.readFileSync(await dl.path(), 'utf8');
   assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Instructions\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
@@ -503,6 +528,77 @@ const server = http.createServer((req, res) => {
   const fn = await page.evaluate(() => ['notes.md', 'python', 'python report.py', 'md title="a b.md"', 'title="plan.md"', 'docs/x.csv', 'c++', 'python3.11', '1.5'].map(fileNameOf));
   assert.deepEqual(fn, ['notes.md', null, 'report.py', 'a b.md', 'plan.md', 'x.csv', null, null, null]);
   ok('file names are read from the block label, ordinary language labels are not');
+
+  // v0.10.0: nothing paid for is dropped. An image shows as a card with Download, reasoning
+  // folds under the reply, and a part the page cannot show is named as billed.
+  await pk(1); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'painter');
+  await say('draw a flask');
+  const pr = page.locator('.reply').last();
+  assert.match(await pr.locator('.body').textContent(), /Here is your flask\./);
+  assert.equal(await pr.locator('.imgcard').count(), 1);
+  const iname = await pr.locator('.imgcard .file-name').textContent();
+  assert.match(iname, /^claude-\d{4}-\d{2}-\d{2}-\d{4}-image-1\.png$/);
+  assert.equal(await pr.locator('.imgcard .file-size').textContent(), (PAINT.length / 1024).toFixed(1) + ' kB');
+  await page.waitForFunction(() => { const i = [...document.querySelectorAll('.reply .imgcard img')].pop(); return i && i.complete && i.naturalWidth === 160; });
+  assert.match(await pr.locator('.imgcard img').getAttribute('src'), /^blob:/);
+  const [idl] = await Promise.all([page.waitForEvent('download'), pr.locator('.img-dl').click()]);
+  assert.equal(idl.suggestedFilename(), iname);
+  assert.ok(fs.readFileSync(await idl.path()).equals(PAINT), 'the downloaded image is the bytes the model sent');
+  assert.equal(await pr.locator('details.think').getAttribute('open'), null);
+  assert.equal(await pr.locator('.think summary').textContent(), 'Reasoning (billed as output)');
+  assert.equal(await pr.locator('.think-text').textContent(), 'Sketching a round-bottom flask.');
+  assert.equal(await pr.locator(':scope > .notebox').textContent(), 'This reply also returned executable code, which the page cannot show. It was billed.');
+  assert.match(await pr.locator('.meta').textContent(), /12 in \/ 1400 out tokens/);
+  await pr.locator('.think summary').click();
+  await pr.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-image-reply.png') });
+  ok('an image reply shows the picture with Download (the exact bytes), reasoning folded, and a billed notice for what it cannot show');
+  await say('make it blue');
+  const asked = seen.filter((b) => b.model === 'painter').at(-1).messages;
+  assert.equal(asked.at(-2).role, 'assistant');
+  assert.equal(asked.at(-2).content, `Here is your flask.\n\n[An image made in this reply: ${iname}]`);
+  ok('the AI is told which images it made earlier (the images are not sent back)');
+  await pk(1); await page.fill('#custom1', 'painter0');
+  await say('just the picture');
+  const p0 = page.locator('.reply').last();
+  assert.equal(await p0.locator('.errbox').isHidden(), true);
+  assert.equal(await p0.locator('.imgcard').count(), 1);
+  assert.match(await p0.locator('.imgcard .file-name').textContent(), /-image-3\.jpg$/);
+  ok('a reply that is only an image is not an empty reply');
+  // Download chat: the .md names the images and keeps the reasoning; the PDF has them in it
+  await page.click('#save');
+  const [idl2] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  const imd = fs.readFileSync(await idl2.path(), 'utf8');
+  assert.ok(imd.includes(`<details><summary>Reasoning</summary>\n\nSketching a round-bottom flask.\n\n</details>\n\nHere is your flask.\n\n_Images: ${iname} (each has its own Download button)_`));
+  assert.ok(imd.includes('_This reply also returned executable code, which the page cannot show. It was billed._'));
+  ok('Download chat (.md) names the images, keeps the reasoning and the billed notice');
+  await page.evaluate(() => {
+    window.acPrint = (w, d) => {
+      const imgs = [...d.images].map((i) => { const c = d.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); return { w: i.naturalWidth, data: c.toDataURL('image/png') }; });
+      const html = d.documentElement.outerHTML;
+      let k = 0;
+      window.__printed = { title: document.title, frameTitle: d.title, imgs, html, flat: html.replace(/src="blob:[^"]+"/g, () => `src="${imgs[k++].data}"`) };
+    };
+  });
+  await page.click('#save'); await page.click('#save-pdf');
+  const pd = await (await page.waitForFunction(() => window.__printed)).jsonValue();
+  assert.match(pd.title, /^aichat-\d{4}-\d{2}-\d{2}-\d{4}$/); assert.equal(pd.frameTitle, pd.title);
+  assert.notEqual(await page.title(), pd.title, 'the page title comes back after printing');
+  assert.ok(pd.imgs.length >= 3 && pd.imgs.every((i) => i.w > 0), 'every image in the print copy loaded');
+  assert.match(pd.html, /<h1>AI chat<\/h1>/);
+  assert.match(pd.html, /<b>Instructions<\/b>Be brief\./);
+  assert.match(pd.html, /<span class="tile" style="background:#A9572F;color:#FFFFFF">C<\/span>Claude <span class="meta">painter/);
+  assert.ok(pd.html.includes(`<figcaption>${iname}</figcaption>`));
+  assert.match(pd.html, /<div class="think"><b>Reasoning<\/b>Sketching a round-bottom flask\.<\/div><div class="text"><p>Here is your flask\.<\/p>/);
+  assert.match(pd.html, /class="note">This reply also returned executable code/);
+  assert.doesNotMatch(pd.html, /\u2014/);
+  await page.waitForFunction(() => !document.querySelector('.printframe'));
+  const pdfPage = await browser.newPage();
+  await pdfPage.setContent(pd.flat, { waitUntil: 'load' });
+  await pdfPage.pdf({ path: path.join(process.env.SHOTS || '/tmp', 'ac-chat-sample.pdf'), format: 'A4', printBackground: true });
+  await pdfPage.close();
+  await page.evaluate(() => { delete window.__printed; });
+  ok('Download chat (PDF) prints a laid-out copy with AI names, colours, reasoning and images, named like the .md');
+  await pk(1); await page.selectOption('#model1', 'claude-haiku-5-5');
 
   // nothing about the chat stored in the browser
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
@@ -615,7 +711,8 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.textContent('#gbar-btn'), 'Resume');
   ok('Pause stops after the current speaker; the button turns to Resume');
   // Download chat: the group transcript, in the old server's format
-  const [gdl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  await page.click('#save');
+  const [gdl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
   assert.match(gdl.suggestedFilename(), /^solvent-club-\d{2}-\d{2}-\d{2}-\d{4}\.md$/);
   const gmd = fs.readFileSync(await gdl.path(), 'utf8');
   assert.match(gmd, /^---\ntitle: "AI group chat: Solvent club"\ndate: \d{2}-\d{2}-\d{2}\ntype: archive\n/);
@@ -640,7 +737,43 @@ const server = http.createServer((req, res) => {
   await page.click('#g-members .gs-add'); await page.click('#g-members .gs-add');
   assert.deepEqual(await page.$$eval('#gchips .gchip .chip-model', (e) => e.map((x) => x.textContent)), ['claude-haiku-5-5', 'gpt-6-luna']);
   ok('members can be removed and added, with the group defaults');
+  await page.click('#g-members .gs-mem >> nth=0');
+  await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'gpaint'); await page.press('#g-members .f-custom', 'Tab');
   await page.click('#gsetup-close');
+  await page.click('#gbar-btn');
+  await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent));
+  const gp = page.locator('#glog .gmsg').first();
+  assert.equal(await gp.locator('.gbub').isHidden(), true);
+  assert.equal(await gp.locator('.imgcard').count(), 1);
+  assert.match(await gp.locator('.imgcard .file-name').textContent(), /^solvent-club-claude-\d{4}-\d{2}-\d{2}-\d{4}-image-4\.png$/);
+  assert.equal(await gp.locator('.think-text').textContent(), 'A flask, I think.');
+  assert.equal(await gp.locator('.notebox').textContent(), 'This reply also returned executable code, which the page cannot show. It was billed.');
+  assert.equal(await page.locator('#glog .gpill', { hasText: 'Claude read it and passed' }).count(), 0, 'an image is a message, not a pass');
+  const luna = seen.filter((b) => b.model === 'gpt-6-luna').at(-1);
+  assert.match(luna.messages.at(-1).content, /Claude: \[posted an image\]/);
+  const gpaintNext = seen.filter((b) => b.model === 'gpaint').at(-1).messages;
+  assert.equal(gpaintNext.find((m) => m.role === 'assistant').content, '[an image]');
+  const [gidl] = await Promise.all([page.waitForEvent('download'), gp.locator('.img-dl').click()]);
+  assert.ok(fs.readFileSync(await gidl.path()).equals(PAINT));
+  await gp.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-image.png') });
+  ok('Group chat: an image-only turn shows the image with Download, reasoning and the billed notice; the others are told it posted an image');
+  await page.click('#save');
+  const [gidl2] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  assert.match(fs.readFileSync(await gidl2.path(), 'utf8'), /\*\*\d{2}:\d{2} Claude:\*\* _\(images: solvent-club-claude-[\d-]+-image-4\.png; This reply also returned executable code, which the page cannot show\. It was billed\.\)_/);
+  await page.click('#save'); await page.click('#save-pdf');
+  const gpd = await (await page.waitForFunction(() => window.__printed)).jsonValue();
+  assert.match(gpd.title, /^solvent-club-\d{2}-\d{2}-\d{2}-\d{4}$/);
+  assert.match(gpd.html, /<h1>Solvent club<\/h1>/);
+  assert.match(gpd.html, /<div class="round">Round 1<\/div>/);
+  assert.match(gpd.html, /<span class="tile" style="background:#6B5CC9;color:#FFFFFF">G<\/span>ChatGPT <span class="meta">gpt-6-luna/);
+  assert.ok(gpd.imgs.length === 2 && gpd.imgs.every((i) => i.w === 160));
+  assert.ok(gpd.html.includes('image-4.png') && gpd.html.includes('image-5.png'), 'each image has its own name');
+  const gpdfPage = await browser.newPage();
+  await gpdfPage.setContent(gpd.flat, { waitUntil: 'load' });
+  await gpdfPage.pdf({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-sample.pdf'), format: 'A4', printBackground: true });
+  await gpdfPage.close();
+  ok('Group chat Download chat gives .md with the images named, and a PDF with rounds, colours and images');
+  await page.click('#newchat');
   await page.click('#tab-ai');
 
   // v0.9.0: usage by person, Change password, Eric's read-only prices, tab-only settings

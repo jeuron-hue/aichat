@@ -59,8 +59,12 @@ for (const [p, why] of Object.entries(unread)) report.push(`- ${PROVS[p] ? PROVS
 // Not candidates: dated snapshots and aliases, and anything that is not a general chat model.
 const dated = /-(\d{4}-?\d{2}-?\d{2}|\d{4})$|latest$/;
 const NOT_CHAT = /embed|tts|image|imagen|veo|lyria|video|audio|speech|live|realtime|transcri|whisper|robotics|computer-use|search|cyber|research|moderation|omni|-vl|coder|codex|math|character|-mt|ocr|customtools|instruct/i;
+// Gemini's image models (ids ending -image) answer in the chat from v0.10.0. They are not added to
+// Gary's picks (they show under More models), but their prices are kept like the picks' prices.
+const IMAGE_MODEL = /^gemini-[\w.-]*-image(-preview)?$/;
 const complete = found.complete || {};
 const added = {}; // prov -> [ids]
+const images = {}; // prov -> [new image model ids to price]
 let baseline = false;
 for (const [prov, list] of Object.entries(found.listed || {})) {
   if (!PROVS[prov] || unread[prov] || !Array.isArray(list)) continue;
@@ -76,6 +80,10 @@ for (const [prov, list] of Object.entries(found.listed || {})) {
   const fresh = ids.filter((id) => !known[prov].includes(id) && !PROVS[prov].models.includes(id) && !inPrices.includes(id)
     && !dated.test(id) && !NOT_CHAT.test(id) && provOf(id) === prov && !id.includes('/'));
   if (fresh.length > 2) review.push(`${fresh.length} new ${PROVS[prov].name} models in one run (${fresh.join(', ')}): check they are real releases`);
+  for (const id of ids.filter((x) => IMAGE_MODEL.test(x) && !PRICES[x] && !dated.test(x) && provOf(x) === prov)) {
+    if (okPrice((found.prices || {})[id])) (images[prov] = images[prov] || []).push(id);
+    else report.push(`- New ${PROVS[prov].name} image model ${id} found with no price, so not priced.`);
+  }
   for (const id of fresh) {
     const pr = (found.prices || {})[id];
     if (!okPrice(pr)) { report.push(`- New ${PROVS[prov].name} model ${id} found with no price, so not added.`); continue; }
@@ -86,7 +94,8 @@ for (const [prov, list] of Object.entries(found.listed || {})) {
 
 // ---------- prices of the picks (and of the models just added) ----------
 const changes = [];
-const want = [...Object.values(PROVS).flatMap((p) => p.models), ...Object.values(added).flat()];
+const want = [...Object.values(PROVS).flatMap((p) => p.models), ...Object.values(added).flat(),
+  ...Object.keys(PRICES).filter((id) => IMAGE_MODEL.test(id)), ...Object.values(images).flat()];
 for (const id of want) {
   const prov = provOf(id);
   if (unread[prov]) continue;
@@ -134,7 +143,9 @@ for (const c of changes) {
   if (Object.values(added).flat().includes(c.id)) continue;
   lines.push(c.old
     ? `- ${c.id}: price changed from US$${num(c.old[0])} in, ${num(c.old[1])} out to US$${num(c.now[0])} in, ${num(c.now[1])} out per million tokens.`
-    : `- ${c.id}: price added, US$${num(c.now[0])} in, ${num(c.now[1])} out per million tokens.`);
+    : IMAGE_MODEL.test(c.id)
+      ? `- New image model priced: ${c.id}, US$${num(c.now[0])} in, ${num(c.now[1])} out (image output rate) per million tokens. It shows under More models.`
+      : `- ${c.id}: price added, US$${num(c.now[0])} in, ${num(c.now[1])} out per million tokens.`);
 }
 if (!changes.length && !addedCount) lines.push('- No price changes and no new models.');
 lines.unshift(allRead

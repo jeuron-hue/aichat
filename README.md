@@ -64,7 +64,12 @@ When an AI cannot see something, the page says so before you send and under its 
 
 Instructions (called Context before v0.6.0): type background, or load a .md file, and every AI in the chat reads it before your messages (as its system text), for the whole chat. The button reads "Instructions · on" and one line of it shows at the top of the chat. It stays until you clear it or close the tab; New chat keeps it.
 
-Download chat downloads the whole chat, instructions included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
+Download chat offers two formats (on a phone: ⋯, then Download chat (.md) or (PDF)):
+
+- **Markdown (.md)** downloads the whole chat, instructions included, as a text file.
+- **PDF** opens Chrome's print window on a laid-out copy: AI names in their colours, the replies as formatted text, photos and images included. Set Destination to **Save as PDF** and press Save. On a shared PC, check the Destination before you press it, so it does not go to a printer.
+
+Both are made in the browser; nothing is sent anywhere.
 
 ## Group chat
 
@@ -75,7 +80,15 @@ Click **Group chat** in the header (the title is a toggle). Both screens keep th
 3. Press **Start** in the status bar. The AIs take turns, one message each per round; an AI can pass. **Pause** stops after the current speaker, and **Resume** carries on. When the rounds are done, "N more rounds" adds another set.
 4. Type at any time to jump in. Your message, with any files or photos, goes in before the next speaker. Each AI sees a photo or PDF once, if its model can read it.
 
-If an AI runs out of credit (or has no key, or its model is gone), it says so once and sits out the rest of the run, and its chip says "Out of credit". Resume tries it again. Each round's divider shows its tokens and cost, and Set up shows each member's running cost. Download chat saves the group transcript as Markdown; New chat clears only the screen you are on.
+If an AI runs out of credit (or has no key, or its model is gone), it says so once and sits out the rest of the run, and its chip says "Out of credit". Resume tries it again. Each round's divider shows its tokens and cost, and Set up shows each member's running cost. Download chat saves the group transcript as Markdown or PDF; New chat clears only the screen you are on.
+
+## Images and other output (v0.10.0)
+
+Some models answer with pictures as well as text, such as Gemini's image models (ids ending `-image`, Nano Banana), listed under More models. Every picture a model returns shows under its reply as a card with its name, size and **Download**, which saves the exact file. In Group chat a member's picture shows in its bubble, and the others are told it posted an image. The pictures live in the page only, like the chat, and go when you press New chat or close the tab: download any you want to keep. Download chat names them in the .md and puts them in the PDF.
+
+The page never drops anything the model was paid for. Reasoning text that some models return (DeepSeek, Qwen, Gemini) folds under the reply as "Reasoning (billed as output)". Anything else the page cannot show (code a model ran, audio, a tool call) is named in an amber notice: "This reply also returned ..., which the page cannot show. It was billed."
+
+Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat uses the chat endpoint, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
 
 ## Files the AI writes
 

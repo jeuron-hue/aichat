@@ -284,6 +284,20 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .filecard.wrap pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .filecard pre{margin:0;border:0;border-radius:0;max-height:360px;overflow:auto;background:var(--bg)}
 .notebox{margin-top:var(--space-1);font-size:13px;color:var(--watch)}
+/* what a reply returns besides text (v0.10.0): images with Download, reasoning folded */
+.extras:empty{display:none}
+.reply .extras{margin:0 16px}
+.imgcard{border:1px solid var(--chip-line);border-radius:var(--r-send);overflow:hidden;margin:var(--space-2) 0;background:var(--bg);max-width:min(560px,100%)}
+.imgcard img{display:block;width:100%;height:auto;background:var(--control)}
+.think{margin:var(--space-2) 0 0;font-size:13px;color:var(--ink-muted)}
+.think summary{cursor:pointer;font-weight:600;padding:4px 0;min-height:28px}
+.think-text{margin:4px 0 0;padding:var(--space-2) var(--space-3);border-left:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 var(--font-sans);color:var(--ink-2);max-height:320px;overflow:auto}
+.gmsg .extras .imgcard{max-width:min(420px,100%)}
+.gpill .extras{text-align:left;max-width:min(560px,100%);margin:4px auto 0}
+.extras .notebox{margin-top:var(--space-1)}
+.gbub:empty{display:none}
+.save-wrap{position:relative;display:inline-flex}
+.printframe{position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none}
 
 
 .body:empty{display:none}
@@ -429,7 +443,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .topbar{padding:6px 6px 6px 16px;gap:4px;flex-wrap:nowrap;min-height:56px}
   .topbar h1{font-size:19px}
   .account{flex-wrap:nowrap;gap:0}
-  .account .vsep,#usage-btn,#save,#theme-btn,#pw-btn,#signout{display:none}
+  .account .vsep,#usage-btn,.save-wrap,#theme-btn,#pw-btn,#signout{display:none}
   .more-wrap{display:block}
   #ctx-btn,#newchat,#more{width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;position:relative}
   #ctx-btn .lbl,#newchat .lbl{display:none}
@@ -507,7 +521,13 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <button type="button" id="ctx-btn" aria-expanded="false" aria-controls="ctx" aria-pressed="false" aria-label="Instructions"><svg class="ic ic-ins" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="dot" aria-hidden="true"></span><span class="lbl">Instructions</span></button>
     <button type="button" class="usage-btn" id="usage-btn" aria-expanded="false" aria-controls="usage">Usage</button>
     <span class="vsep" aria-hidden="true"></span>
-    <button type="button" class="quiet" id="save"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download chat</button>
+    <span class="save-wrap">
+      <button type="button" class="quiet" id="save" aria-haspopup="true" aria-expanded="false" aria-controls="savemenu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download chat</button>
+      <div class="menu" id="savemenu" hidden>
+        <button type="button" id="save-md">Markdown (.md)</button>
+        <button type="button" id="save-pdf">PDF</button>
+      </div>
+    </span>
     <button type="button" id="newchat" aria-label="New chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New chat</span></button>
     <span class="vsep" aria-hidden="true"></span>
     <button type="button" class="quiet icon" id="theme-btn" aria-label="Theme: Auto. Click to change"></button>
@@ -517,7 +537,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <button type="button" class="quiet" id="more" aria-haspopup="true" aria-expanded="false" aria-controls="moremenu" aria-label="More: usage, download chat, theme, password, sign out"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></svg></button>
       <div class="menu" id="moremenu" hidden>
         <button type="button" id="m-usage">Usage <span class="mono" id="m-usage-val"></span></button>
-        <button type="button" id="m-save">Download chat</button>
+        <button type="button" id="m-save">Download chat (.md)</button>
+        <button type="button" id="m-pdf">Download chat (PDF)</button>
         <button type="button" id="m-theme">Theme: Auto</button>
         <button type="button" id="m-pw">Change password</button>
         <button type="button" id="m-signout">Sign out</button>
@@ -724,7 +745,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.9.1';
+const APP_VERSION = '0.10.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -765,7 +786,13 @@ const PRICES = {
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
   'gemini-4-carbon': [4, 20, '2026-12-03'],
   'gemini-4-neon': [3, 15, '2026-12-03'],
+  'gemini-3.1-flash-image': [0.50, 60, '2026-12-03'],
+  'gemini-3-pro-image': [2, 120, '2026-12-03'],
+  'gemini-2.5-flash-image': [0.30, 30, '2026-12-03'],
 };
+// Gemini image models (v0.10.0, from ai.google.dev/gemini-api/docs/pricing on 03/12/26): the
+// output price is the image output rate. Their text output costs less (US$3, 12 and 2.50), so
+// a reply that is mostly text shows a little high. One image is about 1,120 to 2,520 tokens.
 const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
 // The day the built-in prices of Gary's picks (PROVIDERS) were last checked against the
 // providers' pricing pages. The price run sets it; a picked model's age counts from here.
@@ -928,15 +955,17 @@ $('more').addEventListener('click', (ev) => {
   $('moremenu').hidden = !open; $('more').setAttribute('aria-expanded', String(open));
 });
 $('m-usage').addEventListener('click', () => { closeMenu(); $('usage-btn').click(); });
-$('m-save').addEventListener('click', () => { closeMenu(); $('save').click(); });
+$('m-save').addEventListener('click', () => { closeMenu(); saveChat('md'); });
+$('m-pdf').addEventListener('click', () => { closeMenu(); saveChat('pdf'); });
 $('m-theme').addEventListener('click', nextTheme);
 $('m-signout').addEventListener('click', () => { closeMenu(); $('signout').click(); });
 $('m-pw').addEventListener('click', () => { closeMenu(); $('pw-btn').click(); });
 document.addEventListener('click', (ev) => {
   if (!$('moremenu').hidden && !ev.target.closest('.more-wrap')) closeMenu();
+  if (!$('savemenu').hidden && !ev.target.closest('.save-wrap')) closeSaveMenu();
   if (!ev.target.closest('.picker, .chip, .aibar')) closePickers();
 });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeMenu(); closePickers(); } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeMenu(); closeSaveMenu(); closePickers(); } });
 
 function stamp(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
@@ -1467,14 +1496,20 @@ function messagesFor(me, upto, who) {
     }
     if (e.kind === 'user') msgs.push({ role: 'user', content: e.text });
     else if (e.state !== 'done' && e.state !== 'stopped') continue;
-    else if (!e.text) continue;
-    else if (otherAi(me, e)) msgs.push({ role: 'user', content: `${label(e)}: ${e.text}` });
-    else if (e.slot === me.slot) msgs.push({ role: 'assistant', content: e.text });
+    else if (!said(e)) continue;
+    else if (otherAi(me, e)) msgs.push({ role: 'user', content: `${label(e)}: ${said(e)}` });
+    else if (e.slot === me.slot) msgs.push({ role: 'assistant', content: said(e) });
     // In relay mode the other AI's replies come in labelled, including any it gave side by side
     // before Gary switched to relay (Gary, 03/12/26: switching is allowed at any time).
-    else if (e.relay || (two && mode === 'relay')) msgs.push({ role: 'user', content: `[${who[e.slot]}]: ${e.text}` });
+    else if (e.relay || (two && mode === 'relay')) msgs.push({ role: 'user', content: `[${who[e.slot]}]: ${said(e)}` });
   }
   return msgs;
+}
+// A reply as the AIs see it later: its text, and its images by name (the images are not sent back).
+function said(e) {
+  const n = (e.imgs || []).length;
+  if (!n) return e.text;
+  return `${e.text}${e.text ? '\n\n' : ''}[${n === 1 ? 'An image' : n + ' images'} made in this reply: ${e.imgs.map((i) => i.name).join(', ')}]`;
 }
 
 async function callFn(body, signal) {
@@ -1542,6 +1577,60 @@ function downloadText(name, text) {
   const a = document.createElement('a'); a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+// ---------- what a reply returns besides text (v0.10.0) ----------
+// Gary, 03/12/26: nothing that was paid for is dropped silently. Images come as cards with
+// Download (a Blob in page memory, revoked when the chat is cleared); reasoning is folded
+// under the reply; any other part is named in a notice that says it was billed.
+const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+const bytesOf = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} kB` : `${(n / 1048576).toFixed(1)} MB`);
+const fileStamp = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+const slugOf = (x, dflt) => String(x).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || dflt;
+const listAnd = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
+const otherNote = (others) => (others && others.length ? `This reply also returned ${listAnd(others)}, which the page cannot show. It was billed.` : '');
+let imgSeq = 0; // numbers images across the tab, so no two downloads share a name
+function outImage(img, base) {
+  try {
+    const bin = atob(img.data);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const mime = /^image\/[\w.+-]+$/.test(img.mime) && img.mime !== 'image/svg+xml' ? img.mime : 'application/octet-stream';
+    const blob = new Blob([u8], { type: mime });
+    const ext = IMG_EXT[mime] || (mime.startsWith('image/') ? mime.slice(6).replace(/[^a-z0-9]/g, '') : 'bin');
+    return { name: `${base}-image-${++imgSeq}.${ext}`, mime, size: blob.size, url: URL.createObjectURL(blob) };
+  } catch { return null; }
+}
+const revokeImgs = (x) => { for (const im of (x && x.imgs) || []) URL.revokeObjectURL(im.url); };
+function downloadUrl(name, url) {
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+// Draws x.think, x.imgs (and, with note, the billed notice) into box; images already drawn stay.
+function renderExtras(box, x, note) {
+  const imgs = x.imgs || [];
+  let th = box.querySelector('.think');
+  if (x.think && !th) {
+    th = document.createElement('details'); th.className = 'think';
+    th.innerHTML = '<summary>Reasoning (billed as output)</summary><div class="think-text"></div>';
+    box.prepend(th);
+  }
+  if (th) th.querySelector('.think-text').textContent = String(x.think || '').trim();
+  const nb0 = box.querySelector(':scope > .notebox');
+  for (const im of imgs.slice(box.querySelectorAll('.imgcard').length)) {
+    const c = document.createElement('div'); c.className = 'imgcard';
+    c.innerHTML = '<div class="file-head"><span class="file-name"></span><span class="file-size"></span><button type="button" class="img-dl">Download</button></div><img alt="">';
+    c.querySelector('.file-name').textContent = im.name;
+    c.querySelector('.file-size').textContent = bytesOf(im.size);
+    const pic = c.querySelector('img'); pic.src = im.url; pic.alt = 'Image made by the AI: ' + im.name;
+    c.querySelector('.img-dl').addEventListener('click', () => downloadUrl(im.name, im.url));
+    box.insertBefore(c, nb0);
+  }
+  if (note) {
+    let nb = box.querySelector(':scope > .notebox');
+    const t = otherNote(x.others);
+    if (t && !nb) { nb = document.createElement('div'); nb.className = 'notebox'; box.appendChild(nb); }
+    if (nb) { nb.textContent = t; nb.hidden = !t; }
+  }
 }
 const flash = (btn, said, back) => { btn.textContent = said; setTimeout(() => (btn.textContent = back), 1500); };
 $('log').addEventListener('click', async (ev) => {
@@ -1627,9 +1716,12 @@ function paint(e) {
   eb.querySelector('.err-plain').textContent = e.error || '';
   eb.querySelector('.err-detail').textContent = e.detail ? 'Details: ' + e.detail : '';
   e.el.querySelector('.retry').hidden = !(e.state === 'error' || e.state === 'stopped');
-  let nb = e.el.querySelector('.notebox');
+  let ex = e.el.querySelector('.extras');
+  if (!ex) { ex = document.createElement('div'); ex.className = 'extras'; body.after(ex); }
+  renderExtras(ex, e, false);
+  let nb = e.el.querySelector('.reply > .notebox');
   if (!nb) { nb = document.createElement('div'); nb.className = 'notebox'; e.el.querySelector('.reply-foot').before(nb); }
-  const note = [e.attNote, e.note].filter(Boolean).join(' ');
+  const note = [e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
   nb.textContent = note; nb.hidden = !note;
   const meta = [];
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
@@ -1651,7 +1743,10 @@ async function runReply(e, upto, who) {
   const ctl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
-  Object.assign(e, { ctl, upto, who, text: '', error: '', detail: '', note: '', usage: null, ms: null });
+  revokeImgs(e);
+  if (e.el && e.el.querySelector('.extras')) e.el.querySelector('.extras').innerHTML = '';
+  Object.assign(e, { ctl, upto, who, text: '', imgs: [], think: '', others: [], error: '', detail: '', note: '', usage: null, ms: null });
+  const imgBase = `${slugOf(e.name, 'reply')}-${fileStamp(new Date(e.at || Date.now()))}`;
   running.add(e); renderButtons();
   e.state = 'waiting'; paint(e);
   const t0 = performance.now();
@@ -1690,12 +1785,21 @@ async function runReply(e, upto, who) {
         let m;
         try { m = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
         if (m.t) { e.text += m.t; repaint(); }
+        else if (m.img) {
+          const im = outImage(m.img, imgBase);
+          if (im) e.imgs.push(im); else if (!e.others.includes('an image the page could not read')) e.others.push('an image the page could not read');
+          repaint();
+        }
+        else if (typeof m.think === 'string') { e.think += m.think; repaint(); }
+        else if (m.other) { if (!e.others.includes(m.other)) e.others.push(m.other); repaint(); }
         else if (m.done) {
           e.usage = m.usage; e.state = 'done';
-          if (m.stop === 'blocked' && !e.text) throw new CallError('blocked', 'finish reason: blocked');
+          const got = e.text || e.imgs.length || e.others.length;
+          if (m.stop === 'blocked' && !got) throw new CallError('blocked', 'finish reason: blocked');
           if (m.stop === 'blocked') e.note = 'The reply was stopped by the content filter.';
           if (m.stop === 'length') e.note = 'Cut off at the length limit.';
-          if (!e.text && !m.stop) throw new CallError('empty', 'no text in the reply');
+          if (!got && !e.think && !m.stop) throw new CallError('empty', 'no text in the reply');
+          if (!got && e.think && !m.stop) e.note = 'It gave its reasoning but no answer.';
         }
         else if (m.error) throw new CallError(m.error, m.message);
       }
@@ -1723,11 +1827,11 @@ async function runReply(e, upto, who) {
     if (e.state === 'done') { broke.delete(e.prov); broke.delete(e.prov + ':' + e.model); }
     renderChips();
     clearTimeout(timer);
-    if (!(e.usage && e.usage.in != null) && e.text) {
+    if (!(e.usage && e.usage.in != null) && (e.text || e.think)) {
       // Stopped or failed part way: no count from the provider. Estimate as ac-chat does.
       const body = messagesFor(e, upto, who);
       const chars = body.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join('')).length, 0) + (systemFor(e, upto, who) || '').length;
-      e.usage = { in: Math.ceil(chars / 4), out: Math.ceil(e.text.length / 4), est: true };
+      e.usage = { in: Math.ceil(chars / 4), out: Math.ceil((e.text.length + e.think.length) / 4), est: true };
     }
     e.ms = performance.now() - t0;
     running.delete(e);
@@ -2090,7 +2194,7 @@ async function relayRound(who, order) {
 
 function stopAll() { for (const e of running) e.ctl.abort(); }
 function clearChat() {
-  for (const e of log) for (const a of e.atts || []) if (a.url) URL.revokeObjectURL(a.url);
+  for (const e of log) { for (const a of e.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(e); }
   pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = [];
   $('attach-note').dataset.err = ''; renderTray();
   log = [];
@@ -2201,20 +2305,108 @@ function chatMarkdown() {
     }
     const head = `### ${e.name} (${e.model})${e.at ? ' · ' + when(e.at) : ''}`;
     out.push(head, '');
+    if (e.think) out.push('<details><summary>Reasoning</summary>', '', e.think.trim(), '', '</details>', '');
     if (e.text) out.push(e.text, '');
+    if (e.imgs && e.imgs.length) out.push(`_Images: ${e.imgs.map((i) => i.name).join(', ')} (each has its own Download button)_`, '');
     if (e.state === 'stopped') out.push('_Stopped._', '');
     if (e.state === 'error') out.push(`_Failed: ${e.error}_`, '');
-    if (e.attNote || e.note) out.push(`_${[e.attNote, e.note].filter(Boolean).join(' ')}_`, '');
+    const nt = [e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
+    if (nt) out.push(`_${nt}_`, '');
   }
   return out.join('\n');
 }
-$('save').addEventListener('click', () => {
-  if (screen === 'group') { gDownload(); return; }
-  if (!hasChat()) return;
-  const d = new Date();
-  const name = `aichat-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`;
-  downloadText(name, chatMarkdown());
+// Download chat offers Markdown or PDF (Gary, 03/12/26), on both screens.
+function closeSaveMenu() { $('savemenu').hidden = true; $('save').setAttribute('aria-expanded', 'false'); }
+$('save').addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  const open = $('savemenu').hidden;
+  $('savemenu').hidden = !open; $('save').setAttribute('aria-expanded', String(open));
 });
+$('save-md').addEventListener('click', () => { closeSaveMenu(); saveChat('md'); });
+$('save-pdf').addEventListener('click', () => { closeSaveMenu(); saveChat('pdf'); });
+function saveChat(kind) {
+  if (screen === 'group') { if (kind === 'pdf') gPdf(); else gDownload(); return; }
+  if (!hasChat()) return;
+  const name = `aichat-${fileStamp(new Date())}`;
+  if (kind === 'pdf') printPdf(name, chatPdfHtml());
+  else downloadText(name + '.md', chatMarkdown());
+}
+
+// ---------- PDF (v0.10.0): a print copy of the chat, laid out in light colours ----------
+// The browser makes the PDF: the copy goes into a hidden frame and Chrome's print window
+// opens on it, where Save as PDF keeps it as a file. It renders every script (Chinese too),
+// the Markdown and the images, and nothing leaves the page.
+const PRINT_CSS = `@page{margin:16mm 14mm}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+body{margin:0;font:10.5pt/1.5 "Source Sans 3",Arial,sans-serif;color:#22211e;background:#fff}
+h1{font-size:18pt;line-height:1.2;margin:0 0 2pt}
+.sub{color:#5f5d57;font-size:9.5pt;margin:0 0 12pt}
+.box{border:1px solid #d9d6cf;border-radius:5pt;padding:6pt 9pt;margin:0 0 12pt;font-size:9.5pt;white-space:pre-wrap}
+.box b{display:block;font-size:8.5pt;letter-spacing:.06em;text-transform:uppercase;color:#5f5d57}
+.turn{margin:0 0 11pt}
+.head{display:flex;align-items:center;gap:6pt;font-weight:600;margin:0 0 3pt;break-after:avoid}
+.meta{font-weight:400;color:#5f5d57;font-size:9pt}
+.tile{display:inline-flex;align-items:center;justify-content:center;width:15pt;height:15pt;border-radius:3.5pt;font:700 8pt/1 "Source Sans 3",Arial,sans-serif}
+.you .text{background:#f3f1ec;border-radius:5pt;padding:5pt 8pt;white-space:pre-wrap}
+.ai .text{border-left:2.5pt solid var(--pc);padding:1pt 0 1pt 8pt}
+.ai .text>:first-child{margin-top:0}.ai .text>:last-child{margin-bottom:0}
+.gtext{white-space:pre-wrap}
+pre,code{font-family:"IBM Plex Mono",Consolas,monospace;font-size:8.5pt}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f5f2;padding:6pt;border-radius:4pt}
+table{border-collapse:collapse;margin:4pt 0}td,th{border:1px solid #d9d6cf;padding:2pt 5pt;text-align:left}
+figure{margin:5pt 0;break-inside:avoid}
+figure img{display:block;max-width:100%;max-height:180mm;border-radius:4pt}
+figcaption{font:8pt "IBM Plex Mono",Consolas,monospace;color:#5f5d57;margin-top:2pt}
+.atts{color:#5f5d57;font-size:9pt;margin:0 0 3pt}
+.think{color:#5f5d57;font-size:9pt;border-left:1.5pt solid #d9d6cf;padding:0 0 0 7pt;margin:0 0 4pt;white-space:pre-wrap}
+.think b{display:block}
+.note{color:#8a5a00;font-size:9pt;font-style:italic;margin-top:3pt}
+.round{display:flex;align-items:center;gap:8pt;color:#5f5d57;font-size:8.5pt;margin:8pt 0}
+.round::before,.round::after{content:"";flex:1;border-top:1px solid #e3e0da}
+.pill{text-align:center;color:#5f5d57;font-size:9pt;font-style:italic;margin:4pt 0}
+.pill.err{color:#8a5a00}`;
+const printColour = (prov) => ((PROVIDER_COLOURS[prov] || {}).light || ['#6b6963', '#FFFFFF']);
+const printTile = (prov, letter) => { const [bg, on] = printColour(prov); return `<span class="tile" style="background:${bg};color:${on}">${escHtml(letter)}</span>`; };
+const printFigs = (imgs) => (imgs || []).map((im) => `<figure><img src="${im.url}" alt="${escHtml(im.name)}"><figcaption>${escHtml(im.name)}</figcaption></figure>`).join('');
+const printThink = (x) => (x.think ? `<div class="think"><b>Reasoning</b>${escHtml(x.think.trim())}</div>` : '');
+function printPdf(name, inner) {
+  const f = document.createElement('iframe');
+  f.className = 'printframe'; f.title = 'Print copy of the chat'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+  document.body.appendChild(f);
+  const d = f.contentDocument;
+  d.open();
+  d.write(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${escHtml(name)}</title>` +
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@400&display=swap">' +
+    `<style>${PRINT_CSS}</style></head><body>${inner}</body></html>`);
+  d.close();
+  const pics = Promise.all([...d.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))));
+  const fonts = Promise.race([d.fonts ? d.fonts.ready : 0, new Promise((r) => setTimeout(r, 2000))]);
+  Promise.all([pics, fonts]).then(() => {
+    const was = document.title;
+    document.title = name; // Chrome names the PDF after the page title
+    try { (window.acPrint || ((w) => w.print()))(f.contentWindow, d); }
+    finally { document.title = was; setTimeout(() => f.remove(), 2000); }
+  });
+}
+function chatPdfHtml() {
+  const out = [`<h1>AI chat</h1><p class="sub">Saved ${escHtml(when(Date.now()))}</p>`];
+  const ctx = contextText();
+  if (ctx) out.push(`<div class="box"><b>Instructions</b>${escHtml(ctx)}</div>`);
+  for (const e of log) {
+    if (e.kind === 'user') {
+      const atts = e.atts || [];
+      const named = atts.filter((a) => !a.url).map((a) => a.name);
+      out.push(`<div class="turn you"><div class="head">${escHtml(you())} <span class="meta">${escHtml(when(e.at))}</span></div>` +
+        (named.length ? `<div class="atts">Attached: ${escHtml(named.join(', '))}</div>` : '') +
+        printFigs(atts.filter((a) => a.url)) + (e.text ? `<div class="text">${escHtml(e.text)}</div>` : '') + '</div>');
+      continue;
+    }
+    const nt = [e.state === 'stopped' ? 'Stopped.' : '', e.state === 'error' ? `Failed: ${e.error}` : '', e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
+    out.push(`<div class="turn ai" style="--pc:${printColour(e.prov)[0]}"><div class="head">${printTile(e.prov, slotTile(e.prov, e.slot, / \(\d\)$/.test(e.name)))}${escHtml(e.name)} <span class="meta">${escHtml(e.model)}${e.at ? ' · ' + escHtml(when(e.at)) : ''}</span></div>` +
+      printThink(e) + (e.text ? `<div class="text">${md(e.text)}</div>` : '') + printFigs(e.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
+  }
+  return out.join('\n');
+}
 
 // ---------- Group chat (v0.8.0, Gary's merge brief of 03/12/26) ----------
 // Up to 3 AIs take turns in a group, and Gary can jump in. This moved here from the local
@@ -2289,7 +2481,8 @@ function gTrim(h) {
 function gLine(m) {
   if (m.kind === 'system') return '[System] ' + m.text;
   const att = m.atts && m.atts.length ? `${m.text ? ' ' : ''}[attached: ${m.atts.map((a) => a.name).join(', ')}]` : '';
-  return m.name + ': ' + m.text + att;
+  const made = m.imgs && m.imgs.length ? `${m.text ? ' ' : ''}[posted ${m.imgs.length === 1 ? 'an image' : m.imgs.length + ' images'}]` : '';
+  return m.name + ': ' + m.text + att + made;
 }
 function gVisible(member, from) {
   return gc.messages.slice(from).filter((m) => (m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI));
@@ -2369,7 +2562,8 @@ async function gCall(member, messages) {
   gc.ctl = ctl;
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
-  let text = '', done = null;
+  let text = '', done = null, think = '';
+  const imgs = [], others = [];
   try {
     const res = await callFn({ provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: G_TOKENS, messages }, ctl.signal);
     if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
@@ -2379,6 +2573,9 @@ async function gCall(member, messages) {
       if (!line.trim()) return;
       let j; try { j = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
       if (typeof j.t === 'string') text += j.t;
+      else if (j.img) imgs.push(j.img);
+      else if (typeof j.think === 'string') think += j.think;
+      else if (j.other) { if (!others.includes(j.other)) others.push(j.other); }
       else if (j.error) throw new CallError(j.error, j.message);
       else if (j.done) done = j;
     };
@@ -2391,9 +2588,10 @@ async function gCall(member, messages) {
     }
     take(buf);
     if (!done) throw new CallError('server', 'the reply ended early, with no end marker');
-    if (!text.trim() && done.stop === 'length') throw new CallError('length');
-    if (!text.trim() && done.stop === 'blocked') throw new CallError('blocked');
-    return { text, usage: done.usage || null };
+    const got = text.trim() || imgs.length || others.length;
+    if (!got && done.stop === 'length') throw new CallError('length');
+    if (!got && done.stop === 'blocked') throw new CallError('blocked');
+    return { text, usage: done.usage || null, imgs, think, others };
   } catch (err) {
     if (ctl.signal.aborted) throw new CallError(timedOut ? 'client_timeout' : 'aborted');
     throw err instanceof CallError ? err : new CallError('offline', err && err.message);
@@ -2412,10 +2610,13 @@ async function gSpeak(member) {
   const text = [prompt, ...extra].join('\n\n');
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   const r = await gCall(member, [...rt.history, { role: 'user', content }]);
-  rt.history.push({ role: 'user', content: prompt }, { role: 'assistant', content: String(r.text).trim() || '[pass]' });
+  const n = r.imgs.length;
+  rt.history.push({ role: 'user', content: prompt }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
   rt.started = true; rt.lastSeen = seenUpTo; rt.known = known;
-  return { ...gClean(r.text, member), usage: r.usage };
+  let c = gClean(r.text, member);
+  if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
+  return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others };
 }
 
 // ---------- taking turns ----------
@@ -2454,7 +2655,11 @@ async function gLoop() {
         if (G_SKIP[kind]) gc.skipped.set(m.id, G_SKIP[kind]);
       } else {
         broke.delete(m.prov); broke.delete(m.prov + ':' + m.model);
-        gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage } : { kind: 'ai', ...base, text: r.text, usage: r.usage });
+        const imgs = [], others = [...r.others];
+        const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
+        for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); else if (!others.includes('an image the page could not read')) others.push('an image the page could not read'); }
+        const extra = { think: r.think, others };
+        gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, usage: r.usage, imgs, ...extra });
         if (r.usage) loadMonth();
       }
       renderChips();
@@ -2478,7 +2683,7 @@ function gPause() { if (gc.status === 'running') { gc.status = 'paused'; gRender
 function gNew() {
   gc.gen++;
   if (gc.ctl) gc.ctl.abort();
-  for (const m of gc.messages) for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url);
+  for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear();
   Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false });
   gc.skipped.clear();
@@ -2545,6 +2750,10 @@ function gMsgEl(m) {
     d.querySelector('.who').textContent = m.name;
     d.querySelector('.t').textContent = `${m.model} · ${hhmm(m.ts)}`;
     d.querySelector('.gbub').textContent = m.text;
+    if (m.imgs || m.think || (m.others && m.others.length)) {
+      const ex = document.createElement('div'); ex.className = 'extras';
+      d.querySelector('.body').appendChild(ex); renderExtras(ex, m, true);
+    }
     return d;
   }
   d.className = 'gpill' + (m.kind === 'error' ? ' err' : m.kind === 'system' ? ' sys' : '');
@@ -2553,6 +2762,10 @@ function gMsgEl(m) {
   p.append(m.kind === 'pass' ? `${m.name} read it and passed` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
   if (m.detail) p.title = 'Details: ' + m.detail;
   d.appendChild(p);
+  if (m.kind === 'pass' && (m.think || (m.others && m.others.length))) {
+    const ex = document.createElement('div'); ex.className = 'extras';
+    d.appendChild(ex); renderExtras(ex, m, true);
+  }
   return d;
 }
 function gRoundText(n) {
@@ -2801,19 +3014,47 @@ function gMarkdown(now = new Date()) {
   ];
   for (const m of gc.messages) {
     const t = hm(new Date(m.ts));
-    if (m.kind === 'ai') lines.push(`**${t} ${m.name}:** ${m.text}`, '');
+    const extra = [m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', otherNote(m.others)].filter(Boolean).join('; ');
+    if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
+    if (m.kind === 'ai') lines.push(`**${t} ${m.name}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}`, '');
-    else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*`, '');
+    else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*${extra ? ` _(${extra})_` : ''}`, '');
     else if (m.kind === 'error') lines.push(`*${t} ${m.name} couldn't reply: ${m.text}*`, '');
     else if (m.kind === 'system') lines.push(`*${t} [System] ${m.text}*`, '');
   }
   return lines.join('\n');
 }
+const gFileName = (now) => `${slugOf(gs.groupName, 'group-chat')}-${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${String(now.getFullYear()).slice(2)}-${p2(now.getHours())}${p2(now.getMinutes())}`;
 function gDownload() {
   if (!gHas()) return;
   const now = new Date();
-  const slug = gs.groupName.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'group-chat';
-  downloadText(`${slug}-${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${String(now.getFullYear()).slice(2)}-${p2(now.getHours())}${p2(now.getMinutes())}.md`, gMarkdown(now));
+  downloadText(gFileName(now) + '.md', gMarkdown(now));
+}
+function gPdf() {
+  if (!gHas()) return;
+  const now = new Date();
+  const out = [`<h1>${escHtml(gs.groupName)}</h1><p class="sub">Group chat, saved ${escHtml(when(now))} · ${escHtml(gs.members.map((m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model})`).join(', '))}</p>`];
+  if (gNotice()) out.push(`<div class="box"><b>Group notice</b>${escHtml(gNotice())}</div>`);
+  for (const m of gc.messages) {
+    const t = hhmm(m.ts);
+    if (m.kind === 'round') { out.push(`<div class="round">Round ${m.round}</div>`); continue; }
+    if (m.kind === 'human') {
+      const atts = m.atts || [], named = atts.filter((a) => !a.url).map((a) => a.name);
+      out.push(`<div class="turn you"><div class="head">${escHtml(m.name)} <span class="meta">${t}</span></div>` +
+        (named.length ? `<div class="atts">Attached: ${escHtml(named.join(', '))}</div>` : '') + printFigs(atts.filter((a) => a.url)) +
+        (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + '</div>');
+      continue;
+    }
+    const nt = otherNote(m.others);
+    if (m.kind === 'ai') {
+      out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
+        printThink(m) + (m.text ? `<div class="text gtext">${escHtml(m.text)}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
+      continue;
+    }
+    const said = m.kind === 'pass' ? `${m.name} read it and passed` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text;
+    out.push(`<div class="pill${m.kind === 'error' ? ' err' : ''}">${t} ${escHtml(said)}${nt ? ' ' + escHtml(nt) : ''}</div>`);
+  }
+  printPdf(gFileName(now), out.join('\n'));
 }
 
 // ---------- switching between AI chat and Group chat: both stay alive ----------

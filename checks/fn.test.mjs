@@ -43,6 +43,10 @@ globalThis.fetch = async (url, init = {}) => {
   if (url.includes('/rest/v1/rpc/')) return new Response(null, { status: 204 });
   const fb = FAILS[calls.at(-1).body?.model] ?? Object.entries(FAILS).find(([k]) => url.includes('/models/' + k + ':'))?.[1];
   if (fb) return fb.sse ? sse(fb.sse) : new Response(fb.body, { status: fb.status });
+  const mdl = calls.at(-1).body?.model ?? (/models\/([^:]+):/.exec(url)?.[1]);
+  if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
+  if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
+  if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
   if (url.includes('anthropic.com')) {
     if (calls.at(-1).body.model === 'bad') return new Response(JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'model: bad' } }), { status: 404 });
     return sse([{ type: 'message_start', message: { usage: { input_tokens: 11 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hel' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'lo' } }, { type: 'message_delta', usage: { output_tokens: 2 } }, { type: 'message_stop' }]);
@@ -103,12 +107,13 @@ ok('usage row written as the caller: provider, model, exact tokens, no text');
 
 calls.length = 0;
 out = await lines(await post({ provider: 'gemini', model: 'gemini-4-argon', system: 'S', messages: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'r' }, { role: 'user', content: 'q2' }] }));
-assert.deepEqual(out, [{ t: 'Gem' }, { t: 'ini' }, { done: true, usage: { in: 5, out: 3 } }]);
+assert.deepEqual(out, [{ think: 'thinking' }, { t: 'Gem' }, { t: 'ini' }, { done: true, usage: { in: 5, out: 3 } }]);
 assert.match(calls[0].url, /models\/gemini-4-argon:streamGenerateContent\?alt=sse$/);
+assert.equal(calls[0].body.generationConfig.responseModalities, undefined);
 assert.equal(calls[0].init.headers['x-goog-api-key'], 'k-g');
 assert.deepEqual(calls[0].body.contents.map((c) => c.role), ['user', 'model', 'user']);
 assert.equal(calls[0].body.systemInstruction.parts[0].text, 'S');
-ok('Gemini streams, skips thought parts, maps roles');
+ok('Gemini streams, passes thought text on as reasoning, maps roles');
 
 for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max_completion_tokens'], ['deepseek', 'api.deepseek.com', 'k-d', 'max_tokens'], ['qwen', 'dashscope-intl.aliyuncs.com', 'k-q', 'max_tokens']]) {
   calls.length = 0;
@@ -120,6 +125,22 @@ for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max
   assert.equal(calls[0].body.messages[0].role, 'system');
 }
 ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
+
+// output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'g-paint', messages: msgs }));
+assert.deepEqual(out, [{ t: 'Here you go' }, { other: 'draft image from its thinking' }, { img: { mime: 'image/png', data: 'iVBORw0KGgo=' } }, { other: 'executable code' }, { done: true, usage: { in: 4, out: 1300 } }]);
+assert.equal(calls[0].body.generationConfig.responseModalities, undefined, 'only image models are asked for images');
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-argon-image', messages: msgs }));
+assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
+ok('Gemini images reach the page; draft images and code parts are named, once each; image models are asked for images');
+out = await lines(await post({ provider: 'openai', model: 'o-paint', messages: msgs }));
+assert.deepEqual(out, [{ t: 'Pic' }, { img: { mime: 'image/png', data: 'QUJD' } }, { img: { mime: 'image/webp', data: 'REVG' } }, { think: 'hmm' }, { other: 'audio' }, { other: 'hologram' }, { done: true, usage: { in: 3, out: 900 } }]);
+ok('OpenAI-style streams: images in either place, reasoning, and unknown parts are passed on, never dropped');
+out = await lines(await post({ provider: 'anthropic', model: 'a-think', messages: msgs }));
+assert.deepEqual(out, [{ think: 'Let me see' }, { other: 'hidden reasoning' }, { t: 'Yes' }, { other: 'server tool use' }, { done: true, usage: { in: 2, out: 50 } }]);
+ok('Claude: thinking is passed on, hidden reasoning and tool blocks are named');
 
 // attachments: each provider gets images and PDFs in its own shape (Gary, 03/12/26)
 const IMG = { type: 'image', mime: 'image/jpeg', data: 'AAAA' }, PDF = { type: 'pdf', name: 'spec.pdf', data: 'JVBERg==' };
@@ -199,7 +220,7 @@ assert.equal(mlist.status, 200);
 let ml = await (await post({ action: 'models', provider: 'openai' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gpt-6.2-sol']); ok('OpenAI list keeps chat models only');
 ml = await (await post({ action: 'models', provider: 'gemini' })).json();
-assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon']); ok('Gemini list keeps generateContent text models');
+assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon', 'gemini-4-argon-image']); ok('Gemini list keeps generateContent models, image models included');
 assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs an aichat sign-in');
 
 // no key ever in a reply
