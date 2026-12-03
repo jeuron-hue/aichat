@@ -16,6 +16,11 @@
 //
 // Reply: a stream of newline-delimited JSON objects:
 //   {"t":"text piece"}                    as the answer arrives
+//   {"img":{"mime":"image/png","data":"base64"}}  an image the model made (v0.10.0)
+//   {"think":"text piece"}                reasoning text the provider returns (billed)
+//   {"other":"kind"}                      any other output part the page cannot show, named
+//                                         (Gary, 03/12/26: nothing that was paid for is
+//                                         ever dropped silently)
 //   {"done":true,"usage":{"in":n,"out":n},"stop":"..."} at the end (usage when the provider
 //                                         gives it; stop only when the reply did not end
 //                                         normally: length, blocked)
@@ -79,7 +84,10 @@ const MODEL_LISTS: Record<Provider, string> = {
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
-const NOT_CHAT = /embed|image|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
+// Gemini's image models (Nano Banana, ids ending -image) answer through generateContent like
+// chat models, so they stay in from v0.10.0; other makers' image models use separate APIs.
+const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
+const IMAGE_MODEL = /image/i;
 
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
   const headers: Record<string, string> =
@@ -100,7 +108,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
   }
   if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
   if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
-  return list.filter((m) => !NOT_CHAT.test(m.id));
+  return list.filter((m) => !NOT_CHAT.test(m.id) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
 }
 
 function cors(req: Request): Record<string, string> {
@@ -255,7 +263,8 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
         body: JSON.stringify({
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
           contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content) })),
-          generationConfig: { maxOutputTokens: maxTokens },
+          // An image model answers with text and images when asked for both.
+          generationConfig: { maxOutputTokens: maxTokens, ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}) },
         }),
       },
     };
@@ -270,13 +279,26 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
   };
 }
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (t: string) => void, usage: Usage) {
+// What a reader hands back besides text (v0.10.0). Every output part the provider returns
+// reaches the page: images as images, reasoning as reasoning, anything else by name.
+type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void };
+// OpenAI-style delta keys that carry no output of their own.
+const QUIET_KEYS = new Set(['role', 'content', 'refusal', 'reasoning_content', 'reasoning', 'images', 'annotations', 'logprobs', 'obfuscation', 'function_call', 'tool_calls', 'audio']);
+const dataUrl = (u: unknown) => { const m = /^data:([\w.+-]+\/[\w.+-]+);base64,(.+)$/s.exec(String(u ?? '')); return m ? { mime: m[1], data: m[2] } : null; };
+
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage) {
   for await (const data of sseData(body)) {
     if (!data || data === '[DONE]') continue;
     let j: any;
     try { j = JSON.parse(data); } catch { continue; }
     if (p === 'anthropic') {
-      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
+      if (j.type === 'content_block_start') {
+        const t = j.content_block?.type;
+        if (t === 'redacted_thinking') out.other('hidden reasoning');
+        else if (t && t !== 'text' && t !== 'thinking') out.other(String(t).replace(/_/g, ' '));
+      }
+      else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') out.text(j.delta.text);
+      else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') out.think(j.delta.thinking ?? '');
       else if (j.type === 'message_start') usage.in = j.message?.usage?.input_tokens;
       else if (j.type === 'message_delta') {
         usage.out = j.usage?.output_tokens;
@@ -285,7 +307,17 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (
       }
       else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
     } else if (p === 'gemini') {
-      for (const part of j.candidates?.[0]?.content?.parts ?? []) if (part.text && !part.thought) emit(part.text);
+      for (const part of j.candidates?.[0]?.content?.parts ?? []) {
+        if (typeof part.text === 'string') { if (part.thought) out.think(part.text); else if (part.text) out.text(part.text); }
+        else if (part.inlineData?.data) {
+          if (part.thought) out.other('draft image from its thinking');
+          else out.img(part.inlineData.mimeType || 'application/octet-stream', part.inlineData.data);
+        }
+        else {
+          const k = Object.keys(part).find((x) => x !== 'thought' && x !== 'thoughtSignature');
+          if (k) out.other(k.replace(/([A-Z])/g, ' $1').toLowerCase());
+        }
+      }
       if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0); }
       const fr = j.candidates?.[0]?.finishReason;
       if (fr === 'MAX_TOKENS') usage.stop = 'length';
@@ -293,8 +325,25 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, emit: (
       if (j.promptFeedback?.blockReason) usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
     } else {
-      const t = j.choices?.[0]?.delta?.content;
-      if (t) emit(t);
+      const d = j.choices?.[0]?.delta ?? {};
+      if (typeof d.content === 'string' && d.content) out.text(d.content);
+      else if (Array.isArray(d.content)) {
+        for (const x of d.content) {
+          if (x?.type === 'text' && x.text) out.text(x.text);
+          else if (x?.type === 'image_url' && dataUrl(x.image_url?.url)) { const u = dataUrl(x.image_url.url)!; out.img(u.mime, u.data); }
+          else if (x?.type) out.other(String(x.type).replace(/_/g, ' '));
+        }
+      }
+      if (typeof d.refusal === 'string' && d.refusal) out.text(d.refusal);
+      const r = d.reasoning_content ?? d.reasoning;
+      if (typeof r === 'string' && r) out.think(r);
+      for (const im of Array.isArray(d.images) ? d.images : []) {
+        const u = dataUrl(im?.image_url?.url ?? im?.url);
+        if (u) out.img(u.mime, u.data); else out.other('image given as a link');
+      }
+      if (d.audio) out.other('audio');
+      if (Array.isArray(d.tool_calls) && d.tool_calls.length) out.other('tool call');
+      for (const [k, v] of Object.entries(d)) if (!QUIET_KEYS.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)) out.other(k.replace(/_/g, ' '));
       if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; }
       const fr = j.choices?.[0]?.finish_reason;
       if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
@@ -389,7 +438,14 @@ Deno.serve(async (req) => {
     async start(c) {
       const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
       try {
-        await readStream(p, res.body!, (t) => { outChars += t.length; send({ t }); }, usage);
+        // An unnamed kind is sent once per reply; the page counts images itself.
+        const told = new Set<string>();
+        await readStream(p, res.body!, {
+          text: (t) => { outChars += t.length; send({ t }); },
+          img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
+          think: (t) => { outChars += t.length; send({ think: t }); },
+          other: (k) => { outChars += 1; if (!told.has(k)) { told.add(k); send({ other: k }); } },
+        }, usage);
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {

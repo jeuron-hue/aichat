@@ -30,7 +30,8 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    }
    ```
    - `prices`: US$ per million tokens, input and output, for every model in `PROVIDERS` and for every model in `listed` that is not yet in `PRICES`.
-   - `listed`: the API model ids the "Model ids from" pages list for general text chat. List every one you read, old ones too: `apply.mjs` works out which are new against `price-run/known-models.json` and skips snapshots, `-latest` aliases, other makers' models and non-chat models (embedding, image, audio, live, speech, coder, vl, omni and the like) itself. A model id is the exact string the API takes, not the marketing name.
+   - Gemini image models (ids ending `-image`, Nano Banana): give a price for each one `listed` or already in `PRICES`, with `out` at the image output rate per million tokens (the "(images)" figure on Gemini's pricing page), not the text rate. `apply.mjs` keeps their prices up to date and never adds them to the picks: they show under More models.
+   - `listed`: the API model ids the "Model ids from" pages list for general text chat. List every one you read, old ones too: `apply.mjs` works out which are new against `price-run/known-models.json` and skips snapshots, `-latest` aliases, other makers' models and non-chat models (embedding, other image models, audio, live, speech, coder, vl, omni and the like; Gemini `-image` models are listed but only priced, see `prices`) itself. A model id is the exact string the API takes, not the marketing name.
    - `complete`: true only if you read every "Model ids from" page for that provider verbatim to its end (for Qwen's newly-released page: to entries at least a month old).
    - Leave out of `listed` any provider in `unread`.
 5. Run `node price-run/apply.mjs /tmp/found.json --dry` and read its summary. Re-check on the page any price or new model that looks wrong, fix `/tmp/found.json`, and run it again.

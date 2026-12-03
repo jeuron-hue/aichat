@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.10.0, 03/12/26 1458 hrs
+- Pictures a model makes now show under its reply as a card with Download, which saves the exact file. Before, a picture was billed and then dropped without a word.
+- Nothing a model is paid for is dropped: reasoning text folds under the reply as "Reasoning (billed as output)", and anything else the page cannot show is named in a notice that says it was billed.
+- Group chat does the same. A member that answers with only a picture posts it (it is not counted as a pass), and the others are told it posted an image.
+- Gemini's image models (Nano Banana, ids ending -image) are listed under More models, priced at the image output rate: gemini-3.1-flash-image US$0.50 in, 60 out; gemini-3-pro-image 2 in, 120 out; gemini-2.5-flash-image 0.30 in, 30 out (per million tokens, Gemini's pricing page on 03/12/26). The fortnightly price run now keeps their prices current; it still never adds them to the picks.
+- Download chat now offers Markdown or PDF, on both screens. The PDF is a laid-out copy with AI names in their colours, formatted replies, photos and images, made through Chrome's print window (Save as PDF).
+- ac-chat passes on images, reasoning and other output parts, and asks Gemini image models for pictures. Deployed as Supabase version 11.
+
 ## v0.9.1, 03/12/26 1426 hrs
 - Each AI keeps one colour everywhere, whichever slot it is in: Claude clay, ChatGPT violet, Gemini blue, DeepSeek pink, Qwen gold. The same colours mark group chat members.
 - The top of each reply carries a faint wash of its AI's colour; group chat bubbles get a fainter one.

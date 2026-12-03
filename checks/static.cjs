@@ -125,6 +125,14 @@ const provKeys = [...html.matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
 const lowTile = pcs.filter(([, , dt, dl, lt, ll]) => ratio(dt, dl) < 4.5 || ratio(lt, ll) < 4.5 || ratio(dt, DARK.row2) < 4.5).map((m) => m[1]);
 check(pcs.length === 5 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
 check(!/--ai[123]\b|\.tile\.a[123]\b|class="tile[^"]*\ba[123]\b/.test(html), 'no per-slot AI colours left (AI 1 amber, AI 2 violet replaced by provider colours)');
+// ---------- nothing paid for is dropped (v0.10.0, Gary 03/12/26) ----------
+check(/send\(\{ img: \{ mime, data \} \}\)/.test(fn) && /send\(\{ think: t \}\)/.test(fn) && /send\(\{ other: k \}\)/.test(fn), 'ac-chat passes on images, reasoning and other output parts');
+check(!/const NOT_CHAT = [^\n]*\bimage\|/.test(fn) && /responseModalities: \['TEXT', 'IMAGE'\]/.test(fn), "Gemini image models stay listed and are asked for images");
+check(/else if \(m\.img\)/.test(html) && /typeof m\.think === 'string'/.test(html) && /else if \(m\.other\)/.test(html), 'AI chat handles images, reasoning and other parts');
+check(/else if \(j\.img\) imgs\.push/.test(html) && /typeof j\.think === 'string'/.test(html) && /else if \(j\.other\)/.test(html), 'Group chat handles images, reasoning and other parts');
+check(/which the page cannot show\. It was billed\./.test(html), 'parts the page cannot show are named as billed');
+check(/'gemini-3\.1-flash-image': \[[\d.]+, [\d.]+, '\d{4}-\d{2}-\d{2}'\]/.test(html), 'Gemini image models are priced, with a date');
+check(/id="save-md"/.test(html) && /id="save-pdf"/.test(html) && /id="m-pdf"/.test(html), 'Download chat offers Markdown and PDF, on desktop and phone');
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
 // ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------

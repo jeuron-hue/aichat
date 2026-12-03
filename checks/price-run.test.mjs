@@ -105,4 +105,22 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   assert.ok(!fs.existsSync(path.join(dir, 'price-run', 'known-models.json')));
   ok('--dry writes nothing');
 }
+// 6. Gemini image models (v0.10.0): priced and kept up to date, never added to the picks
+{
+  const known = Object.fromEntries(PROVS.map((p) => [p, [...picks[p]]]));
+  const dir = sandbox(known);
+  const prices = { ...samePrices(), 'gemini-3.1-flash-image': { in: 0.5, out: 50, source: 'test' }, 'gemini-4-argon-image': { in: 4, out: 120, source: 'test' } };
+  const listed = { ...picks, gemini: [...picks.gemini, 'gemini-3.1-flash-image', 'gemini-4-argon-image', 'gemini-4-neon-image', 'imagen-5.0-generate'] };
+  const out = run(dir, { checked: '2027-02-01', prices, listed });
+  const h = html(dir);
+  assert.match(h, /'gemini-3\.1-flash-image': \[0\.5, 50, '2027-02-01'\]/);
+  assert.match(h, /'gemini-4-argon-image': \[4, 120, '2027-02-01'\]/);
+  assert.match(h, /'gemini-3-pro-image': \[2, 120, '2026-12-03'\]/);
+  assert.doesNotMatch(h.match(/\n\s*gemini: \{[^\n]*/)[0], /-image|imagen/);
+  assert.doesNotMatch(h, /'imagen-5/);
+  assert.match(out, /gemini-3\.1-flash-image: price changed from US\$0\.5 in, 60 out to US\$0\.5 in, 50 out/);
+  assert.match(out, /New image model priced: gemini-4-argon-image, US\$4 in, 120 out \(image output rate\)[^\n]*More models/);
+  assert.match(out, /New Gemini image model gemini-4-neon-image found with no price, so not priced/);
+  ok('Gemini image models are priced and kept up to date but never join the picks; Imagen stays out');
+}
 console.log(`\n${n} checks passed`);
