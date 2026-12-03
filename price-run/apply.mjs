@@ -56,7 +56,10 @@ const unread = found.unread || {};
 for (const [p, why] of Object.entries(unread)) report.push(`- ${PROVS[p] ? PROVS[p].name : p}: page not read (${why}). Its prices stay as they were.`);
 
 // ---------- new models ----------
+// Not candidates: dated snapshots and aliases, and anything that is not a general chat model.
 const dated = /-(\d{4}-?\d{2}-?\d{2}|\d{4})$|latest$/;
+const NOT_CHAT = /embed|tts|image|imagen|veo|lyria|video|audio|speech|live|realtime|transcri|whisper|robotics|computer-use|search|cyber|research|moderation|omni|-vl|coder|codex|math|character|-mt|ocr|customtools|instruct/i;
+const complete = found.complete || {};
 const added = {}; // prov -> [ids]
 let baseline = false;
 for (const [prov, list] of Object.entries(found.listed || {})) {
@@ -64,12 +67,14 @@ for (const [prov, list] of Object.entries(found.listed || {})) {
   const ids = [...new Set(list.map(String))];
   const inPrices = Object.keys(PRICES).filter((k) => provOf(k) === prov);
   if (!Array.isArray(known[prov]) || !known[prov].length) {
+    if (complete[prov] !== true) { report.push(`- ${PROVS[prov].name}: no list of known models yet, and this run did not read its model list in full, so none recorded.`); continue; }
     known[prov] = [...new Set([...ids, ...PROVS[prov].models, ...inPrices])].sort();
     baseline = true;
     report.push(`- ${PROVS[prov].name}: first run, recorded the ${ids.length} models its page lists today. Later runs add any model that appears after this.`);
     continue;
   }
-  const fresh = ids.filter((id) => !known[prov].includes(id) && !PROVS[prov].models.includes(id) && !inPrices.includes(id) && !dated.test(id));
+  const fresh = ids.filter((id) => !known[prov].includes(id) && !PROVS[prov].models.includes(id) && !inPrices.includes(id)
+    && !dated.test(id) && !NOT_CHAT.test(id) && provOf(id) === prov && !id.includes('/'));
   if (fresh.length > 2) review.push(`${fresh.length} new ${PROVS[prov].name} models in one run (${fresh.join(', ')}): check they are real releases`);
   for (const id of fresh) {
     const pr = (found.prices || {})[id];
