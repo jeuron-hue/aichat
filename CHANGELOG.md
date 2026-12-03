@@ -2,6 +2,18 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.6.0, 03/12/26 1200 hrs
+- Redesign from Gary's brief and design canvas of 03/12/26. Three close blue-charcoal surfaces and no grid; the composer floats as a panel as wide as the chat.
+- Header row 1 now holds everything for the whole chat: Instructions, the usage meter, Download chat, New chat, a theme button and Sign out. The theme button cycles Auto, Light and Dark and says which is on.
+- Context is now Instructions. The button reads "Instructions · on" with a green dot when there is text, and one line of it shows at the top of the chat with an Edit link. Save chat is now Download chat.
+- Row 2 is AI setup only. Each AI is a chip with a colour tile (amber for AI 1, violet for AI 2), the provider and the model id; clicking it opens the provider and model choice. AI 2's chip has an × to remove it.
+- Cyan is now only for Send, links and edit actions. The same colour tile heads each reply.
+- Your message spans the chat width above the replies. Replies read up to 1120 px wide, or two columns up to 1400 px side by side.
+- The empty chat has a larger icon and heading, and the privacy note ends "Use Download chat to keep a copy."
+- When an AI runs out of credit, or its free quota, its chip says "Out of credit" until a call to it succeeds again.
+- Fix: switching from side by side to "AI 2 replies to AI 1" mid chat now gives each AI the other's earlier replies, labelled, and tells them the mode changed.
+- Phone: icon buttons for Instructions and New chat, a ⋯ menu for Usage, Download chat, Theme and Sign out, one bar summarising the AIs, side-by-side replies under two tabs, and a two-row composer.
+
 ## v0.5.0, 03/12/26 1047 hrs
 - The AI can hand you files. Every AI is now told to put any file it writes (a .md note, a script, a CSV) in one block labelled with the file name. The page shows each one as a file card with the name, size, Copy and Download, and Download saves it under that name. Markdown and text files wrap on a phone; code keeps its lines.
 - Save .md under each reply downloads that reply as a Markdown file, named after the AI and the time.

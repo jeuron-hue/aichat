@@ -46,11 +46,11 @@ File, Photo and Camera (above the message box) attach things to your next messag
 
 When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
 
-## Context and Save chat
+## Instructions and Download chat
 
-Context: type background, or load a .md file, and every AI in the chat reads it before your messages (as its system text), for the whole chat. It stays until you clear it or close the tab; New chat keeps it.
+Instructions (called Context before v0.6.0): type background, or load a .md file, and every AI in the chat reads it before your messages (as its system text), for the whole chat. The button reads "Instructions · on" and one line of it shows at the top of the chat. It stays until you clear it or close the tab; New chat keeps it.
 
-Save chat downloads the whole chat, context included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
+Download chat downloads the whole chat, instructions included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
 
 ## Files the AI writes
 
