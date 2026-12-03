@@ -667,7 +667,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.7.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -891,7 +891,7 @@ function fillProviders(sel, chosen) {
 }
 const MORE = '__more__';
 // Everything for a provider that is not one of Gary's picks: the live list, else the models
-// with a built-in price. These go under "More models".
+// with a built-in price. These go under "More models", which stays folded until picked.
 function moreModels(prov) {
   const picks = PROVIDERS[prov].models, list = live[prov];
   const ids = list ? list.map((m) => m.id) : Object.keys(PRICES).filter((k) => provOfId(k) === prov);

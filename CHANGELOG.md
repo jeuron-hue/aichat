@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.7.1, 03/12/26 1225 hrs
+- Shorter model lists, from Gary's picks. Claude: Opus 5.5 (default), Sonnet 5.5, Haiku 5.5, Fable 5.2. ChatGPT: gpt-6.2-sol (default), gpt-6.2-astra, gpt-6.1-terra, gpt-6-luna. Gemini: gemini-4-hydrogen (default), carbon, neon. DeepSeek: deepseek-flash (default), deepseek-v4-pro. Qwen: qwen3.8-flash (default), qwen4-max.
+- Every other model a provider offers stays folded under "More models ▸" in the model list; picking it opens a second list. "Other model id..." still takes any id.
+
 ## v0.7.0, 03/12/26 1212 hrs
 - Prices you can keep current yourself. The usage panel has a Prices section: one row per model (every built-in, suggested and live model, and any used this month), with input and output price in US$ per million tokens, the date it was set, and a link to that provider's pricing page.
 - Save stamps today's date and every total, past days of the month included, follows at once. Reset to default goes back to the price built into the page. A 0 price is allowed and shows as "free"; anything that is not a number of 0 or more is refused.
