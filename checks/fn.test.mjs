@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'k-b' };
+const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb' };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -163,7 +163,7 @@ calls.length = 0;
 out = await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', system: 'S', messages: msgs, max_tokens: 8000 }));
 assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
 assert.equal(calls[0].url, 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions');
-assert.equal(calls[0].init.headers.authorization, 'Bearer k-b');
+assert.equal(calls[0].init.headers.authorization, 'Bearer ABSKkb');
 assert.equal(calls[0].body.model, 'global.amazon.ergo-1.0');
 assert.equal(calls[0].body.max_completion_tokens, 16384, 'Ergo gets room to reason');
 assert.equal(calls[0].body.max_tokens, undefined);
@@ -176,7 +176,7 @@ assert.equal(refusedErgo.status, 400); assert.match((await refusedErgo.json()).m
 delete env.AC_BEDROCK_API_KEY;
 const nkb = await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs });
 assert.equal(nkb.status, 500); assert.match((await nkb.json()).message, /AC_BEDROCK_API_KEY/);
-env.AC_BEDROCK_API_KEY = 'k-b';
+env.AC_BEDROCK_API_KEY = 'ABSKkb';
 ok('Ergo with a Bedrock API key: Chat Completions (bearer, room to reason), reasoning passed on, text only, missing key named');
 
 // Ergo with an IAM access key (v0.12.1): ConverseStream signed with SigV4 in us-east-1
@@ -201,8 +201,32 @@ calls.length = 0;
 const mlAws = await (await post({ action: 'models', provider: 'amazon' })).json();
 assert.deepEqual(mlAws.models.map((m) => m.id), ['global.amazon.ergo-1.0']);
 assert.match(calls[0].init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\//);
-env.AC_BEDROCK_API_KEY = 'k-b';
+env.AC_BEDROCK_API_KEY = 'ABSKkb';
 ok('Ergo with an IAM access key: ConverseStream signed with SigV4, event stream read in pieces, reasoning, other parts, length, mid-stream throttle, SCP and signature errors, signed model list');
+
+// AC_BEDROCK_API_KEY however it was pasted (v0.12.2)
+const ID = 'AKIAIOSFODNN7EXAMPLE', SEC = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+for (const v of [`${ID}:${SEC}\n`, ` ${ID} : ${SEC} `, `${ID} ${SEC}`, `${ID}\n${SEC}`, `Access key ID,Secret access key\n${ID},${SEC}`, `"${ID}","${SEC}"`, `Access key: ${ID}\nSecret access key: ${SEC}`]) {
+  env.AC_BEDROCK_API_KEY = v; calls.length = 0;
+  out = await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs }));
+  assert.equal(out.at(-1).done, true, JSON.stringify(v));
+  assert.match(calls[0].init.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\//, JSON.stringify(v));
+}
+for (const [v, want] of [[ID, /has an access key ID but no 40-character secret/], [SEC, /has no access key ID/], ['MantleApiKey-abc123', /holds 19 characters, starting "Mant"/], [`${ID}:${SEC.slice(1)}`, /no 40-character secret/]]) {
+  env.AC_BEDROCK_API_KEY = v; calls.length = 0;
+  const r = await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs });
+  const j = await r.json();
+  assert.equal(r.status, 500); assert.equal(j.error, 'key_format'); assert.match(j.message, want);
+  assert.ok(!j.message.includes('wJalrXUt') && !j.message.includes('FODNN7'), 'secret never echoed');
+  assert.equal(calls.length, 0, 'nothing sent to AWS');
+  const ml = await post({ action: 'models', provider: 'amazon' });
+  assert.equal((await ml.json()).error, 'key_format');
+}
+env.AC_BEDROCK_API_KEY = 'bedrock-api-key-xyz'; calls.length = 0;
+await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs }));
+assert.equal(calls[0].init.headers.authorization, 'Bearer bedrock-api-key-xyz');
+env.AC_BEDROCK_API_KEY = 'ABSKkb';
+ok('Ergo key read however it was pasted (colon, spaces, new line, IAM .csv, labels); anything else is key_format, says what it holds without the secret, and calls nothing');
 
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
@@ -344,7 +368,7 @@ assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon', 'gemini-4-argon-
 ml = await (await post({ action: 'models', provider: 'amazon' })).json();
 assert.deepEqual(ml.models, [{ id: 'global.amazon.ergo-1.0', name: 'GLOBAL Amazon Ergo 1.0' }]);
 assert.equal(calls.at(-1).url, 'https://bedrock.us-east-1.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000');
-assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-b'); ok('Ergo list: Bedrock inference profiles in us-east-1, Ergo only');
+assert.equal(calls.at(-1).init.headers.authorization, 'Bearer ABSKkb'); ok('Ergo list: Bedrock inference profiles in us-east-1, Ergo only');
 assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs an aichat sign-in');
 
 // no key ever in a reply
