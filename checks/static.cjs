@@ -104,6 +104,27 @@ for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   check(/^\s*begin;/m.test(sql) && /^\s*commit;/m.test(sql) && closed && gated && gates >= fns.length && (sql.match(/security definer/gi) || []).length === fns.length, `${f}: one transaction, tables closed with RLS on, definer functions admit only Gary or the members`);
   check(!/\bdelete\s+from\s+ac\.(usage|members)\b|\btruncate\b/i.test(sql), `${f} deletes no usage rows or members`);
 }
+// ---------- colours (v0.9.1, Gary's colour pass): text and tile letters reach 4.5:1 ----------
+const lum = (hex) => { const v = hex.replace('#', '').match(/../g).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const themeOf = (re) => { const m = html.match(re); const o = {}; if (m) for (const [, k, v] of m[1].matchAll(/--([\w-]+):(#[0-9A-Fa-f]{6})/g)) o[k] = v; return o; };
+const LIGHT = themeOf(/:root\{([^}]*)\}/), DARK = themeOf(/:root\[data-theme="dark"\]\{([^}]*)\}/);
+const lowText = [];
+for (const [name, t] of [['light', LIGHT], ['dark', DARK]]) {
+  for (const ink of ['ink', 'ink-2', 'ink-muted']) for (const surf of ['bg', 'row1', 'row2', 'panel', 'composer', 'control']) {
+    if (!t[ink] || !t[surf]) { lowText.push(`${name} --${ink} or --${surf} missing`); continue; }
+    if (ratio(t[ink], t[surf]) < 4.5) lowText.push(`${name} --${ink} on --${surf} ${ratio(t[ink], t[surf]).toFixed(2)}`);
+  }
+  if (ratio(t['on-accent'], t.accent) < 4.5) lowText.push(`${name} text on accent`);
+  if (ratio(t['empty-ink'], t['empty-tile']) < 4.5) lowText.push(`${name} empty-state icon`);
+}
+check(!lowText.length, `every text colour reaches 4.5:1 on its surfaces in both themes${lowText.length ? ': ' + lowText.join('; ') : ''}`);
+const pcSrc = (html.match(/const PROVIDER_COLOURS = \{([\s\S]*?)\n\};/) || [])[1] || '';
+const pcs = [...pcSrc.matchAll(/(\w+): \{ dark: \['(#\w{6})', '(#\w{6})'\], light: \['(#\w{6})', '(#\w{6})'\] \}/g)];
+const provKeys = [...html.matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
+const lowTile = pcs.filter(([, , dt, dl, lt, ll]) => ratio(dt, dl) < 4.5 || ratio(lt, ll) < 4.5 || ratio(dt, DARK.row2) < 4.5).map((m) => m[1]);
+check(pcs.length === 5 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
+check(!/--ai[123]\b|\.tile\.a[123]\b|class="tile[^"]*\ba[123]\b/.test(html), 'no per-slot AI colours left (AI 1 amber, AI 2 violet replaced by provider colours)');
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
 // ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------

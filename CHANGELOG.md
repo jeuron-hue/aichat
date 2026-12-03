@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.9.1, 03/12/26 1426 hrs
+- Each AI keeps one colour everywhere, whichever slot it is in: Claude clay, ChatGPT violet, Gemini blue, DeepSeek pink, Qwen gold. The same colours mark group chat members.
+- The top of each reply carries a faint wash of its AI's colour; group chat bubbles get a fainter one.
+- Two AIs from the same provider share the colour, and their tiles read C1 and C2 (or G1, G2). A group member with its own name shows that name's first letter.
+- The empty chat shows who you are talking to: the AI's tile, its name and model.
+- The message box gets a cyan ring while you type in it. Send stays grey until there is something to send (it still works).
+- Light mode: the canvas, header rows and cards now stand apart, borders show, and quiet text is darker (4.7:1 instead of 2.6:1).
+- The static check now tests that every text colour and tile letter reaches 4.5:1 in both themes.
+
 ## v0.9.0, 03/12/26 1411 hrs
 - aichat has its own sign-ins: garyaichat and ericaichat. Type gary or eric and your password; your travelboard logins no longer work here and are signed out with a message.
 - Change password: the Password button (on a phone, ⋯ then Change password). Type the current password and the new one twice (at least 8 characters). The chat stays open.
