@@ -24,7 +24,7 @@ Separate from Gary's local three-AI group chat room (a different project; never 
 
 ## Conventions
 
-- Look: Gary's interface notes of 03/12/26 (refined technical dark) over the Lab Book design system, Core 1: tokens on `:root`, light and dark, Auto / Light / Dark switch; faint grid on the top strip only; cyan only for Send and active states; Source Sans 3 for the interface, IBM Plex Mono for technical details only; buttons primary (Send), secondary (outlined), tertiary (`.quiet`, text only). AI 1 is `accent` (cyan), AI 2 is `accent-2` (plum).
+- Look: Gary's redesign brief and design canvas of 03/12/26 (v0.6.0), over the Lab Book design system, Core 1: tokens on `:root`, light and dark, one theme button cycling Auto / Light / Dark; three close surfaces (canvas, header row 1, header row 2), no grid; cyan only for Send, links, edit actions and focus; Source Sans 3 for the interface, IBM Plex Mono for technical readouts. Each AI has a colour tile: AI 1 amber `--ai1`, AI 2 violet `--ai2` (green `--ai3` kept for the group chat). Header row 1 holds the controls for the whole chat, row 2 the AI chips. The composer floats, as wide as the transcript.
 - Dates dd/mm/yy, times 24-hour with hrs, no em dashes in UI copy.
 - Models: a suggested list per provider in `PROVIDERS` in index.html; the page also loads each provider's live list through `ac-chat` (action `models`) and marks a suggestion the provider no longer lists. "Other model id" takes any id.
 - Provider calls: Claude Messages API; Gemini `streamGenerateContent?alt=sse`; ChatGPT, DeepSeek and Qwen (Singapore endpoint `dashscope-intl`) through the OpenAI chat-completions format. Replies stream to the page as newline-delimited JSON.

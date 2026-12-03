@@ -80,6 +80,8 @@ const server = http.createServer((req, res) => {
   page.on('dialog', (d) => d.accept());
   let n = 0; const ok = (m) => { n++; console.log('ok', m); };
   const lastReplies = (k) => page.$$eval('.reply', (els, k) => els.slice(-k).map((e) => ({ who: e.querySelector('.who').textContent, body: e.querySelector('.body').textContent, html: e.querySelector('.body').innerHTML, status: e.querySelector('.status').textContent, err: e.querySelector('.errbox').textContent })), k);
+  // the provider and model selects sit behind each AI's chip
+  const pk = async (n) => { if (!(await page.isVisible('#prov' + n))) await page.click(`#chip${n}-btn`); };
   const idle = () => page.waitForFunction(() => !document.getElementById('send').hidden && document.querySelectorAll('.cursor').length === 0);
   const say = async (t) => { await page.fill('#input', t); await page.press('#input', 'Enter'); await page.waitForTimeout(50); await idle(); };
 
@@ -119,8 +121,17 @@ const server = http.createServer((req, res) => {
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-usage.png') });
   await page.click('#usage-btn');
 
+  // AI chips: colour tile, name and model; the picker sits behind the chip
+  assert.equal(await page.textContent('#chip1-btn .tile'), 'C');
+  assert.match(await page.textContent('#chip1-btn'), /Claude\s*claude-opus-5-5/);
+  assert.equal(await page.isVisible('#prov1'), false);
+  await page.click('#chip1-btn'); assert.ok(await page.isVisible('#prov1'));
+  await page.keyboard.press('Escape'); assert.equal(await page.isVisible('#prov1'), false);
+  ok('AI 1 chip shows its tile, name and model, and opens the provider and model choice');
   // side by side
   await page.click('#add2');
+  assert.equal(await page.getAttribute('#input', 'placeholder'), 'Message both AIs');
+  assert.equal(await page.textContent('#chip2-btn .tile'), 'G');
   await page.waitForFunction(() => [...document.querySelectorAll('#model2 option')].some((o) => o.value === 'gpt-5.5'));
   const before = seen.length;
   await say('both of you');
@@ -147,6 +158,11 @@ const server = http.createServer((req, res) => {
   assert.equal(lastMsg.role, 'user'); assert.match(lastMsg.content, /^\[Claude\]: \*\*anthropic/);
   assert.equal(rel[1].messages.at(-2).content, 'discuss X');
   ok('relay: ChatGPT answers after Claude and is given Claude\'s reply, labelled');
+  // switching from side by side to relay mid chat (Gary, 03/12/26)
+  assert.match(rel[0].system, /Gary switched to "AI 2 replies to AI 1" during this chat/);
+  assert.ok(rel[0].messages.some((m) => m.role === 'user' && /^\[ChatGPT\]: \*\*openai\/gpt-6.2-sol\*\* heard: both of you/.test(m.content)));
+  assert.ok(rel[1].messages.some((m) => m.role === 'user' && /^\[Claude\]: \*\*anthropic\/claude-opus-5-5\*\* heard: both of you/.test(m.content)));
+  ok('after a switch to relay, each AI is told and gets the other\'s earlier side-by-side replies');
   assert.ok(await page.isVisible('#again'));
   const b3 = seen.length;
   await page.click('#again'); await page.waitForTimeout(50); await idle();
@@ -157,15 +173,15 @@ const server = http.createServer((req, res) => {
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-wide-light.png') });
 
   // same provider twice gets numbered names
-  await page.selectOption('#prov2', 'anthropic');
+  await pk(2); await page.selectOption('#prov2', 'anthropic');
   await say('twins');
   r = await lastReplies(2);
   assert.deepEqual(r.map((x) => x.who), ['Claude (1)', 'Claude (2)']);
   ok('same provider in both slots is numbered');
 
   // stop
-  await page.selectOption('#model2', '__other__');
-  await page.fill('#custom2', 'slow');
+  await pk(2); await page.selectOption('#model2', '__other__');
+  await pk(2); await page.fill('#custom2', 'slow');
   await page.fill('#input', 'stop me'); await page.press('#input', 'Enter');
   await page.waitForSelector('#stop:not([hidden])');
   await page.waitForTimeout(900);
@@ -176,8 +192,8 @@ const server = http.createServer((req, res) => {
 
   // provider error shown, chat carries on
   await page.click('#drop2');
-  await page.selectOption('#prov1', 'openai');
-  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'boom');
+  await pk(1); await page.selectOption('#prov1', 'openai');
+  await pk(1); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'boom');
   await say('fail please');
   r = await lastReplies(1);
   assert.equal(r[0].status, 'Failed'); assert.match(r[0].err, /no such model/);
@@ -194,35 +210,42 @@ const server = http.createServer((req, res) => {
     ['midfail', /ChatGPT's service is down or overloaded.*Details: Overloaded/],
   ];
   for (const [model, re] of cases) {
-    await page.fill('#custom1', model);
+    await pk(1); await page.fill('#custom1', model);
     await say('case ' + model);
     r = await lastReplies(1);
     assert.equal(r[0].status, 'Failed', model);
     assert.match(r[0].err, re, model);
     assert.ok(await page.$eval('.reply:last-of-type .retry, .reply >> nth=-1', () => true));
+    if (model === 'credit') {
+      assert.match(await page.textContent('#chip1-btn'), /Out of credit/);
+      ok('out of credit: the AI\'s chip says so');
+    }
   }
   r = await lastReplies(1); assert.match(r[0].body, /partial/); ok('each failure kind shows a plain reason naming the AI, with details');
   assert.ok(await page.locator('.reply').last().locator('.retry').isVisible()); ok('a failed reply offers Retry');
-  await page.selectOption('#prov1', 'gemini');
-  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'freeq');
+  await pk(1); await page.fill('#custom1', 'gpt-6-luna'); await say('credit back');
+  assert.doesNotMatch(await page.textContent('#chip1-btn'), /Out of credit/);
+  ok('the out-of-credit mark clears once a call to that AI succeeds');
+  await pk(1); await page.selectOption('#prov1', 'gemini');
+  await pk(1); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'freeq');
   await say('free quota');
   r = await lastReplies(1);
   assert.match(r[0].err, /Gemini's free quota for freeq is used up for today\. It resets at midnight US Pacific time: 1600 hrs Singapore/);
   ok('a used-up free quota says so, and when Gemini resets');
-  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'nofree');
+  await pk(1); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'nofree');
   await say('not free');
   r = await lastReplies(1);
   assert.match(r[0].err, /nofree is not on Gemini's free tier, so it will not answer until billing is turned on/);
   ok('a model with no free tier (limit 0) says billing is needed, not "used up"');
-  await page.selectOption('#prov1', 'openai');
-  await page.selectOption('#model1', '__other__');
-  await page.fill('#custom1', 'cut'); await say('cut me');
+  await pk(1); await page.selectOption('#prov1', 'openai');
+  await pk(1); await page.selectOption('#model1', '__other__');
+  await pk(1); await page.fill('#custom1', 'cut'); await say('cut me');
   const cutNote = await page.locator('.reply').last().locator('.notebox').textContent();
   assert.match(cutNote, /Cut off at the length limit/); ok('a reply cut at the length limit says so');
 
   // chat server unreachable
   await ctx.route('**/fn', (rt) => rt.abort('connectionrefused'));
-  await page.fill('#custom1', 'x'); await say('offline');
+  await pk(1); await page.fill('#custom1', 'x'); await say('offline');
   r = await lastReplies(1);
   assert.match(r[0].err, /Could not reach the chat server/); ok('no connection to the chat server says so');
   await ctx.unroute('**/fn');
@@ -232,7 +255,7 @@ const server = http.createServer((req, res) => {
 
   // a reply that starts and then goes silent ends at the page's time limit
   await page.evaluate(() => { window.__t = setTimeout; });
-  await page.fill('#custom1', 'hang');
+  await pk(1); await page.fill('#custom1', 'hang');
   await page.clock.install();
   await page.fill('#input', 'hang'); await page.press('#input', 'Enter');
   await page.waitForFunction(() => document.querySelector('.reply:last-of-type .body') && [...document.querySelectorAll('.reply')].pop().querySelector('.body').textContent.includes('start'));
@@ -241,7 +264,7 @@ const server = http.createServer((req, res) => {
   r = await lastReplies(1); assert.match(r[0].err, /No answer from ChatGPT after 150 s/); ok('a silent AI ends after 150 s with a message');
 
   // provider without a key: suggested list still offered
-  await page.selectOption('#prov1', 'qwen');
+  await pk(1); await page.selectOption('#prov1', 'qwen');
   await page.waitForTimeout(200);
   const qopts = await page.$$eval('#model1 optgroup', (g) => g.map((x) => x.label));
   assert.deepEqual(qopts, ['Suggested (live list not loaded)']);
@@ -252,7 +275,7 @@ const server = http.createServer((req, res) => {
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
-  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   await page.setInputFiles('#pick-photo', { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await page.setInputFiles('#pick-file', [
@@ -273,7 +296,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.locator('.turn-user').last().locator('img').count(), 1);
   assert.match(await page.locator('.turn-user').last().textContent(), /spec\.pdf.*notes\.txt.*what is in these/);
   ok('Claude gets the photo and PDF as parts and the text file inline; the message shows them');
-  await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-v4-pro');
+  await pk(1); await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-v4-pro');
   await page.setInputFiles('#pick-photo', { name: 'dot2.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await page.waitForFunction(() => /DeepSeek cannot see dot2\.png; it will get your text only/.test(document.getElementById('attach-note').textContent));
   ok('before sending, the page warns that DeepSeek cannot see the photo');
@@ -285,7 +308,7 @@ const server = http.createServer((req, res) => {
   assert.ok(first && /\[Gary attached dot\.png \(photo\)/.test(first.content) && /\[Gary attached spec\.pdf \(PDF\)/.test(first.content) && /\[File notes\.txt\]\nsecret notes line/.test(first.content), 'earlier turn: text file kept, photo and PDF named');
   assert.match(await page.locator('.reply').last().locator('.notebox').textContent(), /DeepSeek cannot see dot2\.png, so it got your text only/);
   ok('DeepSeek gets text only, told what it cannot see, and the reply says so');
-  await page.fill('#custom1', 'deepseek-flash');
+  await pk(1); await page.fill('#custom1', 'deepseek-flash');
   await page.setInputFiles('#pick-photo', { name: 'dot3.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await page.waitForFunction(() => document.querySelectorAll('#tray .att').length === 1);
   assert.ok(!/DeepSeek cannot see/.test(await page.textContent('#attach-note')));
@@ -300,7 +323,7 @@ const server = http.createServer((req, res) => {
   await page.click('#att-cam');
   await page.waitForFunction(() => /No camera found/.test(document.getElementById('attach-note').textContent));
   ok('Camera with no webcam says so plainly');
-  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
 
   // context: typed and from a .md file, sent before the chat to every AI (Gary, 03/12/26)
   await page.click('#ctx-btn');
@@ -308,7 +331,10 @@ const server = http.createServer((req, res) => {
   await page.setInputFiles('#ctx-file', { name: 'rules.md', mimeType: 'text/markdown', buffer: Buffer.from('# Rules\nSI units.') });
   await page.waitForFunction(() => /Loaded rules\.md/.test(document.getElementById('ctx-note').textContent));
   assert.equal(await page.inputValue('#ctx-text'), 'Be brief.\n\n# Rules\nSI units.');
-  assert.equal(await page.textContent('#ctx-btn'), 'Context ✓');
+  assert.equal(await page.textContent('#ctx-btn'), 'Instructions · on');
+  assert.ok(await page.isVisible('#ctx-strip'));
+  assert.equal(await page.textContent('#ctx-strip .strip-text'), 'Be brief.');
+  ok('Instructions: the button says on, and one line shows at the top of the chat');
   await say('with context');
   assert.ok(seen.filter((b) => b.messages).at(-1).system.startsWith('Context from Gary for this chat:\n\nBe brief.\n\n# Rules\nSI units.\n\n'));
   ok('context typed and loaded from a .md file reaches the AI as its system text');
@@ -317,14 +343,14 @@ const server = http.createServer((req, res) => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
   assert.match(dl.suggestedFilename(), /^aichat-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
   const saved = fs.readFileSync(await dl.path(), 'utf8');
-  assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Context\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
+  assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Instructions\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
   assert.match(saved, /### Gary · \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n_Attached: dot\.png, spec\.pdf, notes\.txt_\n\nwhat is in these\?/);
   assert.match(saved, /### DeepSeek \(deepseek-v4-pro\) · [^\n]+\n\n[^\n]+\n\n_DeepSeek cannot see dot2\.png, so it got your text only\._/);
   assert.match(saved, /_Failed: /);
   ok('Save chat downloads the whole chat as Markdown, with context, attachments named and failures noted');
 
   // files the AI writes: a fenced block labelled with a file name becomes a file card
-  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'filer');
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'filer');
   await say('write me a plan file');
   const cards = await page.$$eval('.reply:last-of-type .filecard, .reply .filecard', (els) => els.map((c) => ({ name: c.dataset.file, size: c.querySelector('.file-size').textContent, code: c.querySelector('code').textContent })));
   assert.equal(cards.length, 1); assert.equal(cards[0].name, 'notes.md'); assert.equal(cards[0].code, '# Plan\n\n- step <one> & two');
@@ -355,29 +381,46 @@ const server = http.createServer((req, res) => {
 
   // switching AI mid chat: the new AI is told which earlier replies another AI wrote (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
-  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
   await say('first question');
-  await page.selectOption('#prov1', 'openai'); await page.selectOption('#model1', 'gpt-6-luna');
+  await pk(1); await page.selectOption('#prov1', 'openai'); await page.selectOption('#model1', 'gpt-6-luna');
   await say('second question');
   let sw = seen.filter((b) => b.messages).at(-1);
   assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user']);
   assert.match(sw.messages[1].content, /^\[Claude, claude-haiku-5-5\]: /);
   assert.match(sw.system || '', /switched AIs/);
-  await page.selectOption('#model1', 'gpt-6-luna'); await say('third question');
+  await pk(1); await page.selectOption('#model1', 'gpt-6-luna'); await say('third question');
   sw = seen.filter((b) => b.messages).at(-1);
   assert.deepEqual(sw.messages.map((m) => m.role), ['user', 'user', 'user', 'assistant', 'user']);
   ok('after a switch of AI, earlier replies by another AI are labelled, own replies stay its own');
-  await page.selectOption('#model1', 'gpt-5.5'); await say('old model');
+  await pk(1); await page.selectOption('#model1', 'gpt-5.5'); await say('old model');
   assert.match(await page.locator('#model1 option[value="gpt-5.5"]').textContent(), /\(not available\)/);
   ok('a model that answers not found is marked not available in the picker');
   await page.click('#newchat');
 
+  // theme: one button cycles Auto, Light, Dark
+  assert.equal(await page.getAttribute('#theme-btn', 'aria-label'), 'Theme: Auto. Click to change');
+  await page.click('#theme-btn'); assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await page.click('#theme-btn');
+  assert.equal(await page.getAttribute('#theme-btn', 'aria-label'), 'Theme: Dark. Click to change');
+  ok('the theme button cycles Auto, Light and Dark and says which is on');
   // narrow screen, dark theme
-  await page.click('[data-theme-set="dark"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await page.setViewportSize({ width: 390, height: 800 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflow, false); ok('no sideways scroll at phone width');
+  assert.ok(await page.isVisible('#aibar')); assert.equal(await page.isVisible('#chip1-btn'), false);
+  assert.ok(await page.isVisible('#more')); assert.equal(await page.isVisible('#save'), false);
+  await page.click('#more'); assert.ok(await page.isVisible('#m-save')); await page.click('#more');
+  await page.click('#aibar'); assert.ok(await page.isVisible('#chip1-btn'));
+  if (await page.isVisible('#add2')) await page.click('#add2');
+  await page.click('[data-mode="side"]'); await say('phone pair');
+  const tabsShown = await page.locator('.pair').last().locator('.tabs').isVisible();
+  const shown = await page.locator('.pair').last().locator('.reply').evaluateAll((els) => els.map((e) => getComputedStyle(e).display !== 'none'));
+  assert.ok(tabsShown); assert.deepEqual(shown, [true, false]);
+  await page.locator('.pair').last().locator('.tabs button').nth(1).click();
+  assert.deepEqual(await page.locator('.pair').last().locator('.reply').evaluateAll((els) => els.map((e) => getComputedStyle(e).display !== 'none')), [false, true]);
+  ok('phone: menu, one AI bar, and side-by-side replies under two tabs');
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-phone-dark.png') });
 
   assert.deepEqual(errors, []); ok('no page errors');
