@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.12.2, 03/12/26 2356 hrs
+- Ergo reads the IAM access key however it was pasted into `AC_BEDROCK_API_KEY`: a colon, spaces or a new line between the two parts, the lines of IAM's .csv file, or labels in front. Spaces and new lines around any secret are dropped. Before, anything but `<id>:<secret>` exactly was sent to AWS as a Bedrock API key, which AWS refused with "Invalid API Key format".
+- When the secret holds neither an access key nor a Bedrock API key, Ergo now says what is missing (the access key ID or the 40-character secret access key), how many characters the secret holds and its first four, and calls nothing. The secret itself is never shown.
+- A key AWS refuses now gets an Ergo message that names the IAM user and its Security credentials page, not the "check for spaces" text.
+- This version's ac-chat is Supabase version 17.
+
 ## v0.12.1, 03/12/26 2329 hrs
 - Ergo works on an AWS free-plan account. The free plan has a fixed account rule that blocks Bedrock API keys, so the first test was refused. ac-chat now also takes an IAM user's access key in `AC_BEDROCK_API_KEY`, written as `<access key id>:<secret access key>`. It signs each call with it (AWS Signature Version 4) and calls Bedrock's ConverseStream in us-east-1, which the free plan allows. A Bedrock API key in the secret still works where an account allows one. README.md has the steps and the permission policy.
 - When an AWS account rule or a missing permission blocks Ergo, the reply now says so. Before, it wrongly said to check the key for spaces.

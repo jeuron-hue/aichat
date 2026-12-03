@@ -31,7 +31,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_access, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
+// error is one kind: no_key, key_format, key_rejected, no_access, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -82,10 +82,22 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
 type AwsCred = { id: string; secret: string };
+// An IAM access key ID is AKIA (or ASIA) and 16 more capitals or digits; its secret is 40
+// characters of letters, digits, / and +. Found wherever they sit in the secret (v0.12.2): a
+// colon, space, comma or new line between them all work, and so does IAM's .csv text.
 const awsCred = (key: string): AwsCred | null => {
-  const i = key.indexOf(':');
-  return i > 0 && /^A[KS]IA[A-Z0-9]{12,}$/.test(key.slice(0, i).trim()) ? { id: key.slice(0, i).trim(), secret: key.slice(i + 1).trim() } : null;
+  const m = /(?:^|[^A-Z0-9])(A[KS]IA[A-Z0-9]{16})(?![A-Za-z0-9])[\s\S]*?(?:^|[^A-Za-z0-9/+])([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])/.exec(key);
+  return m ? { id: m[1], secret: m[2] } : null;
 };
+// When AC_BEDROCK_API_KEY is neither an access key nor a Bedrock API key (those start with
+// ABSK, or bedrock-api-key- for a short-term one: AWS's "pre-defined prefix"), say what was
+// found without showing the secret.
+function bedrockKeyProblem(key: string): string | null {
+  if (awsCred(key) || /^\s*(ABSK|bedrock-api-key-)/.test(key)) return null;
+  const k = key.trim();
+  const has = /A[KS]IA[A-Z0-9]{16}/.test(k) ? 'an access key ID but no 40-character secret access key after it' : 'no access key ID (AKIA followed by 16 capitals or digits)';
+  return `AC_BEDROCK_API_KEY has ${has}. It holds ${k.length} characters, starting "${k.slice(0, 4)}". Put the Access key ID, a colon, then the Secret access key.`;
+}
 
 // AWS Signature Version 4 (docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html),
 // with Web Crypto. Signs content-type, host and x-amz-date; the path is encoded once more,
@@ -160,6 +172,8 @@ const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|da
 const IMAGE_MODEL = /image/i;
 
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
+  const bad = p === 'amazon' ? bedrockKeyProblem(key) : null;
+  if (bad) throw Object.assign(new Error(bad), { kind: 'key_format' });
   const cred = p === 'amazon' ? awsCred(key) : null;
   const headers: Record<string, string> =
     p === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
@@ -578,7 +592,7 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return json(400, { error: 'bad_request', message: 'body must be JSON' }); }
   if (b?.action === 'models') {
     if (!(b.provider in SECRET)) return json(400, { error: 'bad_request', message: 'unknown provider' });
-    const key = Deno.env.get(SECRET[b.provider as Provider]);
+    const key = Deno.env.get(SECRET[b.provider as Provider])?.trim();
     if (!key) return json(500, { error: 'no_key', message: `The ${SECRET[b.provider as Provider]} secret is not set in Supabase.` });
     try {
       return json(200, { models: await listModels(b.provider, key) });
@@ -590,8 +604,10 @@ Deno.serve(async (req) => {
   if (bad) return json(400, { error: 'bad_request', message: bad });
 
   const p = b.provider as Provider;
-  const key = Deno.env.get(SECRET[p]);
+  const key = Deno.env.get(SECRET[p])?.trim();
   if (!key) return json(500, { error: 'no_key', message: `The ${SECRET[p]} secret is not set in Supabase.` });
+  const keyBad = p === 'amazon' ? bedrockKeyProblem(key) : null;
+  if (keyBad) return json(500, { error: 'key_format', message: keyBad });
 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), WALL_MS);

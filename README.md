@@ -36,7 +36,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
      1. AWS Console, search "IAM", open IAM. Policies, Create policy, JSON tab, paste the policy below, Next, name it `aichat-ergo`, Create policy.
      2. Users, Create user, name `aichat-ergo`, no console access, Next. Attach policies directly, tick `aichat-ergo`, Next, Create user.
      3. Open the user, Security credentials, Create access key, pick "Application running outside AWS", Next, Create access key. Copy the Access key ID and the Secret access key (shown once).
-     4. In the secret below, put the two joined by a colon: `<Access key ID>:<Secret access key>`.
+     4. In the secret below, put the two joined by a colon: `<Access key ID>:<Secret access key>`. A space or new line between them works too. If Ergo says the key is not usable, its message says which part is missing.
 
      ```json
      {
