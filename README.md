@@ -87,8 +87,8 @@ If an AI runs out of credit (or has no key, or its model is gone), it says so on
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
 
 - Only public videos work: private, unlisted, removed or age-restricted ones fail with a message saying so.
-- The video goes with every message you send in that chat, so each follow-up question costs the video again.
-- Claude, ChatGPT, DeepSeek and Qwen cannot watch videos. They get the link as text and are told not to pretend they watched; the reply says so. Call in Claude as AI 2 with "AI 2 replies to AI 1" to have it review Gemini's walkthrough.
+- Gemini watches each video once (v0.11.2). After its reply, later messages and the reply buttons send only the chat text, so follow-up questions do not pay for the video again. Paste the link again in a new message if you want it to look again.
+- Claude, ChatGPT, DeepSeek and Qwen cannot watch videos. They get the link as text and are told not to pretend they watched; the reply says so. Call in Claude as AI 2 with "AI 2 replies to AI 1" to have it review Gemini's walkthrough: under the message box, "Ask Claude to reply to Gemini" runs only Claude. Once Claude has replied, "Ask Gemini to reply to Claude" runs only Gemini, and "Another round between the two AIs" runs both.
 - In Group chat, each Gemini member watches a shared video once.
 - Free tier: Google allows 8 hours of YouTube video a day. If the key is still on the free tier and hits that, the error says so: turn on billing for the key in Google AI Studio.
 - Google lists the YouTube feature as a preview, free of charge for now. The usage meter still prices video tokens at the normal input rate, so its figure may be higher than the bill.

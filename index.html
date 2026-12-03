@@ -334,6 +334,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .vidbar[hidden]{display:none}
 .vid-text{flex:1 1 260px;min-width:0}
 .vid-detail{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);white-space:nowrap}
+.vid-detail[hidden]{display:none}
 .vid-detail select{min-height:30px;height:30px;font-size:13px;padding:0 6px}
 .turn-user .atts{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:9px}
 .turn-user .atts img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius);border:1px solid var(--line)}
@@ -410,7 +411,7 @@ body:not(.in) .modes{display:none}
 body.scr-group .dock-in{max-width:860px}
 body.scr-group .attach-btns .lbl{display:none}
 body.scr-group .attach-btns button{width:40px;padding:0}
-body.scr-group #stop,body.scr-group #again{display:none !important}
+body.scr-group #stop,body.scr-group #again,body.scr-group #ask1{display:none !important}
 /* setup panel: docked on the right on a desktop, a full sheet on a phone */
 .gsetup{position:fixed;right:0;bottom:0;top:var(--gs-top,114px);width:340px;box-sizing:border-box;overflow-y:auto;padding:14px 18px 20px;background:var(--row1);border-left:1px solid var(--line);z-index:30}
 body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
@@ -710,6 +711,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <div class="hint">
         <span id="hint-text">Enter sends, Shift+Enter for a new line.</span>
         <span id="gheard" hidden></span>
+        <button type="button" class="quiet" id="ask1" hidden></button>
         <button type="button" class="quiet" id="again" hidden>Another round between the two AIs</button>
       </div>
     </div>
@@ -760,7 +762,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.11.1';
+const APP_VERSION = '0.11.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1267,9 +1269,15 @@ function renderSlots() {
   $('app').classList.toggle('wide', two && mode === 'side');
   $('input').placeholder = screen === 'group' ? 'Jump in…' : two ? 'Message both AIs' : 'Message';
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  $('again').hidden = !(two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy());
-  const ord = againOrder();
-  $('again').textContent = ord.length === 1 ? `Ask ${names()[2]} to reply to ${names()[1]}` : 'Another round between the two AIs';
+  // Relay controls (v0.11.2): ask the AI that did not speak last to reply to the one that did,
+  // and, once AI 2 has spoken, another full round (AI 1, then AI 2).
+  const relayOn = two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy();
+  const last = lastSpoke(), nm = names(), next = last === 1 ? 2 : 1;
+  $('ask1').hidden = !relayOn || !last;
+  $('again').hidden = !relayOn || last !== 2;
+  if (last) {
+    $('ask1').textContent = `Ask ${nm[next]} to reply to ${nm[last]}`;
+  }
   renderChips();
   if (typeof renderAttachWarn === 'function') renderAttachWarn();
 }
@@ -1423,24 +1431,30 @@ function renderAttachWarn() {
 // chat on screen already holds one.
 function renderVidbar() {
   const typed = ytLinks($('input').value);
-  const held = (screen === 'group' ? gc.messages : log).reduce((n, e) => n + ((e.videos || []).length), 0);
+  const vids = (screen === 'group' ? gc.messages : log).flatMap((e) => e.videos || []);
   const bar = $('vidbar');
-  if (!typed.length && !held) { bar.hidden = true; return; }
+  if (!typed.length && !vids.length) { bar.hidden = true; return; }
+  // In AI chat a video is sent once (v0.11.2): until a Gemini reply has watched it.
+  const unwatched = vids.filter((v) => !v.watched).length;
   const ais = screen === 'group' ? gs.members.map((m) => ({ prov: m.prov, model: m.model, name: m.name }))
     : (two ? [1, 2] : [1]).map((n) => ({ prov: $('prov' + n).value, model: modelOf(n), name: names()[n] }));
   const w = ais.filter((a) => watches(a.prov)), o = ais.filter((a) => !watches(a.prov));
   const list = (xs) => xs.map((a) => a.name).join(' and ');
-  const k = typed.length, what = k ? (k === 1 ? 'this video' : `these ${k} videos`) : 'the videos in this chat';
+  const k = typed.length, what = k ? (k === 1 ? 'this video' : `these ${k} videos`) : unwatched === 1 ? 'the video' : 'the videos';
   const out = [];
-  if (w.length) {
+  const fresh = w.length && (k || unwatched || screen === 'group');
+  if (fresh) {
     const rate = videoPerMin(w[0].model, videoDetail), c = costOf(w[0].model, rate, 0);
     out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[videoDetail]}: about ${rate.toLocaleString('en-GB')} tokens a minute of video` +
       (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '') + '.');
-    out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'The video is sent again with each message, so each follow-up costs as much.');
+    out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'It watches each video once: later messages send only the chat text, not the video.');
+    if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
+  } else if (w.length) {
+    out.push(`${list(w)} has watched the video${vids.length > 1 ? 's' : ''} in this chat. Later messages send only the chat text, so they do not pay for the video again.`);
     if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
   } else out.push(`Only Gemini can watch YouTube videos. ${list(o)} get${o.length === 1 ? 's' : ''} the link only.`);
   $('vid-text').textContent = out.join(' ');
-  $('vid-detail-wrap').hidden = !w.length;
+  $('vid-detail-wrap').hidden = !fresh;
   $('vid-detail').value = videoDetail;
   bar.hidden = false;
 }
@@ -1547,11 +1561,14 @@ function messagesFor(me, upto, who) {
   msgs.left = { cant: [], big: [], novideo: false };
   // Videos: Gemini gets the newest MAX_VIDEOS; the others only the links in the text.
   const vids = new Set();
+  // A video goes to Gemini once (Gary, 03/12/26, v0.11.2): after a Gemini reply has watched it,
+  // later turns carry only the chat text, so a follow-up does not pay for the video again.
   if (watches(me.prov)) {
     for (let i = seen.length - 1; i >= 0; i--) {
-      for (const v of seen[i].videos || []) { if (vids.size < MAX_VIDEOS) vids.add(v); else if (i === lastUser) msgs.left.big.push(v.url); }
+      for (const v of seen[i].videos || []) { if (v.watched) continue; if (vids.size < MAX_VIDEOS) vids.add(v); else if (i === lastUser) msgs.left.big.push(v.url); }
     }
   }
+  msgs.sent = [...vids];
   if (!watches(me.prov) && lastUser >= 0 && (seen[lastUser].videos || []).length) msgs.left.novideo = true;
   for (let i = seen.length - 1; i >= 0; i--) {
     for (const a of seen[i].atts || []) {
@@ -1568,6 +1585,7 @@ function messagesFor(me, upto, who) {
       let text = e.text;
       for (const v of e.videos || []) {
         if (vids.has(v)) content.push({ type: 'video', url: v.url });
+        else if (watches(me.prov) && v.watched) text += `\n\n[The video ${v.url} was watched earlier in this chat and is not sent again: work from what was said about it.]`;
         else if (watches(me.prov)) text += `\n\n[The video ${v.url} is not sent again here: at most ${MAX_VIDEOS} videos go in one call.]`;
       }
       if ((e.videos || []).length && !watches(me.prov)) text += `\n\n[${e.videos.length === 1 ? 'This YouTube link' : 'These YouTube links'} reached you as text only: you cannot watch videos here (only Gemini can). Do not describe what a video shows as if you had seen it.]`;
@@ -1839,13 +1857,14 @@ async function runReply(e, upto, who) {
   running.add(e); renderButtons();
   e.state = 'waiting'; paint(e);
   const t0 = performance.now();
-  let pending = false;
+  let pending = false, sentVids = [];
   const repaint = () => {
     if (pending) return; pending = true;
     requestAnimationFrame(() => { pending = false; const stick = nearBottom(); paint(e); if (stick) toBottom(); });
   };
   try {
     const msgs = messagesFor(e, upto, who);
+    sentVids = msgs.sent || [];
     const n = PROVIDERS[e.prov].name;
     e.attNote = [
       msgs.left.cant.length ? `${n} cannot see ${msgs.left.cant.join(', ')}, so it got your text only.` : '',
@@ -1918,6 +1937,8 @@ async function runReply(e, upto, who) {
     }
   } finally {
     if (e.state === 'done') { broke.delete(e.prov); broke.delete(e.prov + ':' + e.model); }
+    // Watched once: a finished reply marks its videos, so later turns leave them out (v0.11.2).
+    if (e.state === 'done') { sentVids.forEach((v) => { v.watched = true; }); if (sentVids.length) renderVidbar(); }
     renderChips();
     clearTimeout(timer);
     if (!(e.usage && e.usage.in != null) && (e.text || e.think)) {
@@ -2334,14 +2355,15 @@ function renderButtons() {
 
 $('send').addEventListener('click', send);
 $('stop').addEventListener('click', stopAll);
-// Another round (v0.11.1): when AI 2 has not answered AI 1's latest reply (it was called in
-// afterwards, or the last round stopped after AI 1), only AI 2 speaks, so AI 1 is not run again
-// (nor sent a video again). Otherwise both speak, AI 1 first.
-function againOrder() {
+// The slot of the latest finished reply (1 or 2), or 0 if none.
+function lastSpoke() {
   const last = [...log].reverse().find((e) => e.kind === 'ai' && e.state === 'done');
-  return last && last.slot === 1 ? [2] : [1, 2];
+  return last ? last.slot : 0;
 }
-$('again').addEventListener('click', () => { if (!busy()) relayRound(names(), againOrder()); });
+// Ask one AI (v0.11.1, v0.11.2): the AI that did not speak last replies to the one that did,
+// alone, so the other is not run again (nor sent a video again).
+$('ask1').addEventListener('click', () => { if (!busy() && lastSpoke()) relayRound(names(), [lastSpoke() === 1 ? 2 : 1]); });
+$('again').addEventListener('click', () => { if (!busy()) relayRound(names(), [1, 2]); });
 $('newchat').addEventListener('click', () => {
   // New chat clears only the screen Gary is on (Gary, 03/12/26).
   if (screen === 'group') {
