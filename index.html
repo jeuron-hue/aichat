@@ -330,6 +330,11 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .att button{min-height:28px;min-width:28px;padding:0;border-color:transparent;color:var(--ink-muted)}
 .attach-note{font-size:13px;color:var(--watch);padding:0 4px}
 .attach-note:empty{display:none}
+.vidbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--space-3);padding:0 4px;font-size:13px;line-height:18px;color:var(--ink-2)}
+.vidbar[hidden]{display:none}
+.vid-text{flex:1 1 260px;min-width:0}
+.vid-detail{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);white-space:nowrap}
+.vid-detail select{min-height:30px;height:30px;font-size:13px;padding:0 6px}
 .turn-user .atts{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:9px}
 .turn-user .atts img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius);border:1px solid var(--line)}
 #cam{border:1px solid var(--chip-line);border-radius:var(--r-card);background:var(--panel);color:var(--ink);padding:var(--space-3);max-width:min(640px,94vw)}
@@ -676,6 +681,16 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <div class="composer">
         <div class="tray" id="tray" aria-label="Attachments for the next message"></div>
         <div class="attach-note" id="attach-note" role="status"></div>
+        <div class="vidbar" id="vidbar" hidden>
+          <span class="vid-text" id="vid-text" role="status"></span>
+          <label class="vid-detail" id="vid-detail-wrap">Video detail
+            <select id="vid-detail" aria-label="Video detail">
+              <option value="standard">Standard</option>
+              <option value="light">Light: 1 frame every 5 s</option>
+              <option value="high">High: sharper frames</option>
+            </select>
+          </label>
+        </div>
         <div class="compose-row">
           <div class="attach-btns">
             <button type="button" id="att-file" title="PDF, text or photo files" aria-label="File"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/></svg><span class="lbl">File</span></button>
@@ -745,7 +760,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.10.0';
+const APP_VERSION = '0.11.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -891,6 +906,8 @@ function explain(kind, prov, model) {
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
       if (prov === 'qwen') return `Qwen's free quota for ${model || 'this model'} is used up. Qwen's free quota is per model and does not refill: pick another Qwen model, or turn off "free tier only" in Model Studio to pay per use.`;
       return `${n}'s free quota is used up. Pick another model, or add billing on ${n}'s developer site.`;
+    case 'video_unavailable': return `${n} could not watch the video. Only public YouTube videos work: private, unlisted, removed or age-restricted ones cannot be watched. If the video is public, press Retry or pick another ${n} model.`;
+    case 'video_quota': return `${n}'s free quota for ${model || 'this model'} is used up for today. The free tier allows 8 hours of YouTube video a day, so this key is still on the free tier. Turn on billing for the key in Google AI Studio to lift the limit, or wait until 1600 hrs Singapore time (1500 hrs from mid March to early November).`;
     case 'no_vision': return `${model || 'This model'} cannot read photos or files. Pick another ${n} model${prov === 'qwen' ? ' (a qwen-vl one reads photos)' : ''}, or send text only.`;
     case 'not_free': return `${model || 'This model'} is not on ${n}'s free tier, so it will not answer until billing is turned on for this key. Pick another model.`;
     case 'rate_limit': return `${n} is limiting requests just now. Wait a minute, then press Retry.`;
@@ -1277,6 +1294,32 @@ const TAKES = {
   deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false },
 };
 const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false } : (TAKES[prov] || {});
+
+// ---------- YouTube videos (v0.11.0) ----------
+// A YouTube link in a message stays in its text for every AI. Gemini also gets it as a video,
+// which Gemini fetches and watches itself (nothing is downloaded here). Only public videos
+// work, at most 10 a call (Gemini's video guide, ai.google.dev, updated 13/10/26).
+const YT_RE = /(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^\s#]*?&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/g;
+function ytLinks(text) {
+  const ids = [];
+  for (const m of String(text || '').matchAll(YT_RE)) if (!ids.includes(m[1])) ids.push(m[1]);
+  return ids.map((id) => ({ id, url: 'https://www.youtube.com/watch?v=' + id }));
+}
+const watches = (prov) => prov === 'gemini';
+const MAX_VIDEOS = 10;
+// Video detail, for this tab only (page memory). Tokens a minute of video, from Gemini's media
+// resolution guide (13/10/26): Gemini 3 and 4 take 70 tokens a frame by default and at low,
+// 280 at high, and 25 audio tokens a second; Gemini 2.x 256 (low 64) and 32. Frames at 1 a
+// second; Light samples one frame every 5 s.
+let videoDetail = 'standard';
+const VIDEO_DETAILS = { standard: 'Standard', light: 'Light', high: 'High' };
+function videoPerMin(model, detail) {
+  const old = /gemini-(1|2)\b|gemini-(1|2)\./.test(model || '');
+  const frame = old ? (detail === 'light' ? 64 : 256) : (detail === 'high' ? 280 : 70);
+  const audio = old ? 32 : 25;
+  return Math.round(frame * (detail === 'light' ? 12 : 60) + audio * 60);
+}
+const hasVid = (msgs) => msgs.some((m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'video'));
 const MAX_ATTS = 10;
 const MAX_PDF = 8 * 1024 * 1024;
 const MAX_TEXT_CHARS = 300_000;
@@ -1371,7 +1414,35 @@ function renderAttachWarn() {
   }
   const base = $('attach-note').dataset.err || '';
   $('attach-note').textContent = [base, ...warn].filter(Boolean).join(' ');
+  renderVidbar();
 }
+// The video line above the message box (v0.11.0): who will watch the YouTube links, the detail,
+// and about how many tokens a minute of video costs. Shown while a link is in the box or the
+// chat on screen already holds one.
+function renderVidbar() {
+  const typed = ytLinks($('input').value);
+  const held = (screen === 'group' ? gc.messages : log).reduce((n, e) => n + ((e.videos || []).length), 0);
+  const bar = $('vidbar');
+  if (!typed.length && !held) { bar.hidden = true; return; }
+  const ais = screen === 'group' ? gs.members.map((m) => ({ prov: m.prov, model: m.model, name: m.name }))
+    : (two ? [1, 2] : [1]).map((n) => ({ prov: $('prov' + n).value, model: modelOf(n), name: names()[n] }));
+  const w = ais.filter((a) => watches(a.prov)), o = ais.filter((a) => !watches(a.prov));
+  const list = (xs) => xs.map((a) => a.name).join(' and ');
+  const k = typed.length, what = k ? (k === 1 ? 'this video' : `these ${k} videos`) : 'the videos in this chat';
+  const out = [];
+  if (w.length) {
+    const rate = videoPerMin(w[0].model, videoDetail), c = costOf(w[0].model, rate, 0);
+    out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[videoDetail]}: about ${rate.toLocaleString('en-GB')} tokens a minute of video` +
+      (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '') + '.');
+    out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'The video is sent again with each message, so each follow-up costs as much.');
+    if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
+  } else out.push(`Only Gemini can watch YouTube videos. ${list(o)} get${o.length === 1 ? 's' : ''} the link only.`);
+  $('vid-text').textContent = out.join(' ');
+  $('vid-detail-wrap').hidden = !w.length;
+  $('vid-detail').value = videoDetail;
+  bar.hidden = false;
+}
+$('vid-detail').addEventListener('change', () => { videoDetail = $('vid-detail').value in VIDEO_DETAILS ? $('vid-detail').value : 'standard'; renderVidbar(); });
 function cantSee(prov, model, atts) {
   const t = takes(prov, model);
   return atts.filter((a) => (a.kind === 'image' && !t.image) || (a.kind === 'pdf' && !t.pdf)).map((a) => a.name);
@@ -1471,7 +1542,15 @@ function messagesFor(me, upto, who) {
   const send = new Set();
   let budget = MAX_CALL_DATA;
   const lastUser = seen.map((e) => e.kind).lastIndexOf('user');
-  msgs.left = { cant: [], big: [] };
+  msgs.left = { cant: [], big: [], novideo: false };
+  // Videos: Gemini gets the newest MAX_VIDEOS; the others only the links in the text.
+  const vids = new Set();
+  if (watches(me.prov)) {
+    for (let i = seen.length - 1; i >= 0; i--) {
+      for (const v of seen[i].videos || []) { if (vids.size < MAX_VIDEOS) vids.add(v); else if (i === lastUser) msgs.left.big.push(v.url); }
+    }
+  }
+  if (!watches(me.prov) && lastUser >= 0 && (seen[lastUser].videos || []).length) msgs.left.novideo = true;
   for (let i = seen.length - 1; i >= 0; i--) {
     for (const a of seen[i].atts || []) {
       if (a.kind === 'text') continue;
@@ -1482,10 +1561,15 @@ function messagesFor(me, upto, who) {
     }
   }
   for (const e of seen) {
-    if (e.kind === 'user' && e.atts && e.atts.length) {
+    if (e.kind === 'user' && ((e.atts && e.atts.length) || (e.videos && e.videos.length))) {
       const content = [];
       let text = e.text;
-      for (const a of e.atts) {
+      for (const v of e.videos || []) {
+        if (vids.has(v)) content.push({ type: 'video', url: v.url });
+        else if (watches(me.prov)) text += `\n\n[The video ${v.url} is not sent again here: at most ${MAX_VIDEOS} videos go in one call.]`;
+      }
+      if ((e.videos || []).length && !watches(me.prov)) text += `\n\n[${e.videos.length === 1 ? 'This YouTube link' : 'These YouTube links'} reached you as text only: you cannot watch videos here (only Gemini can). Do not describe what a video shows as if you had seen it.]`;
+      for (const a of e.atts || []) {
         if (a.kind === 'text') text += `\n\n[File ${a.name}]\n${a.text}\n[End of ${a.name}]`;
         else if (send.has(a)) content.push(a.kind === 'image' ? { type: 'image', mime: a.mime, data: a.data } : { type: 'pdf', name: a.name, data: a.data });
         else text += `\n\n[${you()} attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`;
@@ -1726,7 +1810,7 @@ function paint(e) {
   const meta = [];
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) {
-    meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in / ${e.usage.out ?? '?'} out tokens`);
+    meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''} / ${e.usage.out ?? '?'} out tokens`);
     const c = costOf(e.model, e.usage.in, e.usage.out || 0);
     if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
   }
@@ -1761,8 +1845,10 @@ async function runReply(e, upto, who) {
     e.attNote = [
       msgs.left.cant.length ? `${n} cannot see ${msgs.left.cant.join(', ')}, so it got your text only.` : '',
       msgs.left.big.length ? `Left out to keep the request under 10 MB: ${msgs.left.big.join(', ')}.` : '',
+      msgs.left.novideo ? `${n} cannot watch videos, so it had the link only. Only Gemini watches YouTube videos.` : '',
     ].filter(Boolean).join(' ');
     const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: MAX_TOKENS };
+    if (hasVid(msgs)) { body.video_detail = videoDetail; e.video = videoDetail; } else e.video = null;
     const sys = systemFor(e, upto, who);
     if (sys) body.system = sys;
     const res = await callFn(body, ctl.signal);
@@ -1812,8 +1898,10 @@ async function runReply(e, upto, who) {
       // Gemini answers "limit: 0" on a free-tier quota when the model is not on the free tier
       // at all (gemini-4-neon, 03/12/26), not when today's allowance ran out.
       if (kind === 'free_quota' && /\blimit: 0\b/.test(err.message || '')) kind = 'not_free';
+      if (kind === 'free_quota' && e.video) kind = 'video_quota';
       e.state = 'error';
       e.error = explain(kind, e.prov, e.model);
+      if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or ask about a shorter video.';
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
       if (kind === 'model_not_found' || kind === 'not_free') {
@@ -1821,7 +1909,7 @@ async function runReply(e, upto, who) {
         [1, 2].forEach((n) => { if ($('prov' + n).value === e.prov) markUnlisted(n); });
       }
       if (kind === 'no_credit') broke.add(e.prov);
-      if (kind === 'free_quota') broke.add(e.prov + ':' + e.model);
+      if (kind === 'free_quota' || kind === 'video_quota') broke.add(e.prov + ':' + e.model);
     }
   } finally {
     if (e.state === 'done') { broke.delete(e.prov); broke.delete(e.prov + ':' + e.model); }
@@ -1936,6 +2024,16 @@ function renderUsage() {
   if (monthErr) notes.push(monthErr);
   if (pricesErr) notes.push(pricesErr);
   if ([...rows.values()].some((r) => r.cest || r.mest)) notes.push('~ marks figures estimated at 4 characters a token, for replies stopped or failed part way.');
+  // Video (v0.11.0): the input tokens Gemini counted for watched YouTube videos in this chat.
+  let vTok = 0, vUsd = 0, vPriced = true;
+  for (const e of screen === 'group' ? gc.messages : log) {
+    if (!e.usage || !e.usage.video) continue;
+    vTok += e.usage.video;
+    const c = costOf(e.model, e.usage.video, 0);
+    if (c == null) vPriced = false; else vUsd += c;
+  }
+  if (vTok) notes.push(`Video watched in this chat: ${vTok.toLocaleString('en-GB')} tokens, part of the tokens in above` +
+    (vPriced ? ` (~US$${usd(vUsd)})` : '') + '. Google lists YouTube links as free of charge while the feature is in preview; these estimates price video at the normal input rate, so check Gemini\'s billing page for what was charged.');
   const un = $('usage-note');
   un.textContent = notes.join(' ');
   if (unpriced && !canPrice()) un.prepend(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals. `);
@@ -2162,8 +2260,9 @@ async function send() {
   const who = names();
   const atts = pending; pending = [];
   $('attach-note').dataset.err = ''; renderTray();
-  log.push({ kind: 'user', text, atts, at: Date.now() });
+  log.push({ kind: 'user', text, atts, videos: ytLinks(text), at: Date.now() });
   addUserBubble(text, atts, log[log.length - 1].at);
+  renderVidbar();
   if (!two) {
     const upto = log.length;
     const e = newAi(1, who, false);
@@ -2244,6 +2343,7 @@ $('newchat').addEventListener('click', () => {
 function grow() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px'; }
 $('input').addEventListener('input', grow);
 $('input').addEventListener('input', renderSend);
+$('input').addEventListener('input', () => { if (!$('vidbar').hidden || /youtu\.?be/i.test($('input').value)) renderVidbar(); });
 $('input').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
 });
@@ -2422,7 +2522,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_rejected: 'key not accepted', model_not_found: 'model not available' };
+const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_rejected: 'key not accepted', model_not_found: 'model not available' };
 const G_DEFAULT = {
   groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host',
   members: [
@@ -2529,7 +2629,13 @@ function gAttach(member, from) {
   const t = takes(member.prov, member.model);
   let budget = MAX_CALL_DATA;
   const parts = [], extra = [];
+  let nv = 0;
   for (const m of gVisible(member, from)) {
+    for (const v of m.videos || []) {
+      if (!watches(member.prov)) extra.push(`[${m.name} shared the YouTube link ${v.url}. You cannot watch videos here (only Gemini can): do not describe what it shows as if you had seen it.]`);
+      else if (gBadVid.has(v.id)) extra.push(`[${m.name} shared ${v.url}, which Gemini could not watch.]`);
+      else if (nv++ < MAX_VIDEOS) parts.push({ type: 'video', url: v.url });
+    }
     for (const a of m.atts || []) {
       if (a.kind === 'text') { extra.push(`[File ${a.name} from ${m.name}]\n${a.text}\n[End of ${a.name}]`); continue; }
       const ok = a.kind === 'image' ? t.image : t.pdf;
@@ -2557,6 +2663,8 @@ function gClean(raw, member) {
 }
 
 // ---------- calling a member through ac-chat ----------
+// Videos Gemini could not watch in this group chat (private, removed): not sent again.
+const gBadVid = new Set();
 async function gCall(member, messages) {
   const ctl = new AbortController();
   gc.ctl = ctl;
@@ -2565,7 +2673,9 @@ async function gCall(member, messages) {
   let text = '', done = null, think = '';
   const imgs = [], others = [];
   try {
-    const res = await callFn({ provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: G_TOKENS, messages }, ctl.signal);
+    const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: G_TOKENS, messages };
+    if (hasVid(messages)) body.video_detail = videoDetail;
+    const res = await callFn(body, ctl.signal);
     if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = '';
@@ -2609,7 +2719,14 @@ async function gSpeak(member) {
   const { parts, extra } = gAttach(member, rt.started ? rt.lastSeen : 0);
   const text = [prompt, ...extra].join('\n\n');
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
-  const r = await gCall(member, [...rt.history, { role: 'user', content }]);
+  let r;
+  try { r = await gCall(member, [...rt.history, { role: 'user', content }]); } catch (err) {
+    // A video it could not watch is named to it as text from then on; quota failures say so.
+    const vs = parts.filter((x) => x.type === 'video');
+    if (vs.length && err.kind === 'video_unavailable') for (const v of vs) gBadVid.add(v.url.slice(-11));
+    if (vs.length && err.kind === 'free_quota' && !/\blimit: 0\b/.test(err.message || '')) err.kind = 'video_quota';
+    throw err;
+  }
   const n = r.imgs.length;
   rt.history.push({ role: 'user', content: prompt }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
@@ -2649,7 +2766,7 @@ async function gLoop() {
         const detail = r.err.message && r.err.message !== kind ? r.err.message : '';
         gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model), detail });
         if (kind === 'no_credit') broke.add(m.prov);
-        if (kind === 'free_quota') broke.add(m.prov + ':' + m.model);
+        if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
         if (kind === 'model_not_found' || kind === 'not_free') unavailable.add(m.prov + ':' + m.model);
         if (kind === 'signin' || kind === 'forbidden') { gc.status = 'paused'; if (kind === 'signin') renderAuth(); break; }
         if (G_SKIP[kind]) gc.skipped.set(m.id, G_SKIP[kind]);
@@ -2684,7 +2801,7 @@ function gNew() {
   gc.gen++;
   if (gc.ctl) gc.ctl.abort();
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
-  gRt.clear();
+  gRt.clear(); gBadVid.clear();
   Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false });
   gc.skipped.clear();
   $('glog').innerHTML = '';
@@ -2702,7 +2819,8 @@ function gSend() {
     gc.humanJoined = true;
     gAdd({ kind: 'system', forAI: true, text: `There is also a real person in the group, "${gs.humanName}", who just spoke for the first time.` });
   }
-  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts });
+  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: ytLinks(text) });
+  renderVidbar();
   gToBottom();
   if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round; gc.status = 'running'; gLoop(); }
   else if (gc.status === 'finished') { gc.endRound = gc.round; gc.status = 'running'; gLoop(); }

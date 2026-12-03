@@ -7,7 +7,10 @@
 // One call per AI reply. POST { provider, model, system?, messages, max_tokens? } with the
 // message content either text or a list of parts: { type: "text", text }, { type: "image",
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
-// provider in its own format and are not kept (Gary, 03/12/26). Then the
+// provider in its own format and are not kept (Gary, 03/12/26). Gemini also takes
+// { type: "video", url } with a public YouTube link (v0.11.0): Gemini fetches and watches the
+// video itself, nothing is downloaded here; video_detail "standard" (the default), "light"
+// (low resolution, one frame every 5 s) or "high" sets how many tokens it costs. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -23,11 +26,12 @@
 //                                         ever dropped silently)
 //   {"done":true,"usage":{"in":n,"out":n},"stop":"..."} at the end (usage when the provider
 //                                         gives it; stop only when the reply did not end
-//                                         normally: length, blocked)
+//                                         normally: length, blocked; usage.video: the input
+//                                         tokens a watched video took, part of in)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, no_vision, model_not_found,
+// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -44,10 +48,24 @@ const ALLOWED_USERS = new Set([
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
 
-type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string };
+type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string } | { type: 'video'; url: string };
 type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
 const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
 const MAX_DATA = 14_000_000; // base64 characters of attachments in one call (about 10 MB)
+// YouTube links Gemini watches (v0.11.0). The page sends each as a plain watch link. Gemini's
+// video guide (ai.google.dev, generate-content/video-understanding, updated 13/10/26): public
+// videos only, at most 10 per request on Gemini 2.5 and later, free tier 8 hours a day.
+const YOUTUBE = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
+const MAX_VIDEOS = 10;
+// Detail per Gemini's media resolution guide (13/10/26): on Gemini 3 and 4 a video frame is 70
+// tokens by default and at low, 280 at high, plus 25 audio tokens a second; frames at 1 a second.
+// light = low resolution and one frame every 5 s, for long videos.
+const VIDEO_DETAIL: Record<string, { res?: string; fps?: number }> = {
+  standard: {},
+  light: { res: 'MEDIA_RESOLUTION_LOW', fps: 0.2 },
+  high: { res: 'MEDIA_RESOLUTION_HIGH' },
+};
+const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string' && m.content.some((x) => x.type === 'video'));
 // Which providers take which attachment kinds through this proxy. Qwen's OpenAI-style endpoint
 // takes images (on its vision models) but not PDFs. DeepSeek takes images on its Flash models
 // only (deepseek-flash, per api-docs.deepseek.com guides/vision, read 03/12/26), no PDFs.
@@ -157,7 +175,8 @@ function validate(b: any): string | null {
   if (typeof b.model !== 'string' || !/^[A-Za-z0-9._:\-\/]{1,100}$/.test(b.model)) return 'bad model id';
   if (b.system != null && (typeof b.system !== 'string' || b.system.length > 200_000)) return 'bad system text';
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
-  let total = 0, data = 0;
+  let total = 0, data = 0, videos = 0;
+  if (b.video_detail != null && !(b.video_detail in VIDEO_DETAIL)) return 'bad video detail';
   const takes = b.provider === 'deepseek' && /flash/i.test(b.model) ? { image: true, pdf: false } : TAKES[b.provider as Provider];
   for (const m of b.messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'bad message';
@@ -166,6 +185,12 @@ function validate(b: any): string | null {
     if (m.role !== 'user' && m.content.some((x: any) => x?.type !== 'text')) return 'attachments only in user turns';
     for (const x of m.content) {
       if (x?.type === 'text' && typeof x.text === 'string') { total += x.text.length; continue; }
+      if (x?.type === 'video') {
+        if (b.provider !== 'gemini') return 'only Gemini watches videos';
+        if (typeof x.url !== 'string' || !YOUTUBE.test(x.url)) return 'videos must be YouTube watch links';
+        if (++videos > MAX_VIDEOS) return `at most ${MAX_VIDEOS} videos in one call`;
+        continue;
+      }
       if (x?.type !== 'image' && x?.type !== 'pdf') return 'bad message part';
       if (typeof x.data !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(x.data)) return 'attachment data must be base64';
       if (x.type === 'image' && !IMAGE_MIME.test(x.mime)) return 'images must be JPEG, PNG, WebP or GIF';
@@ -180,12 +205,12 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string };
+type Usage = { in?: number; out?: number; stop?: string; video?: number };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
-function failKind(status: number, text: string): string {
+function failKind(status: number, text: string, video = false): string {
   const t = text.toLowerCase();
   // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
   // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
@@ -194,6 +219,10 @@ function failKind(status: number, text: string): string {
   if (/free.?tier|free allocated quota|free quota/.test(t)) return perMinute && !perDay ? 'rate_limit' : 'free_quota';
   if (status === 429 && perMinute && !perDay) return 'rate_limit';
   if (status === 402 || /insufficient|quota|balance|credit|billing|payment|arrear|overdue|good standing/.test(t)) return 'no_credit';
+  // A YouTube video Gemini could not watch: private, unlisted, removed, age-limited or not a
+  // video. Gemini answers 400 (or 403 when it may not fetch the link), never about the key.
+  if (video && (status === 400 || status === 403) && !/api[ _-]?key|apikey/.test(t) &&
+      /youtube|video|file_?uri|file_?data|url|fetch|permission|not accessible|unavailable|private|invalid argument/.test(t)) return 'video_unavailable';
   if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
   if (status === 401 || status === 403) return 'key_rejected';
   if (status === 429) return 'rate_limit';
@@ -230,8 +259,11 @@ function anthropicContent(c: string | Part[]) {
     : x.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } }
     : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: x.data }, ...(x.name ? { title: x.name } : {}) });
 }
-function geminiParts(c: string | Part[]) {
-  return parts(c).map((x) => x.type === 'text' ? { text: x.text }
+// Videos go first: Gemini's video guide asks for the text after the video.
+function geminiParts(c: string | Part[], fps?: number) {
+  const ps = parts(c);
+  return [...ps.filter((x) => x.type === 'video'), ...ps.filter((x) => x.type !== 'video')].map((x) => x.type === 'text' ? { text: x.text }
+    : x.type === 'video' ? { fileData: { fileUri: x.url }, ...(fps ? { videoMetadata: { fps } } : {}) }
     : { inlineData: { mimeType: x.type === 'image' ? x.mime : 'application/pdf', data: x.data } });
 }
 function openaiContent(c: string | Part[]) {
@@ -255,6 +287,7 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
     };
   }
   if (p === 'gemini') {
+    const vd = hasVideo(msgs) ? VIDEO_DETAIL[b.video_detail ?? 'standard'] : {};
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(b.model)}:streamGenerateContent?alt=sse`,
       init: {
@@ -262,9 +295,9 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
-          contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content) })),
+          contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content, vd.fps) })),
           // An image model answers with text and images when asked for both.
-          generationConfig: { maxOutputTokens: maxTokens, ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}) },
+          generationConfig: { maxOutputTokens: maxTokens, ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
         }),
       },
     };
@@ -318,7 +351,12 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
           if (k) out.other(k.replace(/([A-Z])/g, ' $1').toLowerCase());
         }
       }
-      if (j.usageMetadata) { usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0); }
+      if (j.usageMetadata) {
+        usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0);
+        // A watched video counts as VIDEO and AUDIO input tokens (part of promptTokenCount).
+        const media = (j.usageMetadata.promptTokensDetails ?? []).filter((d: any) => d?.modality === 'VIDEO' || d?.modality === 'AUDIO');
+        if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
+      }
       const fr = j.candidates?.[0]?.finishReason;
       if (fr === 'MAX_TOKENS') usage.stop = 'length';
       else if (fr && fr !== 'STOP' && fr !== 'FINISH_REASON_UNSPECIFIED') usage.stop = 'blocked';
@@ -427,7 +465,7 @@ Deno.serve(async (req) => {
   if (!res.ok || !res.body) {
     clearTimeout(timer);
     const text = await res.text().catch(() => '');
-    return json(502, { error: failKind(res.status, text), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+    return json(502, { error: failKind(res.status, text, hasVideo(b.messages)), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
   }
 
   const enc = new TextEncoder();
