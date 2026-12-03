@@ -8,7 +8,7 @@
 // message content either text or a list of parts: { type: "text", text }, { type: "image",
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
 // provider in its own format and are not kept (Gary, 03/12/26). Then the
-// signed-in user's JWT (verify_jwt on). Only Gary's user id is allowed. The function calls
+// signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
 // Or POST { action: "models", provider } to list the provider's live model ids, so the page

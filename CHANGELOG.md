@@ -11,7 +11,7 @@ What changed in each version, newest first. Each heading gives the version, the 
 - Nothing is remembered after the window closes: the AI picks, theme and group setup now last for the tab only, and older saved picks are cleared. A new window always starts at the defaults.
 - The header line shows today's date and the time now, updating each minute, and who is signed in.
 - Database (migration 0003): table ac.members lists the two sign-ins; ac_me tells the page who is signed in; the usage and price functions admit the members; Gary's 15 earlier usage rows moved to his new sign-in, so his month carries over.
-- ac-chat admits only the two aichat sign-ins (deployed with this release).
+- ac-chat admits only the two aichat sign-ins (deployed 03/12/26 as Supabase version 10).
 
 ## v0.8.2, 03/12/26 1242 hrs
 - Prices of the picked models checked against the five providers' pricing pages on 03/12/26 (fortnightly scheduled run).
