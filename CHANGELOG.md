@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.3.0, 03/12/26 0912 hrs
+- File, Photo and Camera buttons above the message box attach photos, PDFs (up to 8 MB) and plain-text files to a message. Photos are shrunk to 1568 px on the long edge; on a PC, Camera uses the webcam. Word and Excel files are refused with a note to save them as PDF.
+- Claude, ChatGPT and Gemini see photos and PDFs; Qwen sees photos on its vision models; DeepSeek gets text only. When an AI cannot see an attachment, the page says so before you send and under the reply, and the AI is told what was attached. Text files go to every AI as text.
+- Context: type background or load a .md file; every AI in the chat reads it before your messages, for the whole chat.
+- Save chat downloads the whole chat, with the context, as a Markdown file made in the browser.
+- Qwen's vision models now show in its model list. A model that cannot read images says so in plain words.
+- ac-chat v4: passes photos and PDFs to each provider in its own format, keeps nothing, and takes up to 200 000 characters of system text for the context.
+
 ## v0.2.2, 03/12/26 0140 hrs
 - A Gemini model that is not on the free tier at all (Google answers "limit: 0", for example gemini-4-neon) now says billing is needed for it, instead of "used up for today", and is marked "(not available)" in the picker.
 - gemini-4-argon (closed to new keys) is replaced in Gemini's suggestions by gemini-4-carbon, which Google names as its successor. No price on file for carbon yet.

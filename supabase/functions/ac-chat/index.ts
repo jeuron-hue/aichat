@@ -141,7 +141,7 @@ function validate(b: any): string | null {
   if (!b || typeof b !== 'object') return 'body must be JSON';
   if (!(b.provider in SECRET)) return 'unknown provider';
   if (typeof b.model !== 'string' || !/^[A-Za-z0-9._:\-\/]{1,100}$/.test(b.model)) return 'bad model id';
-  if (b.system != null && (typeof b.system !== 'string' || b.system.length > 20_000)) return 'bad system text';
+  if (b.system != null && (typeof b.system !== 'string' || b.system.length > 200_000)) return 'bad system text';
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
   let total = 0, data = 0;
   const takes = TAKES[b.provider as Provider];

@@ -95,6 +95,10 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 .usage-btn{font-size:13px;border-color:var(--line-strong)}
 .usage-btn .key{color:var(--accent);font-weight:500}
 .usage{border-bottom:1px solid var(--line);background:var(--paper-raised);padding:var(--space-3) var(--space-4)}
+.ctx{border-bottom:1px solid var(--line);background:var(--paper-raised);padding:var(--space-3) var(--space-4);display:flex;flex-direction:column;gap:var(--space-2)}
+.ctx textarea{width:100%;min-height:120px;max-height:40vh;padding:var(--space-2);resize:vertical;line-height:20px;font-size:14px}
+.ctx .row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+#ctx-btn[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
 .usage-scroll{overflow-x:auto}
 .lb-table{border-collapse:collapse;font-size:13px;min-width:100%}
 .lb-table th,.lb-table td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -223,9 +227,21 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
       <button type="button" class="quiet" id="drop2">Remove</button>
     </div>
     <span style="flex:1"></span>
+    <button type="button" id="ctx-btn" aria-expanded="false" aria-controls="ctx" aria-pressed="false">Context</button>
     <button type="button" class="usage-btn mono" id="usage-btn" aria-expanded="false" aria-controls="usage">Usage</button>
+    <button type="button" class="quiet" id="save">Save chat</button>
     <button type="button" class="quiet" id="newchat">New chat</button>
   </div>
+  <section class="ctx" id="ctx" hidden aria-label="Context for the AIs">
+    <label for="ctx-text" class="small">Context: background the AI reads before your first message, and keeps for the whole chat (both AIs when two are in). Type it, or load a .md or .txt file. Kept in this tab only.</label>
+    <textarea id="ctx-text" placeholder="For example: I am a process chemist. Answer in short plain English, SI units."></textarea>
+    <div class="row">
+      <button type="button" id="ctx-load">Load .md file</button>
+      <input type="file" id="ctx-file" hidden accept=".md,.markdown,.txt,text/markdown,text/plain">
+      <button type="button" class="quiet" id="ctx-clear">Clear</button>
+      <span class="small" id="ctx-note" role="status"></span>
+    </div>
+  </section>
   <section class="usage" id="usage" hidden aria-label="Usage and estimated cost">
     <div class="usage-scroll">
       <table class="lb-table" id="usage-table">
@@ -347,6 +363,7 @@ function explain(kind, prov, model) {
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
       if (prov === 'qwen') return `Qwen's free quota for ${model || 'this model'} is used up. Qwen's free quota is per model and does not refill: pick another Qwen model, or turn off "free tier only" in Model Studio to pay per use.`;
       return `${n}'s free quota is used up. Pick another model, or add billing on ${n}'s developer site.`;
+    case 'no_vision': return `${model || 'This model'} cannot read photos or files. Pick another ${n} model${prov === 'qwen' ? ' (a qwen-vl one reads photos)' : ''}, or send text only.`;
     case 'not_free': return `${model || 'This model'} is not on ${n}'s free tier, so it will not answer until billing is turned on for this key. Pick another model.`;
     case 'rate_limit': return `${n} is limiting requests just now. Wait a minute, then press Retry.`;
     case 'model_not_found': return `${n} does not offer the model ${model}, or this key cannot use it. Pick another model.`;
@@ -689,8 +706,14 @@ function names() {
 const otherAi = (me, e) => e.slot === me.slot && (e.prov !== me.prov || e.model !== me.model);
 const label = (e) => `[${PROVIDERS[e.prov] ? PROVIDERS[e.prov].name : e.prov}, ${e.model}]`;
 
+const MAX_CONTEXT = 150_000; // characters; ac-chat takes up to 200 000 of system text
+const contextText = () => $('ctx-text').value.trim();
+
 function systemFor(me, upto, who) {
   const parts = [];
+  // Gary's context (typed or a .md file) comes first, for every AI in the chat.
+  const ctx = contextText();
+  if (ctx) parts.push(`Context from Gary for this chat:\n\n${ctx}`);
   if (two && mode === 'relay') {
     const slot = me.slot, myName = who[slot], other = who[slot === 1 ? 2 : 1];
     parts.push(`You are ${myName}, taking part in a three-way chat with Gary (the user) and another AI, ${other}. ` +
@@ -1025,7 +1048,7 @@ $('usage-btn').addEventListener('click', () => {
 });
 
 function newAi(slot, who, relay) {
-  const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), name: who[slot], text: '', state: 'waiting', relay };
+  const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), name: who[slot], text: '', state: 'waiting', relay, at: Date.now() };
   log.push(e);
   return e;
 }
@@ -1034,11 +1057,12 @@ async function send() {
   const text = $('input').value.trim();
   if ((!text && !pending.length) || busy()) return;
   if (!modelOf(1) || (two && !modelOf(2))) { $('input').placeholder = 'Type a model id first'; return; }
+  if (contextText().length > MAX_CONTEXT) { $('ctx').hidden = false; renderCtx(); return; }
   $('input').value = ''; grow();
   const who = names();
   const atts = pending; pending = [];
   $('attach-note').dataset.err = ''; renderTray();
-  log.push({ kind: 'user', text, atts });
+  log.push({ kind: 'user', text, atts, at: Date.now() });
   addUserBubble(text, atts);
   if (!two) {
     const upto = log.length;
@@ -1102,6 +1126,68 @@ $('input').addEventListener('keydown', (ev) => {
 });
 window.addEventListener('beforeunload', (ev) => { if (hasChat()) { ev.preventDefault(); ev.returnValue = ''; } });
 
+// ---------- context (Gary, 03/12/26): typed text or a .md file, kept in this tab only ----------
+function renderCtx() {
+  const n = contextText().length;
+  $('ctx-btn').setAttribute('aria-pressed', String(n > 0));
+  $('ctx-btn').textContent = n ? 'Context ✓' : 'Context';
+  const over = n > MAX_CONTEXT;
+  $('ctx-note').textContent = over ? `Too long: ${n.toLocaleString('en-GB')} characters, up to 150 000. Shorten it before sending.`
+    : n ? `${n.toLocaleString('en-GB')} characters, about ${Math.ceil(n / 4).toLocaleString('en-GB')} tokens, sent with every message.` : '';
+}
+$('ctx-btn').addEventListener('click', () => {
+  const open = $('ctx').hidden;
+  $('ctx').hidden = !open; $('ctx-btn').setAttribute('aria-expanded', String(open));
+  if (open) $('ctx-text').focus();
+});
+$('ctx-text').addEventListener('input', renderCtx);
+$('ctx-load').addEventListener('click', () => $('ctx-file').click());
+$('ctx-file').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  const text = await f.text();
+  const cur = $('ctx-text').value.trim();
+  $('ctx-text').value = cur ? `${cur}\n\n${text}` : text;
+  renderCtx();
+  if (contextText().length <= MAX_CONTEXT) $('ctx-note').textContent = `Loaded ${f.name}. ` + $('ctx-note').textContent;
+});
+$('ctx-clear').addEventListener('click', () => { $('ctx-text').value = ''; renderCtx(); });
+
+// ---------- Save chat (Gary, 03/12/26): the whole chat as a .md file, made in this browser ----------
+const p2 = (x) => String(x).padStart(2, '0');
+const when = (t) => { const d = new Date(t); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${p2(d.getHours())}${p2(d.getMinutes())} hrs`; };
+function chatMarkdown() {
+  const out = [`# AI chat, ${when(Date.now())}`, ''];
+  const ctx = contextText();
+  if (ctx) out.push('## Context', '', ctx, '');
+  out.push('## Chat', '');
+  for (const e of log) {
+    if (e.kind === 'user') {
+      out.push(`### Gary · ${when(e.at)}`, '');
+      if (e.atts && e.atts.length) out.push(`_Attached: ${e.atts.map((a) => a.name).join(', ')}_`, '');
+      if (e.text) out.push(e.text, '');
+      continue;
+    }
+    const head = `### ${e.name} (${e.model})${e.at ? ' · ' + when(e.at) : ''}`;
+    out.push(head, '');
+    if (e.text) out.push(e.text, '');
+    if (e.state === 'stopped') out.push('_Stopped._', '');
+    if (e.state === 'error') out.push(`_Failed: ${e.error}_`, '');
+    if (e.attNote || e.note) out.push(`_${[e.attNote, e.note].filter(Boolean).join(' ')}_`, '');
+  }
+  return out.join('\n');
+}
+$('save').addEventListener('click', () => {
+  if (!hasChat()) return;
+  const d = new Date();
+  const name = `aichat-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`;
+  const url = URL.createObjectURL(new Blob([chatMarkdown()], { type: 'text/markdown;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+});
+
+renderCtx();
 renderSlots();
 renderAuth();
 </script>

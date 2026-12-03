@@ -285,9 +285,30 @@ const server = http.createServer((req, res) => {
   ok('Camera with no webcam says so plainly');
   await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
 
+  // context: typed and from a .md file, sent before the chat to every AI (Gary, 03/12/26)
+  await page.click('#ctx-btn');
+  await page.fill('#ctx-text', 'Be brief.');
+  await page.setInputFiles('#ctx-file', { name: 'rules.md', mimeType: 'text/markdown', buffer: Buffer.from('# Rules\nSI units.') });
+  await page.waitForFunction(() => /Loaded rules\.md/.test(document.getElementById('ctx-note').textContent));
+  assert.equal(await page.inputValue('#ctx-text'), 'Be brief.\n\n# Rules\nSI units.');
+  assert.equal(await page.textContent('#ctx-btn'), 'Context ✓');
+  await say('with context');
+  assert.ok(seen.filter((b) => b.messages).at(-1).system.startsWith('Context from Gary for this chat:\n\nBe brief.\n\n# Rules\nSI units.\n\n'));
+  ok('context typed and loaded from a .md file reaches the AI as its system text');
+
+  // Save chat: the whole chat as a .md download, made in the browser
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  assert.match(dl.suggestedFilename(), /^aichat-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
+  const saved = fs.readFileSync(await dl.path(), 'utf8');
+  assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Context\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
+  assert.match(saved, /### Gary · \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n_Attached: dot\.png, spec\.pdf, notes\.txt_\n\nwhat is in these\?/);
+  assert.match(saved, /### DeepSeek \(deepseek-flash\) · [^\n]+\n\n[^\n]+\n\n_DeepSeek cannot see dot2\.png, so it got your text only\._/);
+  assert.match(saved, /_Failed: /);
+  ok('Save chat downloads the whole chat as Markdown, with context, attachments named and failures noted');
+
   // nothing about the chat stored in the browser
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
-  assert.ok(!/hello one|both of you|discuss X|heard|iVBORw0|secret notes|spec\.pdf/.test(stored), 'chat text in storage');
+  assert.ok(!/hello one|both of you|discuss X|heard|iVBORw0|secret notes|spec\.pdf|Be brief/.test(stored), 'chat text in storage');
   ok('no chat text in localStorage or sessionStorage');
 
   // new chat clears
