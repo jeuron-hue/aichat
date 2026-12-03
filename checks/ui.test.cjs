@@ -245,9 +245,70 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.inputValue('#model1'), 'qwen4-max'); assert.equal(await page.isVisible('#custom1'), false);
   ok('no key for a provider: suggested ids still offered');
 
+  // attachments: files, photos, camera (Gary, 03/12/26)
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await page.setInputFiles('#pick-photo', { name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
+  await page.setInputFiles('#pick-file', [
+    { name: 'spec.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('secret notes line') },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('#tray .att').length === 3);
+  ok('photo, PDF and text file show in the tray before sending');
+  await page.setInputFiles('#pick-file', { name: 'report.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') });
+  await page.waitForFunction(() => /Cannot attach report\.docx/.test(document.getElementById('attach-note').textContent));
+  assert.equal(await page.locator('#tray .att').count(), 3);
+  ok('a Word file is refused with a plain reason');
+  await say('what is in these?');
+  let att = seen.filter((b) => b.messages).at(-1).messages.at(-1).content;
+  assert.equal(att[0].type, 'text'); assert.match(att[0].text, /^what is in these\?\n\n\[File notes\.txt\]\nsecret notes line\n\[End of notes\.txt\]$/);
+  assert.deepEqual(att.slice(1), [{ type: 'image', mime: 'image/png', data: PNG }, { type: 'pdf', name: 'spec.pdf', data: Buffer.from('%PDF-1.4 test').toString('base64') }]);
+  assert.equal(await page.locator('#tray .att').count(), 0);
+  assert.equal(await page.locator('.turn-user').last().locator('img').count(), 1);
+  assert.match(await page.locator('.turn-user').last().textContent(), /spec\.pdf.*notes\.txt.*what is in these/);
+  ok('Claude gets the photo and PDF as parts and the text file inline; the message shows them');
+  await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-flash');
+  await page.setInputFiles('#pick-photo', { name: 'dot2.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
+  await page.waitForFunction(() => /DeepSeek cannot see dot2\.png; it will get your text only/.test(document.getElementById('attach-note').textContent));
+  ok('before sending, the page warns that DeepSeek cannot see the photo');
+  await say('and this one?');
+  const ds = seen.filter((b) => b.messages).at(-1).messages;
+  assert.ok(ds.every((m) => typeof m.content === 'string'), 'DeepSeek gets text only');
+  assert.match(ds.at(-1).content, /\[Gary attached dot2\.png \(photo\), which you cannot see here\.\]/);
+  const first = ds.find((m) => m.content.startsWith('what is in these?'));
+  assert.ok(first && /\[Gary attached dot\.png \(photo\)/.test(first.content) && /\[Gary attached spec\.pdf \(PDF\)/.test(first.content) && /\[File notes\.txt\]\nsecret notes line/.test(first.content), 'earlier turn: text file kept, photo and PDF named');
+  assert.match(await page.locator('.reply').last().locator('.notebox').textContent(), /DeepSeek cannot see dot2\.png, so it got your text only/);
+  ok('DeepSeek gets text only, told what it cannot see, and the reply says so');
+  await page.click('#att-cam');
+  await page.waitForFunction(() => /No camera found/.test(document.getElementById('attach-note').textContent));
+  ok('Camera with no webcam says so plainly');
+  await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
+
+  // context: typed and from a .md file, sent before the chat to every AI (Gary, 03/12/26)
+  await page.click('#ctx-btn');
+  await page.fill('#ctx-text', 'Be brief.');
+  await page.setInputFiles('#ctx-file', { name: 'rules.md', mimeType: 'text/markdown', buffer: Buffer.from('# Rules\nSI units.') });
+  await page.waitForFunction(() => /Loaded rules\.md/.test(document.getElementById('ctx-note').textContent));
+  assert.equal(await page.inputValue('#ctx-text'), 'Be brief.\n\n# Rules\nSI units.');
+  assert.equal(await page.textContent('#ctx-btn'), 'Context ✓');
+  await say('with context');
+  assert.ok(seen.filter((b) => b.messages).at(-1).system.startsWith('Context from Gary for this chat:\n\nBe brief.\n\n# Rules\nSI units.\n\n'));
+  ok('context typed and loaded from a .md file reaches the AI as its system text');
+
+  // Save chat: the whole chat as a .md download, made in the browser
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  assert.match(dl.suggestedFilename(), /^aichat-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
+  const saved = fs.readFileSync(await dl.path(), 'utf8');
+  assert.match(saved, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Context\n\nBe brief\.\n\n# Rules\nSI units\.\n\n## Chat\n/);
+  assert.match(saved, /### Gary · \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n_Attached: dot\.png, spec\.pdf, notes\.txt_\n\nwhat is in these\?/);
+  assert.match(saved, /### DeepSeek \(deepseek-flash\) · [^\n]+\n\n[^\n]+\n\n_DeepSeek cannot see dot2\.png, so it got your text only\._/);
+  assert.match(saved, /_Failed: /);
+  ok('Save chat downloads the whole chat as Markdown, with context, attachments named and failures noted');
+
   // nothing about the chat stored in the browser
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
-  assert.ok(!/hello one|both of you|discuss X|heard/.test(stored), 'chat text in storage');
+  assert.ok(!/hello one|both of you|discuss X|heard|iVBORw0|secret notes|spec\.pdf|Be brief/.test(stored), 'chat text in storage');
   ok('no chat text in localStorage or sessionStorage');
 
   // new chat clears

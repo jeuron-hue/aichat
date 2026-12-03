@@ -34,6 +34,24 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 
 To change or revoke a key, edit or delete the secret, and revoke the old key on the provider's site.
 
+## Files, photos and camera
+
+File, Photo and Camera (above the message box) attach things to your next message: photos (shrunk to 1568 px on the long edge), PDFs up to 8 MB, and plain-text files (.txt, .md, .csv, code). Word and Excel files: save as PDF first. On a phone, Camera opens the phone's camera; on a PC it uses the webcam.
+
+| AI | Photos | PDFs | Text files |
+|---|---|---|---|
+| Claude, ChatGPT, Gemini | yes | yes | yes |
+| Qwen | vision models only (qwen-vl and the like) | no | yes |
+| DeepSeek | no | no | yes |
+
+When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
+
+## Context and Save chat
+
+Context: type background, or load a .md file, and every AI in the chat reads it before your messages (as its system text), for the whole chat. It stays until you clear it or close the tab; New chat keeps it.
+
+Save chat downloads the whole chat, context included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
+
 ## How it works
 
 The page (index.html, on GitHub Pages) never sees a key. It sends each message, with the chat so far, to the Edge Function `ac-chat` in the travelboard Supabase project. The function checks you are signed in as Gary, adds the key from its secret, calls the provider and streams the answer back. It stores nothing. See CLAUDE.md for the rules and CHANGELOG.md for the history.

@@ -21,6 +21,8 @@ const FAILS = {
   'g-freemin': { status: 429, body: '{"error":{"code":429,"message":"You exceeded your current quota. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 10","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}]}}', want: 'rate_limit' },
   'g-paidmin': { status: 429, body: '{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"violations":[{"quotaId":"GenerateContentInputTokensPerModelPerMinute"}]}]}}', want: 'rate_limit' },
   'q-free': { status: 403, body: '{"error":{"code":"AllocationQuota.FreeTierOnly","message":"The free tier of the model has been exhausted. If you wish to continue access the model on a paid basis, please disable the \\"use free tier only\\" mode in the management console."}}', want: 'free_quota' },
+  'o-novision': { status: 400, body: '{"error":{"message":"Invalid content type. image_url is only supported by certain models.","type":"invalid_request_error"}}', want: 'no_vision' },
+  'q-novision': { status: 400, body: '{"error":{"code":"invalid_parameter_error","message":"The model does not support image input."}}', want: 'no_vision' },
   'q-arrear': { status: 400, body: '{"code":"Arrearage","message":"Access denied, please make sure your account is in good standing."}', want: 'no_credit' },
   'o-404': { status: 404, body: '{"error":{"message":"The model `x` does not exist or you do not have access to it.","code":"model_not_found"}}', want: 'model_not_found' },
   'g-404': { status: 404, body: '{"error":{"code":404,"message":"models/x is not found for API version v1beta","status":"NOT_FOUND"}}', want: 'model_not_found' },
@@ -114,6 +116,44 @@ for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max
   assert.equal(calls[0].body.messages[0].role, 'system');
 }
 ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
+
+// attachments: each provider gets images and PDFs in its own shape (Gary, 03/12/26)
+const IMG = { type: 'image', mime: 'image/jpeg', data: 'AAAA' }, PDF = { type: 'pdf', name: 'spec.pdf', data: 'JVBERg==' };
+const withAtt = [{ role: 'user', content: [{ type: 'text', text: 'look' }, IMG, PDF] }, { role: 'assistant', content: 'seen' }, { role: 'user', content: 'and?' }];
+calls.length = 0;
+await lines(await post({ provider: 'anthropic', model: 'claude-opus-5-5', messages: withAtt }));
+assert.deepEqual(calls[0].body.messages[0].content, [
+  { type: 'text', text: 'look' },
+  { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } },
+  { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERg==' }, title: 'spec.pdf' }]);
+assert.equal(calls[0].body.messages[2].content, 'and?');
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', messages: withAtt }));
+assert.deepEqual(calls[0].body.contents[0].parts, [{ text: 'look' }, { inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }, { inlineData: { mimeType: 'application/pdf', data: 'JVBERg==' } }]);
+calls.length = 0;
+await lines(await post({ provider: 'openai', model: 'gpt-6-luna', messages: withAtt }));
+assert.deepEqual(calls[0].body.messages[0].content, [{ type: 'text', text: 'look' },
+  { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+  { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERg==' } }]);
+ok('images and PDFs reach Claude, Gemini and ChatGPT in each one\'s format');
+calls.length = 0;
+await lines(await post({ provider: 'qwen', model: 'qwen-vl-max', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }, IMG] }] }));
+assert.equal(calls[0].body.messages[0].content[1].image_url.url, 'data:image/jpeg;base64,AAAA');
+let refused = await post({ provider: 'qwen', model: 'qwen-vl-max', messages: [{ role: 'user', content: [PDF] }] });
+assert.equal(refused.status, 400); assert.match((await refused.json()).message, /qwen does not take PDFs/);
+refused = await post({ provider: 'deepseek', model: 'deepseek-flash', messages: [{ role: 'user', content: [IMG] }] });
+assert.equal(refused.status, 400); assert.match((await refused.json()).message, /deepseek does not take images/);
+refused = await post({ provider: 'openai', model: 'gpt-6-luna', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/heic', data: 'AAAA' }] }] });
+assert.equal(refused.status, 400);
+refused = await post({ provider: 'openai', model: 'gpt-6-luna', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'not base64!' }] }] });
+assert.equal(refused.status, 400);
+refused = await post({ provider: 'openai', model: 'gpt-6-luna', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'A'.repeat(14_000_004) }] }] });
+assert.equal(refused.status, 400); assert.match((await refused.json()).message, /too large/);
+ok('Qwen takes images only, DeepSeek text only; bad or oversized attachments refused');
+calls.length = 0;
+await lines(await post({ provider: 'anthropic', model: 'claude-opus-5-5', messages: [{ role: 'user', content: [IMG] }, { role: 'user', content: 'and this' }] }));
+assert.deepEqual(calls[0].body.messages[0].content.map((x) => x.type), ['image', 'text']);
+ok('merged user turns keep their attachments, with no blank text blocks for Claude');
 
 const bad = await post({ provider: 'anthropic', model: 'bad', messages: msgs });
 assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: model: bad/); ok('provider error message passed on');
