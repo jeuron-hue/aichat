@@ -6,7 +6,19 @@ Sign in with your travelboard login. Nothing you or the AIs write is saved: the 
 
 ## Usage and cost
 
-The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from list prices noted in the page, so treat them as estimates. The provider's own billing page shows the real charge.
+The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from the prices in Prices, so treat them as estimates. The provider's own billing page shows the real charge.
+
+### Keeping prices current
+
+API prices change, so the usage panel has a Prices section below the table: one row per model, with its input and output price in US$ per million tokens, the date it was set, and a link to that provider's pricing page.
+
+1. Open the usage panel (the Usage button, or Usage in the ⋯ menu on a phone) and scroll to Prices. Find a model by typing part of its name.
+2. Check the price on the provider's page (Pricing link), type the input and output figures, and press Save (or Enter). Saving stamps today's date and every total, this month's included, follows at once. Use 0 for a free model; it shows as "free".
+3. Reset to default removes your price, so the list price built into the page applies again.
+
+Models with no price at all sit at the top, marked "no price". A price over 45 days old shows in amber. The usage panel says "Prices as of" the oldest price behind this month's models; when that is over 45 days old it says so, and the Usage button (or the ⋯ menu on a phone) gets an amber dot until you update the prices.
+
+Your prices are kept in Supabase (table `ac.prices`), so they follow you to any PC. They are prices only, never chat text.
 
 ## Putting in your API keys (once per provider)
 

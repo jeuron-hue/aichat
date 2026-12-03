@@ -77,7 +77,8 @@ check(fn.includes("new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147'])"), 'ac-chat
 check(/verify_jwt on/.test(fn), 'ac-chat header records verify_jwt on');
 check(!/createClient|\.from\(|\.rpc\(/.test(fn), 'ac-chat uses no Supabase client');
 const pageRpcs = [...html.matchAll(/sb\.rpc\('([a-z_]+)'/g)].map((m) => m[1]);
-check(pageRpcs.length === 1 && pageRpcs[0] === 'ac_usage_summary', 'page reads only ac_usage_summary from the database');
+const PAGE_RPCS = ['ac_usage_summary', 'ac_prices_get', 'ac_prices_set', 'ac_prices_reset'];
+check(pageRpcs.length > 0 && pageRpcs.every((r) => PAGE_RPCS.includes(r)), 'page calls only ac_usage_summary and the ac_prices_* functions in the database');
 // migrations: guests in travelboard's project, so only ac objects (aichat CLAUDE.md rule 3)
 for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   const sql = read(f).replace(/--.*$/gm, '');
@@ -85,7 +86,12 @@ for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   const okObj = ([k, n]) => (k === 'schema' && n === 'ac') || (k === 'table' && n.startsWith('ac.')) || (k === 'function' && n.startsWith('public.ac_')) || (k === 'index' && n.startsWith('usage_'));
   check(made.length > 0 && made.every(okObj), `${f} creates only ac objects`);
   check(!/\b(drop|alter\s+table\s+(?!ac\.)|grant\s+[^;]*\bto\s+anon)\b/i.test(sql) || !/drop|to anon/i.test(sql), `${f} drops nothing and grants nothing to anon`);
-  check(/40d3790a-88d0-44f5-8425-2cedbaa6a147/.test(sql) && /security definer/i.test(sql) && /revoke all on ac\.usage from public, anon, authenticated/.test(sql), `${f}: table closed, definer functions admit only Gary`);
+  const tables = made.filter(([k]) => k === 'table').map(([, n]) => n);
+  const closed = tables.every((t) => new RegExp('revoke all on ' + t.replace('.', '\\.') + ' from public, anon, authenticated').test(sql) && new RegExp('alter table ' + t.replace('.', '\\.') + ' enable row level security').test(sql));
+  const fns = made.filter(([k]) => k === 'function').map(([, n]) => n);
+  const gated = fns.every((n) => new RegExp('revoke all on function ' + n.replace('.', '\\.') + '\\([^)]*\\) from public, anon').test(sql) && new RegExp('grant execute on function ' + n.replace('.', '\\.') + '\\([^)]*\\) to authenticated').test(sql));
+  const gary = (sql.match(/40d3790a-88d0-44f5-8425-2cedbaa6a147/g) || []).length;
+  check(/^\s*begin;/m.test(sql) && /^\s*commit;/m.test(sql) && closed && gated && gary >= fns.length && (sql.match(/security definer/gi) || []).length === fns.length, `${f}: one transaction, tables closed with RLS on, definer functions admit only Gary`);
 }
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
