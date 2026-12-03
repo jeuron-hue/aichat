@@ -60,6 +60,9 @@ function mockFn(body, res) {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
     return res.end(line({ t: 'I watched it: three steps.' }) + line({ done: true, usage: { in: 60000, out: 50, video: 57000 } }));
   }
+  // OpenAI without a verified organisation refuses reasoning summaries (v0.13.0)
+  if (body.model === 'gpt-6-unverified' && body.reasoning_summary !== false) { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'needs_verification', status: 400, message: 'openai answered 400: Your organization must be verified to generate reasoning summaries.' })); }
+  if (body.model === 'gpt-6-unverified') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ t: 'Fine.' }) + line({ other: 'reasoning it did not show (321 tokens)' }) + line({ done: true, usage: { in: 5, out: 330 } })); }
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
   if (body.model === 'gw') { res.writeHead(546, { 'content-type': 'text/plain' }); return res.end('WORKER_LIMIT'); }
   if (body.model === 'empty') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ done: true, usage: {} }) + '\n'); }
@@ -291,6 +294,30 @@ const server = http.createServer((req, res) => {
   await page.click('#chip1-btn'); assert.ok(await page.isVisible('#prov1'));
   await page.keyboard.press('Escape'); assert.equal(await page.isVisible('#prov1'), false);
   ok('AI 1 chip shows its tile, name and model, and opens the provider and model choice');
+  // Thinking (v0.13.0): each model lists only the levels it takes, starting on its default
+  b = seen.filter((s) => !s.action).at(-1);
+  assert.deepEqual([b.thinking, b.max_tokens], ['medium', 12000], 'Opus 5.5 sends its default, with room to think');
+  assert.match(await page.textContent('#chip1-btn'), /claude-opus-5-5\s*thinking medium/);
+  await pk(1);
+  assert.deepEqual(await page.$$eval('#think1 option', (os) => os.map((o) => o.textContent)), ['Low', 'Medium (default)', 'High', 'Extra high', 'Max']);
+  assert.match(await page.textContent('#thinknote1'), /billed as output.*cannot turn thinking off/);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-thinking-picker.png') });
+  await page.selectOption('#think1', 'high');
+  assert.match(await page.textContent('#chip1-btn'), /thinking high/);
+  await page.selectOption('#model1', 'claude-sonnet-5-5');
+  assert.deepEqual(await page.$$eval('#think1 option', (os) => os.map((o) => o.value)), ['off', 'low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(await page.inputValue('#think1'), 'high');
+  await page.selectOption('#think1', 'off');
+  assert.match(await page.textContent('#chip1-btn'), /thinking off/);
+  await page.selectOption('#model1', '__more__'); await page.selectOption('#more1', 'claude-mystery-9');
+  assert.equal(await page.isVisible('#think1'), false);
+  assert.match(await page.textContent('#thinknote1'), /its own default/);
+  assert.doesNotMatch(await page.textContent('#chip1-btn'), /thinking/);
+  await page.selectOption('#model1', 'claude-opus-5-5');
+  assert.equal(await page.inputValue('#think1'), 'high', 'each model keeps its own level for the tab');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('ac-think1-anthropic:claude-sonnet-5-5')), 'off');
+  await page.keyboard.press('Escape');
+  ok('Thinking: only the levels a model takes, its default marked, Off only where allowed, kept per model for the tab');
   // side by side
   await page.click('#add2');
   assert.equal(await page.getAttribute('#input', 'placeholder'), 'Message both AIs');
@@ -304,6 +331,9 @@ const server = http.createServer((req, res) => {
   const sent = seen.slice(before).filter((s) => !s.action);
   const gpt = sent.find((s) => s.provider === 'openai');
   assert.deepEqual(gpt.messages.map((m) => m.role), ['user', 'user', 'user']); // never sees Claude's replies
+  const cl = sent.find((s) => s.provider === 'anthropic');
+  assert.deepEqual([cl.thinking, cl.max_tokens, gpt.thinking, gpt.max_tokens], ['high', 16000, 'medium', 12000]);
+  assert.match(await page.locator('.pair .reply').first().locator('.meta').textContent(), /^thinking high · /);
   assert.equal(await page.$$eval('.pair', (e) => e.length), 1);
   ok('side by side: both answer, each sees only its own replies');
   const grid = await page.$eval('.pair', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
@@ -363,6 +393,16 @@ const server = http.createServer((req, res) => {
   r = await lastReplies(1);
   assert.equal(r[0].status, 'Failed'); assert.match(r[0].err, /no such model/);
   ok('a provider error shows as Failed with its message');
+  await pk(1); await page.fill('#custom1', 'gpt-6-unverified'); await page.press('#custom1', 'Tab');
+  await say('think aloud');
+  r = await lastReplies(1);
+  assert.equal(r[0].status, 'Failed'); assert.match(r[0].err, /verified organisations.*Press Retry/);
+  await page.locator('.reply').last().locator('.retry').click(); await page.waitForTimeout(50); await idle();
+  r = await lastReplies(1);
+  assert.match(r[0].body, /Fine\./);
+  assert.match(await page.locator('.reply').last().locator('.notebox').textContent(), /reasoning it did not show \(321 tokens\).*billed/);
+  assert.equal(seen.filter((s) => s.model === 'gpt-6-unverified').at(-1).reasoning_summary, false);
+  ok('ChatGPT without a verified organisation: says why, Retry goes on without summaries, and the hidden reasoning is named');
 
   // every failure says which AI failed and why, in plain words (Gary, 03/12/26)
   const cases = [
@@ -797,7 +837,10 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent));
   const gcalls = seen.slice(g0).filter((b) => b.system && /group chat/.test(b.system));
   assert.deepEqual(gcalls.map((b) => b.model), ['claude-haiku-5-5', 'credit', 'passer', 'claude-haiku-5-5', 'passer']);
-  assert.ok(gcalls.every((b) => !/fenced code block/.test(b.system) && b.max_tokens === 4000));
+  assert.ok(gcalls.every((b) => !/fenced code block/.test(b.system)));
+  // Thinking (v0.13.0): a member with known levels sends its default, with more reply room;
+  // one with none sends nothing and keeps 4,000.
+  assert.deepEqual(gcalls.map((b) => [b.thinking, b.max_tokens]), [['medium', 12000], [undefined, 4000], [undefined, 4000], ['medium', 12000], [undefined, 4000]]);
   assert.match(gcalls[0].messages[0].content, /This is a group chat called "Solvent club"\.[\s\S]*Group notice: Topic: drying THF\. Argue\.[\s\S]*at most 50 characters/);
   assert.deepEqual(gcalls[3].messages.map((m) => m.role), ['user', 'assistant', 'user']);
   const gt = await page.$$eval('#glog > *', (els) => els.filter((e) => !e.hidden).map((e) => e.className + ':' + e.textContent.replace(/\s+/g, ' ').trim()));
@@ -821,6 +864,8 @@ const server = http.createServer((req, res) => {
   // both chats stay alive; the toggle shows a background run
   await page.click('#g-members-head').catch(() => {});
   await page.click('#gsetup-btn'); await page.click('#g-members .gs-mem >> nth=0');
+  assert.deepEqual(await page.$$eval('#g-members .f-think option', (os) => os.map((o) => o.textContent)), ['Off', 'Low', 'Medium (default)', 'High', 'Extra high', 'Max']);
+  await page.locator('#gsetup').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-thinking.png') });
   await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'slowg'); await page.press('#g-members .f-custom', 'Tab');
   await page.click('#gsetup-close');
   await page.click('#gbar-btn'); // 2 more rounds

@@ -142,6 +142,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .chip-name{font-size:13.5px;font-weight:600}
 .chip-model{font:400 11.5px/1 var(--font-mono);color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .chip-main > svg.ic{color:var(--ink-muted);width:14px;height:14px}
+.chip-think{font:400 11px/1 var(--font-mono);color:var(--ink-muted);white-space:nowrap}
 .chip-warn{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--watch)}
 .chip-warn .dot{background:var(--watch);width:7px;height:7px}
 .chip .x{width:30px;min-height:36px;height:36px;border:0;border-left:1px solid var(--divider);border-radius:0 var(--r-chip) var(--r-chip) 0;color:var(--ink-muted);padding:0}
@@ -162,6 +163,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .picker-head{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
 .picker-note{font-size:13px;line-height:18px;color:var(--fail)}
 .picker-note:empty{display:none}
+.think-note{font-size:12.5px;line-height:17px;color:var(--ink-muted)}
 
 /* panels that open under the header: Instructions and Usage */
 .usage,.ctx{border-bottom:1px solid var(--line);background:var(--row1);padding:var(--space-3) 20px}
@@ -590,6 +592,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <select id="more1" class="mono" aria-label="AI 1: more models" hidden></select>
       <input id="custom1" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 1 model id" hidden>
       <span class="picker-note" id="note1" role="status"></span>
+      <label for="think1" id="thinklbl1">Thinking</label>
+      <select id="think1"></select>
+      <span class="think-note" id="thinknote1"></span>
       <div class="row"><span class="small" id="warn1"></span><button type="button" class="solid" data-close="1">Done</button></div>
     </div>
     <div class="picker" id="pick2" hidden role="dialog" aria-label="AI 2: provider and model">
@@ -601,6 +606,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <select id="more2" class="mono" aria-label="AI 2: more models" hidden></select>
       <input id="custom2" class="custom-id mono" type="text" placeholder="Model id" aria-label="AI 2 model id" hidden>
       <span class="picker-note" id="note2" role="status"></span>
+      <label for="think2" id="thinklbl2">Thinking</label>
+      <select id="think2"></select>
+      <span class="think-note" id="thinknote2"></span>
       <div class="row"><span class="small" id="warn2"></span><button type="button" class="solid" data-close="2">Done</button></div>
     </div>
   </div>
@@ -763,7 +771,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.12.5';
+const APP_VERSION = '0.13.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -904,6 +912,39 @@ const slotTile = (prov, n, same) => tileOf(prov) + (same ? String(n) : '');
 const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
+// Thinking (v0.13.0, Gary 03/12/26): the levels each model takes, from each provider's docs of
+// 03/12/26 (sources in ac-chat). levels: what the picker offers; off: whether thinking can be
+// turned off; dflt: the provider's own default, which the picker starts on and sends ('' when
+// the docs do not name it for these models: "Model default" sends nothing). A model not listed
+// here gets no picker and its provider's default. The level lasts for the tab, like the picks.
+const LEVEL_NAME = { '': 'Model default', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+const L5 = ['low', 'medium', 'high', 'xhigh', 'max'];
+const THINK = [
+  [/^claude-(opus-5-5|fable|mythos)/, { levels: L5, off: false, dflt: 'medium' }],
+  [/^claude-sonnet-5-5/, { levels: L5, off: true, dflt: 'high' }],
+  [/^claude-haiku-5/, { levels: L5, off: true, dflt: 'medium' }],
+  [/^claude-(opus-5|sonnet-5)/, { levels: L5, off: true, dflt: 'high' }],
+  [/^claude-opus-4-[78]/, { levels: L5, off: true, dflt: 'off' }],
+  [/^claude-(opus|sonnet)-4-6/, { levels: ['low', 'medium', 'high', 'max'], off: true, dflt: 'off' }],
+  [/^gpt-6/, { levels: ['low', 'medium', 'high', 'xhigh'], off: false, dflt: 'medium' }],
+  [/^(gpt-5|o[1-9])/, { levels: ['low', 'medium', 'high'], off: false, dflt: 'medium' }],
+  [/^gemini-[4-9]/, { levels: ['low', 'medium', 'high'], off: false, dflt: '' }],
+  [/^gemini-3/, { levels: ['low', 'high'], off: false, dflt: '' }],
+  [/^deepseek/, { levels: ['low', 'high', 'max'], off: true, dflt: 'high' }],
+  [/^qwen(3\.[5-9]|4)(?!.*(vl|omni))/, { levels: ['low', 'medium', 'high'], off: true, dflt: 'high' }],
+  [/ergo/, { levels: L5, off: false, dflt: 'medium' }],
+];
+const thinkOpts = (model) => (THINK.find(([re]) => re.test(model || '')) || [])[1] || null;
+const thinkChoices = (o) => (o ? [...(o.dflt === '' ? [''] : []), ...(o.off ? ['off'] : []), ...o.levels] : []);
+// The level to send for this model: the one picked, if the model takes it, else its default.
+const thinkLevel = (model, picked) => { const o = thinkOpts(model); if (!o) return ''; return thinkChoices(o).includes(picked) ? picked : o.dflt; };
+// A higher level thinks for longer, and thinking counts against the reply room, so the room grows
+// with the level. Off and no picker keep the room the screen had before.
+const THINK_ROOM = { off: 0, minimal: 0, low: 8000, medium: 12000, high: 16000, xhigh: 24000, max: 32000 };
+const roomFor = (lvl, base) => Math.max(base, THINK_ROOM[lvl] || 0);
+// OpenAI shows reasoning summaries only to verified organisations. After it says so once, this
+// tab stops asking (page memory only), and each ChatGPT reply names the reasoning it hid.
+let oaiNoSummary = false;
 const CLIENT_TIMEOUT_MS = 150_000; // ac-chat ends at 140 s; this catches a call that never answers
 
 // Turn a failure kind from ac-chat into a plain sentence naming the AI (Gary, 03/12/26:
@@ -940,7 +981,9 @@ function explain(kind, prov, model) {
     case 'forbidden': return 'This account may not use the chat.';
     case 'bad_request': return 'The chat sent a request the server would not take.';
     case 'empty': return `${n} sent back an empty reply.`;
-    case 'length': return `${n} (${model || 'this model'}) used up its reply room before answering. Pick a lighter model.`;
+    case 'length': return `${n} (${model || 'this model'}) used up its reply room before answering. Pick a lighter model or a lower Thinking level.`;
+    case 'bad_level': return `${n} (${model || 'this model'}) does not take that Thinking level. Pick another level for it, then press Retry. The details below give ${n}'s reason.`;
+    case 'needs_verification': return `OpenAI shows ChatGPT's reasoning summaries only to verified organisations (platform.openai.com, Settings, Organization, Verify). Nothing was charged. ChatGPT goes on without them for the rest of this tab: its reasoning is still billed, and each reply says how many tokens it used. Press Retry to send this message again.`;
     default: return `${n} failed.`;
   }
 }
@@ -1161,6 +1204,7 @@ function fillModels(n) {
   $('custom' + n).hidden = sel.value !== OTHER;
   $('note' + n).textContent = listFail[prov] || '';
   markUnlisted(n);
+  fillThink(n);
   if (chipsReady) renderChips();
 }
 // Models that answered "not found" in this tab. Google still lists some models that a new key
@@ -1208,6 +1252,25 @@ function modelOf(n) {
   const v = $('model' + n).value;
   return v === OTHER ? $('custom' + n).value.trim() : v === MORE ? $('more' + n).value : v;
 }
+// The Thinking list for one slot (v0.13.0): only the levels its model takes, the provider's
+// default marked. A model with no known levels hides the list and keeps its provider's default.
+const thinkKey = (n) => `think${n}-${$('prov' + n).value}:${modelOf(n)}`;
+const thinkOf = (n) => thinkLevel(modelOf(n), store.get(thinkKey(n)));
+function thinkOptionsHtml(model, chosen) {
+  const o = thinkOpts(model);
+  return thinkChoices(o).map((v) => `<option value="${v}"${v === chosen ? ' selected' : ''}>${LEVEL_NAME[v]}${v !== '' && v === o.dflt ? ' (default)' : ''}</option>`).join('');
+}
+function thinkNote(model) {
+  const o = thinkOpts(model);
+  if (!o) return 'No Thinking levels known for this model: it runs at its own default.';
+  return 'Thinking is billed as output: a higher level costs more and takes longer.' + (o.off ? '' : ' This model cannot turn thinking off.');
+}
+function fillThink(n) {
+  const model = modelOf(n), o = thinkOpts(model);
+  $('think' + n).innerHTML = thinkOptionsHtml(model, thinkOf(n));
+  $('think' + n).hidden = $('thinklbl' + n).hidden = !o;
+  $('thinknote' + n).textContent = thinkNote(model);
+}
 function setupSlot(n, defProv) {
   fillProviders($('prov' + n), store.get('prov' + n) || defProv);
   fillModels(n);
@@ -1222,7 +1285,10 @@ function setupSlot(n, defProv) {
   });
   $('more' + n).addEventListener('change', () => { store.set(`model${n}-${$('prov' + n).value}`, modelOf(n)); renderAttachWarn(); renderChips(); });
   $('custom' + n).addEventListener('change', () => store.set(`model${n}-${$('prov' + n).value}`, $('custom' + n).value.trim()));
-  $('custom' + n).addEventListener('input', () => { renderAttachWarn(); renderChips(); });
+  $('custom' + n).addEventListener('input', () => { renderAttachWarn(); renderChips(); fillThink(n); });
+  $('model' + n).addEventListener('change', () => fillThink(n));
+  $('more' + n).addEventListener('change', () => fillThink(n));
+  $('think' + n).addEventListener('change', () => { store.set(thinkKey(n), $('think' + n).value); renderChips(); });
 }
 setupSlot(1, 'anthropic');
 setupSlot(2, 'openai');
@@ -1239,15 +1305,17 @@ const CHEVRON = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d=
 function chipHtml(n) {
   const prov = $('prov' + n).value, p = PROVIDERS[prov], model = modelOf(n) || 'model id?';
   const warn = isBroke(prov, modelOf(n)) ? '<span class="chip-warn"><span class="dot" aria-hidden="true"></span>Out of credit</span>' : '';
-  return { prov, name: p.name, model, warn, html: `<span class="tile ${pv(prov)}" aria-hidden="true">${slotTile(prov, n, sameProv())}</span>` +
-    `<span class="chip-name">${escHtml(p.name)}</span><span class="chip-model">${escHtml(model)}</span>${warn}${CHEVRON}` };
+  const lvl = thinkOpts(modelOf(n)) ? thinkOf(n) : null;
+  const think = lvl == null ? '' : lvl === '' ? 'thinking: model default' : lvl === 'off' ? 'thinking off' : `thinking ${LEVEL_NAME[lvl].toLowerCase()}`;
+  return { prov, name: p.name, model, warn, think, html: `<span class="tile ${pv(prov)}" aria-hidden="true">${slotTile(prov, n, sameProv())}</span>` +
+    `<span class="chip-name">${escHtml(p.name)}</span><span class="chip-model">${escHtml(model)}</span>${think ? `<span class="chip-think">${think}</span>` : ''}${warn}${CHEVRON}` };
 }
 function renderChips() {
   const aib = [];
   for (const n of [1, 2]) {
     const c = chipHtml(n);
     $(`chip${n}-btn`).innerHTML = c.html;
-    $(`chip${n}-btn`).setAttribute('aria-label', `Change AI ${n}: ${c.name}, ${c.model}${c.warn ? ', out of credit' : ''}`);
+    $(`chip${n}-btn`).setAttribute('aria-label', `Change AI ${n}: ${c.name}, ${c.model}${c.think ? ', ' + c.think : ''}${c.warn ? ', out of credit' : ''}`);
     $('warn' + n).textContent = c.warn ? `${c.name} ran out of credit in this tab.` : '';
     if (n === 1 || two) aib.push(`<span class="tile sm ${pv(c.prov)}" aria-hidden="true">${slotTile(c.prov, n, sameProv())}</span><span class="m">${escHtml(c.model)}</span>` + (c.warn ? '<span class="chip-warn"><span class="dot"></span></span>' : ''));
   }
@@ -1846,6 +1914,7 @@ function paint(e) {
   const note = [e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
   nb.textContent = note; nb.hidden = !note;
   const meta = [];
+  if (e.lvl) meta.push(e.lvl === 'off' ? 'thinking off' : `thinking ${LEVEL_NAME[e.lvl].toLowerCase()}`);
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) {
     meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''} / ${e.usage.out ?? '?'} out tokens`);
@@ -1886,7 +1955,9 @@ async function runReply(e, upto, who) {
       msgs.left.big.length ? `Left out to keep the request under 10 MB: ${msgs.left.big.join(', ')}.` : '',
       msgs.left.novideo ? `${n} cannot watch videos, so it had the link only. Only Gemini watches YouTube videos.` : '',
     ].filter(Boolean).join(' ');
-    const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: MAX_TOKENS };
+    const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: roomFor(e.lvl, MAX_TOKENS) };
+    if (e.lvl) body.thinking = e.lvl;
+    if (e.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
     if (hasVid(msgs)) { body.video_detail = videoDetail; e.video = videoDetail; } else e.video = null;
     const sys = systemFor(e, upto, who);
     if (sys) body.system = sys;
@@ -1943,6 +2014,7 @@ async function runReply(e, upto, who) {
       if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or ask about a shorter video.';
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
+      if (kind === 'needs_verification') oaiNoSummary = true;
       if (kind === 'model_not_found' || kind === 'not_free' || kind === 'no_access') {
         unavailable.add(e.prov + ':' + e.model);
         [1, 2].forEach((n) => { if ($('prov' + n).value === e.prov) markUnlisted(n); });
@@ -2286,7 +2358,7 @@ $('usage-btn').addEventListener('click', () => {
 });
 
 function newAi(slot, who, relay) {
-  const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), name: who[slot], text: '', state: 'waiting', relay, side: two && !relay, at: Date.now() };
+  const e = { kind: 'ai', slot, prov: $('prov' + slot).value, model: modelOf(slot), lvl: thinkOf(slot), name: who[slot], text: '', state: 'waiting', relay, side: two && !relay, at: Date.now() };
   log.push(e);
   return e;
 }
@@ -2571,7 +2643,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access on AWS' };
+const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access on AWS', bad_level: 'Thinking level not taken' };
 const G_DEFAULT = {
   groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host',
   members: [
@@ -2591,7 +2663,8 @@ function gSanitize(s) {
     seen.add(id);
     const prov = PROVIDERS[m.prov] ? m.prov : 'anthropic';
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
-      model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300) };
+      model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
+      think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null };
   });
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, 500), rounds: num(s.rounds, 10, 1, 100),
     humanName: str(s.humanName, '', 20) || 'Host', members };
@@ -2722,7 +2795,10 @@ async function gCall(member, messages) {
   let text = '', done = null, think = '';
   const imgs = [], others = [];
   try {
-    const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: G_TOKENS, messages };
+    const lvl = thinkLevel(member.model, member.think);
+    const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: roomFor(lvl, G_TOKENS), messages };
+    if (lvl) body.thinking = lvl;
+    if (member.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
     if (hasVid(messages)) body.video_detail = videoDetail;
     const res = await callFn(body, ctl.signal);
     if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
@@ -2817,6 +2893,7 @@ async function gLoop() {
         if (kind === 'no_credit') broke.add(m.prov);
         if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
         if (kind === 'model_not_found' || kind === 'not_free' || kind === 'no_access') unavailable.add(m.prov + ':' + m.model);
+        if (kind === 'needs_verification') oaiNoSummary = true;
         if (kind === 'signin' || kind === 'forbidden') { gc.status = 'paused'; if (kind === 'signin') renderAuth(); break; }
         if (G_SKIP[kind]) gc.skipped.set(m.id, G_SKIP[kind]);
       } else {
@@ -3062,6 +3139,12 @@ function gModelOptions(prov) {
   const picks = PROVIDERS[prov].models.includes(PROVIDERS[prov].group) ? PROVIDERS[prov].models : [PROVIDERS[prov].group, ...PROVIDERS[prov].models];
   return optHtml(picks) + (moreModels(prov).length ? `<option value="${MORE}">More models ▸</option>` : '') + `<option value="${OTHER}">Other model id...</option>`;
 }
+// A member's Thinking level in words, for its row in the setup (v0.13.0).
+function gThinkText(m) {
+  if (!thinkOpts(m.model)) return '';
+  const l = thinkLevel(m.model, m.think);
+  return l === '' ? '' : l === 'off' ? 'thinking off' : `thinking ${LEVEL_NAME[l].toLowerCase()}`;
+}
 function renderSetup() {
   if (!gsOpen) return;
   if (document.activeElement !== $('g-name')) $('g-name').value = gs.groupName;
@@ -3076,7 +3159,7 @@ function renderSetup() {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'gs-mem';
       b.innerHTML = `${gTileHtml(m)}<span class="nm"></span>${gChipWarn(m)}<span class="md"></span>`;
       b.querySelector('.nm').textContent = m.name;
-      b.querySelector('.md').textContent = [m.model, gMemberCost(m.id)].filter(Boolean).join(' · ');
+      b.querySelector('.md').textContent = [m.model, gThinkText(m), gMemberCost(m.id)].filter(Boolean).join(' · ');
       b.setAttribute('aria-label', `Edit ${m.name}, ${m.model}`);
       b.addEventListener('click', () => { gOpenId = m.id; renderSetup(); gRenderRow2(); });
       box.appendChild(b); return;
@@ -3087,6 +3170,7 @@ function renderSetup() {
       '<div class="gs-grid"><label class="gs-field">Provider<select class="f-prov"></select></label><label class="gs-field">Model<select class="f-model mono"></select></label></div>' +
       '<select class="f-more mono" aria-label="More models" hidden></select>' +
       '<input type="text" class="f-custom mono" placeholder="Model id" aria-label="Model id" hidden>' +
+      '<label class="gs-field f-thinkwrap">Thinking<select class="f-think"></select></label><div class="small gs-thinknote"></div>' +
       '<label class="gs-field">Persona (optional)<input type="text" class="f-persona" maxlength="300" placeholder="A retired teacher who loves to argue"></label>' +
       '<div class="small gs-cost"></div>' +
       '<button type="button" class="gs-remove">Remove from chat</button>';
@@ -3101,6 +3185,15 @@ function renderSetup() {
     else if (rest.includes(m.model)) { fModel.value = MORE; fMore.value = m.model; fMore.hidden = false; }
     else { fModel.value = OTHER; fCustom.value = m.model; fCustom.hidden = false; }
     [...fModel.options, ...fMore.options].forEach((o) => { if (unavailable.has(m.prov + ':' + o.value)) o.textContent = o.value + ' (not available)'; });
+    const fThink = d.querySelector('.f-think');
+    const fillGThink = () => {
+      const o = thinkOpts(m.model);
+      fThink.innerHTML = thinkOptionsHtml(m.model, thinkLevel(m.model, m.think));
+      d.querySelector('.f-thinkwrap').hidden = !o;
+      d.querySelector('.gs-thinknote').textContent = thinkNote(m.model);
+    };
+    fillGThink();
+    fThink.addEventListener('change', () => { m.think = fThink.value; gSave(); gRenderRow2(); });
     const cost = gMemberCost(m.id);
     d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
     const changed = () => { gSave(); gRenderRow2(); gRender(); };
@@ -3115,11 +3208,11 @@ function renderSetup() {
     fModel.addEventListener('change', () => {
       fCustom.hidden = fModel.value !== OTHER; fMore.hidden = fModel.value !== MORE;
       if (fModel.value === OTHER) { fCustom.focus(); return; }
-      if (fModel.value === MORE) { if (!fMore.value && rest.length) fMore.value = rest[0]; m.model = fMore.value; fMore.focus(); changed(); return; }
-      m.model = fModel.value; changed();
+      if (fModel.value === MORE) { if (!fMore.value && rest.length) fMore.value = rest[0]; m.model = fMore.value; fMore.focus(); changed(); fillGThink(); return; }
+      m.model = fModel.value; changed(); fillGThink();
     });
-    fMore.addEventListener('change', () => { m.model = fMore.value; changed(); });
-    fCustom.addEventListener('change', () => { const v = fCustom.value.trim().replace(/[^A-Za-z0-9._:\-/]/g, ''); if (v) { m.model = v; changed(); } });
+    fMore.addEventListener('change', () => { m.model = fMore.value; changed(); fillGThink(); });
+    fCustom.addEventListener('change', () => { const v = fCustom.value.trim().replace(/[^A-Za-z0-9._:\-/]/g, ''); if (v) { m.model = v; changed(); fillGThink(); } });
     d.querySelector('.gs-remove').addEventListener('click', () => {
       const i2 = gIdx(m.id);
       gs.members.splice(i2, 1); gc.skipped.delete(m.id); gRt.delete(m.id);

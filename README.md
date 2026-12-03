@@ -117,9 +117,29 @@ Paste a YouTube link into your message and Gemini watches the video: ask "walk m
 
 Some models answer with pictures as well as text, such as Gemini's image models (ids ending `-image`, Nano Banana), listed under More models. Every picture a model returns shows under its reply as a card with its name, size and **Download**, which saves the exact file. In Group chat a member's picture shows in its bubble, and the others are told it posted an image. The pictures live in the page only, like the chat, and go when you press New chat or close the tab: download any you want to keep. Download chat names them in the .md and puts them in the PDF.
 
-The page never drops anything the model was paid for. Reasoning text that some models return (DeepSeek, Qwen, Gemini, Ergo) folds under the reply as "Reasoning (billed as output)". Anything else the page cannot show (code a model ran, audio, a tool call) is named in an amber notice: "This reply also returned ..., which the page cannot show. It was billed."
+The page never drops anything the model was paid for. Reasoning a model returns folds under the reply as "Reasoning (billed as output)". When a model reasoned but sent none of it back, the notice says so with the token count where the provider gives one. Anything else the page cannot show (code a model ran, audio, a tool call) is named in an amber notice: "This reply also returned ..., which the page cannot show. It was billed."
 
-Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat uses the chat endpoint, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
+Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat calls the Responses API (v0.13.0) but without the image tool, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
+
+## Thinking (v0.13.0)
+
+Each AI's picker (click its chip) has a **Thinking** list, and so does each member in Group chat's Set up. It lists only the levels that model takes, starting on the provider's own default, marked "(default)". The chip and each reply's footer show the level used. The level lasts for the tab, like the AI picks.
+
+| AI | Levels | Off | Reasoning shown |
+|---|---|---|---|
+| Claude Opus 5.5, Fable | Low, Medium, High, Extra high, Max | No | A summary |
+| Claude Sonnet 5.5, Haiku 5.5 | the same | Yes | A summary |
+| ChatGPT (gpt-6) | Low, Medium, High, Extra high | No | A summary (verified OpenAI organisations only) |
+| Gemini 3 and 4 | Low, Medium, High (Gemini 3: Low, High), or Model default | No | A summary |
+| DeepSeek | Low, High, Max | Yes | The full reasoning text |
+| Qwen 3.5 and later, Qwen 4 | Low (2,048-token budget), Medium (8,192), High (no budget) | Yes | The full reasoning text |
+| Ergo | Low, Medium, High, Extra high, Max | No | A summary |
+
+- Thinking is billed as output, whether or not you see it. A higher level usually costs more and takes longer. Seeing the summary costs nothing extra.
+- The reply room grows with the level (up to 32,000 tokens at Max), because thinking counts against it. A very long think can still hit the chat server's 140 s limit.
+- OpenAI gives reasoning summaries only to verified organisations (platform.openai.com, Settings, Organization, Verify). Until then the first ChatGPT reply in a tab says so, Retry goes on without summaries, and each reply names how many reasoning tokens it used.
+- A model with no known levels (under More models, or Other model id) shows no list and runs at its own default.
+- If a model refuses a level, the reply says so: pick another level and press Retry.
 
 ## Files the AI writes
 

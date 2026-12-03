@@ -55,8 +55,8 @@ check(html.includes("'/functions/v1/ac-chat'"), 'calls ac-chat');
 check(/storage: window\.sessionStorage/.test(html), 'auth session kept in sessionStorage');
 check(!/indexedDB|document\.cookie|localStorage\.setItem|sessionStorage\.setItem\(\s*(?!'ac-' \+ k, v\))/.test(html), 'no IndexedDB, cookies, localStorage or other storage writes');
 const storeKeys = [...html.matchAll(/store\.set\(([^,]+),/g)].map((m) => m[1].trim());
-const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$|^'group'$/.test(k);
-check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme, AI picks and the group setup (${storeKeys.join(' | ')})`);
+const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$|^thinkKey\(n\)$|^'group'$/.test(k);
+check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme, AI picks (with their Thinking level) and the group setup (${storeKeys.join(' | ')})`);
 // the group setup holds names, models, rounds and limits only: never the notice or any message
 check(/function gSave\(\) \{ store\.set\('group', JSON\.stringify\(gs\)\); \}/.test(html) && !/gs\.(notice|announcement|messages)\b/.test(html), 'group setup stored without the group notice or messages');
 check(/sessionStorage\.setItem\('ac-' \+ k, v\)/.test(html) && /localStorage\.removeItem\(k\)/.test(html), 'settings kept for the tab only (sessionStorage, ac- keys), old localStorage keys cleared (v0.9.0)');

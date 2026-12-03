@@ -2,6 +2,17 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.13.0, 04/12/26 0201 hrs
+- New: a Thinking level for each AI (in its picker) and each Group chat member (in Set up). Each model lists only the levels it takes, starting on its provider's default, with Off only where the model allows it: Claude Sonnet 5.5 and Haiku 5.5, DeepSeek and Qwen. The chip and each reply's footer show the level used. The reply room grows with the level, because thinking counts against it. The level lasts for the tab, like the AI picks.
+- Claude, Gemini, ChatGPT and Ergo were reasoning and billing for it without showing any of it, because aichat never asked for their summaries. ac-chat now asks for them, and they fold under "Reasoning (billed as output)" like DeepSeek's and Qwen's.
+- DeepSeek and Qwen showed no reasoning because aichat never asked them to think. Their Thinking level now turns thinking on (or off) explicitly.
+- ChatGPT now goes through OpenAI's Responses API, the only OpenAI API that returns reasoning summaries, with store off so OpenAI keeps nothing. If OpenAI says the organisation must be verified for summaries, the reply says so and Retry goes on without them for the rest of the tab.
+- Reasoning a model billed but did not show is now named in the reply's notice, with its token count where the provider gives one.
+- A model that refuses a Thinking level says so in plain words; in Group chat that member sits out the run.
+- Prices checked: Qwen's qwen4-max costs the same with or without thinking (Model Studio pricing, 04/12/26). qwen3.8-flash was not on the pricing page, so its price is unchanged.
+- Ergo's level goes through Converse as reasoning_effort; it is untested while the AWS account is blocked.
+- README.md has a Thinking section. Tests cover each provider's thinking fields, the Responses stream, the picker, and the unverified-organisation path.
+
 ## v0.12.5, 04/12/26 0026 hrs
 - Ergo's "Operation not allowed" message now says the AWS account needs "Activate advanced features" for Bedrock cross-Region models such as Ergo. Gary's account still got this answer after moving to the Paid plan (04/12/26), so v0.12.4's "upgrade, wait, Retry" advice was not enough. It warns that activating cannot be undone and removes the project spend limit. README.md and CLAUDE.md say the same. ac-chat is unchanged.
 

@@ -38,6 +38,9 @@ const FAILS = {
   'e-sig': { status: 403, body: '{"message":"The request signature we calculated does not match the signature you provided. Check your AWS Secret Access Key and signing method."}', want: 'key_rejected' },
   'e-notallowed': { status: 400, body: '{"message":"Operation not allowed"}', want: 'account_blocked' },
   'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
+  'o-verify': { status: 400, body: '{"error":{"message":"Your organization must be verified to generate reasoning summaries. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.","type":"invalid_request_error","param":"reasoning.summary","code":"unsupported_value"}}', want: 'needs_verification' },
+  'o-effort': { status: 400, body: '{"error":{"message":"Unsupported value: \'reasoning.effort\' does not support \'xhigh\' with this model. Supported values are: \'low\', \'medium\', and \'high\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}}', want: 'bad_level' },
+  'a-off': { status: 400, body: '{"type":"error","error":{"type":"invalid_request_error","message":"thinking.type: \'disabled\' is not supported for this model. Use effort to control thinking."}}', want: 'bad_level' },
   'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
 };
 // AWS event stream frames (Bedrock ConverseStream), with real CRCs, sent in 7-byte pieces.
@@ -77,6 +80,14 @@ globalThis.fetch = async (url, init = {}) => {
     awsEv('contentBlockStart', { contentBlockIndex: 2, start: { toolUse: { name: 'x' } } }),
     awsEv('messageStop', { stopReason: mdl === 'e-long' ? 'max_tokens' : 'end_turn' }), awsEv('metadata', { usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 }, metrics: { latencyMs: 5 } })]);
   if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
+  if (url.endsWith('/v1/responses')) {
+    if (mdl === 'o-paint') return sse([{ type: 'response.created' }, { type: 'response.output_item.added', item: { type: 'reasoning' } }, { type: 'response.reasoning_summary_part.added' }, { type: 'response.reasoning_summary_text.delta', delta: 'hmm' }, { type: 'response.reasoning_summary_part.added' }, { type: 'response.reasoning_summary_text.delta', delta: 'ok' }, { type: 'response.output_item.added', item: { type: 'message' } }, { type: 'response.content_part.added', part: { type: 'output_text' } }, { type: 'response.output_text.delta', delta: 'Pic' }, { type: 'response.output_item.added', item: { type: 'image_generation_call' } }, { type: 'response.content_part.added', part: { type: 'output_audio' } }, { type: 'response.completed', response: { usage: { input_tokens: 3, output_tokens: 900, output_tokens_details: { reasoning_tokens: 800 } } } }]);
+    if (mdl === 'o-hidden') return sse([{ type: 'response.output_item.added', item: { type: 'reasoning' } }, { type: 'response.output_text.delta', delta: 'Hi' }, { type: 'response.completed', response: { usage: { input_tokens: 3, output_tokens: 1300, output_tokens_details: { reasoning_tokens: 1234 } } } }]);
+    return sse([{ type: 'response.output_text.delta', delta: 'O' }, { type: 'response.output_text.delta', delta: 'K' }, { type: 'response.completed', response: { usage: { input_tokens: 7, output_tokens: 1 } } }]);
+  }
+  if (mdl === 'a-empty-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '' } }, { type: 'content_block_stop' }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
+  if (mdl === 'a-two-think') return sse([{ type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'One' } }, { type: 'content_block_stop' }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Two' } }, { type: 'content_block_stop' }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }]);
+  if (mdl === 'd-think') return sse([{ choices: [{ delta: { content: 'A' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 500, completion_tokens_details: { reasoning_tokens: 400 } } }, '[DONE]']);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
   if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
@@ -148,7 +159,7 @@ assert.deepEqual(calls[0].body.contents.map((c) => c.role), ['user', 'model', 'u
 assert.equal(calls[0].body.systemInstruction.parts[0].text, 'S');
 ok('Gemini streams, passes thought text on as reasoning, maps roles');
 
-for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max_completion_tokens'], ['deepseek', 'api.deepseek.com', 'k-d', 'max_tokens'], ['qwen', 'dashscope-intl.aliyuncs.com', 'k-q', 'max_tokens']]) {
+for (const [p, host, key, tokField] of [['deepseek', 'api.deepseek.com', 'k-d', 'max_tokens'], ['qwen', 'dashscope-intl.aliyuncs.com', 'k-q', 'max_tokens']]) {
   calls.length = 0;
   out = await lines(await post({ provider: p, model: 'm-1', system: 'S', messages: msgs, max_tokens: 5 }));
   assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }], p);
@@ -157,7 +168,20 @@ for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max
   assert.equal(calls[0].body[tokField], 256, p + ' token floor');
   assert.equal(calls[0].body.messages[0].role, 'system');
 }
-ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
+ok('DeepSeek and Qwen stream through the OpenAI format');
+
+// ChatGPT on the Responses API (v0.13.0)
+calls.length = 0;
+out = await lines(await post({ provider: 'openai', model: 'gpt-6.2-sol', system: 'S', messages: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'r' }, { role: 'user', content: 'q2' }], max_tokens: 5 }));
+assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
+assert.equal(calls[0].url, 'https://api.openai.com/v1/responses');
+assert.equal(calls[0].init.headers.authorization, 'Bearer k-o');
+assert.deepEqual(calls[0].body, { model: 'gpt-6.2-sol', stream: true, store: false, max_output_tokens: 256, instructions: 'S', reasoning: { summary: 'auto' },
+  input: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'r' }, { role: 'user', content: 'q2' }] });
+calls.length = 0;
+await lines(await post({ provider: 'openai', model: 'gpt-4o', messages: msgs }));
+assert.equal(calls[0].body.reasoning, undefined, 'no reasoning field for a model that does not reason');
+ok('ChatGPT streams through the Responses API, keeps nothing at OpenAI, asks for reasoning summaries');
 
 // Ergo on Amazon Bedrock (v0.12.0): Chat Completions in Singapore with the Bedrock API key
 calls.length = 0;
@@ -191,6 +215,9 @@ const h0 = calls[0].init.headers;
 assert.match(h0.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/\d{8}\/us-east-1\/bedrock\/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=[0-9a-f]{64}$/);
 assert.match(h0['x-amz-date'], /^\d{8}T\d{6}Z$/);
 assert.deepEqual(calls[0].body, { messages: [{ role: 'user', content: [{ text: 'q1' }] }, { role: 'assistant', content: [{ text: 'a1' }] }, { role: 'user', content: [{ text: 'q2\n\n' }] }], system: [{ text: 'S' }], inferenceConfig: { maxTokens: 16384 } });
+calls.length = 0;
+await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs, thinking: 'high' }));
+assert.deepEqual(calls[0].body.additionalModelRequestFields, { reasoning_effort: 'high' }, 'Ergo effort through Converse');
 assert.ok(!raw.includes('wJalrXUt') && !JSON.stringify(h0).includes('wJalrXUt'), 'secret never sent or echoed');
 assert.deepEqual(usageRows().at(-1).body, { p_provider: 'amazon', p_model: 'global.amazon.ergo-1.0', p_in: 12, p_out: 34, p_estimated: false });
 out = await lines(await post({ provider: 'amazon', model: 'e-long', messages: msgs }));
@@ -229,6 +256,42 @@ assert.equal(calls[0].init.headers.authorization, 'Bearer bedrock-api-key-xyz');
 env.AC_BEDROCK_API_KEY = 'ABSKkb';
 ok('Ergo key read however it was pasted (colon, spaces, new line, IAM .csv, labels); anything else is key_format, says what it holds without the secret, and calls nothing');
 
+// thinking (v0.13.0): each provider gets the picked level in its own words
+const sent = async (b) => { calls.length = 0; await lines(await post({ messages: msgs, ...b })); return calls[0].body; };
+let tb = await sent({ provider: 'anthropic', model: 'claude-opus-5-5' });
+assert.deepEqual([tb.thinking, tb.output_config], [{ type: 'adaptive', display: 'summarized' }, undefined], 'Opus 5.5 default: summary asked for');
+tb = await sent({ provider: 'anthropic', model: 'claude-opus-5-5', thinking: 'xhigh' });
+assert.deepEqual([tb.thinking, tb.output_config], [{ type: 'adaptive', display: 'summarized' }, { effort: 'xhigh' }]);
+assert.deepEqual((await sent({ provider: 'anthropic', model: 'claude-sonnet-5-5', thinking: 'off' })).thinking, { type: 'between_tools' });
+tb = await sent({ provider: 'anthropic', model: 'claude-haiku-5-5', thinking: 'off' });
+assert.deepEqual([tb.thinking, tb.output_config], [{ type: 'disabled' }, undefined]);
+tb = await sent({ provider: 'anthropic', model: 'claude-opus-4-8' });
+assert.equal(tb.thinking, undefined, 'Opus 4.8 runs without thinking by default, left so');
+tb = await sent({ provider: 'anthropic', model: 'claude-haiku-4-5', thinking: 'high' });
+assert.deepEqual([tb.thinking, tb.output_config], [undefined, undefined], 'older Claude models get nothing new');
+tb = await sent({ provider: 'gemini', model: 'gemini-4-hydrogen' });
+assert.deepEqual(tb.generationConfig.thinkingConfig, { includeThoughts: true });
+tb = await sent({ provider: 'gemini', model: 'gemini-4-hydrogen', thinking: 'high' });
+assert.deepEqual(tb.generationConfig.thinkingConfig, { includeThoughts: true, thinkingLevel: 'high' });
+assert.deepEqual((await sent({ provider: 'gemini', model: 'gemini-2.5-flash', thinking: 'low' })).generationConfig.thinkingConfig, { includeThoughts: true });
+assert.equal((await sent({ provider: 'gemini', model: 'gemini-2.0-flash' })).generationConfig.thinkingConfig, undefined);
+assert.deepEqual((await sent({ provider: 'openai', model: 'gpt-6.2-sol', thinking: 'high' })).reasoning, { effort: 'high', summary: 'auto' });
+assert.deepEqual((await sent({ provider: 'openai', model: 'gpt-6.2-sol', thinking: 'low', reasoning_summary: false })).reasoning, { effort: 'low' });
+assert.equal((await sent({ provider: 'openai', model: 'gpt-6.2-sol', reasoning_summary: false })).reasoning, undefined);
+tb = await sent({ provider: 'deepseek', model: 'deepseek-flash', thinking: 'max' });
+assert.deepEqual([tb.thinking, tb.reasoning_effort], [{ type: 'enabled' }, 'max']);
+tb = await sent({ provider: 'deepseek', model: 'deepseek-flash', thinking: 'off' });
+assert.deepEqual([tb.thinking, tb.reasoning_effort], [{ type: 'disabled' }, undefined]);
+assert.equal((await sent({ provider: 'deepseek', model: 'deepseek-flash' })).thinking, undefined);
+tb = await sent({ provider: 'qwen', model: 'qwen3.8-flash', thinking: 'low' });
+assert.deepEqual([tb.enable_thinking, tb.thinking_budget], [true, 2048]);
+tb = await sent({ provider: 'qwen', model: 'qwen3.8-flash', thinking: 'high' });
+assert.deepEqual([tb.enable_thinking, tb.thinking_budget], [true, undefined]);
+assert.equal((await sent({ provider: 'qwen', model: 'qwen4-max', thinking: 'off' })).enable_thinking, false);
+assert.equal((await sent({ provider: 'amazon', model: 'global.amazon.ergo-1.0', thinking: 'max' })).reasoning_effort, 'max');
+assert.equal((await post({ provider: 'openai', model: 'gpt-6.2-sol', messages: msgs, thinking: 'ultra' })).status, 400);
+ok('thinking: Claude effort and summaries, Gemini levels and thoughts, ChatGPT reasoning, DeepSeek and Qwen switches, Ergo effort; bad level refused');
+
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
 out = await lines(await post({ provider: 'gemini', model: 'g-paint', messages: msgs }));
@@ -239,8 +302,20 @@ await lines(await post({ provider: 'gemini', model: 'gemini-4-argon-image', mess
 assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
 ok('Gemini images reach the page; draft images and code parts are named, once each; image models are asked for images');
 out = await lines(await post({ provider: 'openai', model: 'o-paint', messages: msgs }));
+assert.deepEqual(out, [{ think: 'hmm' }, { think: '\n\n' }, { think: 'ok' }, { t: 'Pic' }, { other: 'image generation call' }, { other: 'output audio' }, { done: true, usage: { in: 3, out: 900 } }]);
+ok('ChatGPT (Responses): reasoning summary parts, text, and unknown items are passed on, never dropped');
+out = await lines(await post({ provider: 'deepseek', model: 'o-paint', messages: msgs }));
 assert.deepEqual(out, [{ t: 'Pic' }, { img: { mime: 'image/png', data: 'QUJD' } }, { img: { mime: 'image/webp', data: 'REVG' } }, { think: 'hmm' }, { other: 'audio' }, { other: 'hologram' }, { done: true, usage: { in: 3, out: 900 } }]);
 ok('OpenAI-style streams: images in either place, reasoning, and unknown parts are passed on, never dropped');
+out = await lines(await post({ provider: 'openai', model: 'o-hidden', messages: msgs }));
+assert.deepEqual(out, [{ t: 'Hi' }, { other: 'reasoning it did not show (1,234 tokens)' }, { done: true, usage: { in: 3, out: 1300 } }]);
+out = await lines(await post({ provider: 'deepseek', model: 'd-think', messages: msgs }));
+assert.deepEqual(out, [{ t: 'A' }, { other: 'reasoning it did not show (400 tokens)' }, { done: true, usage: { in: 3, out: 500 } }]);
+out = await lines(await post({ provider: 'anthropic', model: 'a-empty-think', messages: msgs }));
+assert.deepEqual(out, [{ other: 'hidden reasoning' }, { t: 'Yes' }, { done: true, usage: { in: 2, out: 50 } }]);
+out = await lines(await post({ provider: 'anthropic', model: 'a-two-think', messages: msgs }));
+assert.deepEqual(out.slice(0, 4), [{ think: 'One' }, { think: '\n\n' }, { think: 'Two' }, { t: 'Yes' }]);
+ok('reasoning billed but not shown is named with its token count; Claude thinking blocks are kept apart');
 out = await lines(await post({ provider: 'anthropic', model: 'a-think', messages: msgs }));
 assert.deepEqual(out, [{ think: 'Let me see' }, { other: 'hidden reasoning' }, { t: 'Yes' }, { other: 'server tool use' }, { done: true, usage: { in: 2, out: 50 } }]);
 ok('Claude: thinking is passed on, hidden reasoning and tool blocks are named');
@@ -260,9 +335,10 @@ await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', message
 assert.deepEqual(calls[0].body.contents[0].parts, [{ text: 'look' }, { inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }, { inlineData: { mimeType: 'application/pdf', data: 'JVBERg==' } }]);
 calls.length = 0;
 await lines(await post({ provider: 'openai', model: 'gpt-6-luna', messages: withAtt }));
-assert.deepEqual(calls[0].body.messages[0].content, [{ type: 'text', text: 'look' },
-  { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
-  { type: 'file', file: { filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERg==' } }]);
+assert.deepEqual(calls[0].body.input[0].content, [{ type: 'input_text', text: 'look' },
+  { type: 'input_image', image_url: 'data:image/jpeg;base64,AAAA' },
+  { type: 'input_file', filename: 'spec.pdf', file_data: 'data:application/pdf;base64,JVBERg==' }]);
+assert.equal(calls[0].body.input[1].content, 'seen');
 ok('images and PDFs reach Claude, Gemini and ChatGPT in each one\'s format');
 calls.length = 0;
 await lines(await post({ provider: 'qwen', model: 'qwen-vl-max', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }, IMG] }] }));
@@ -347,8 +423,15 @@ FAILS['g-safety'] = { sse: [{ candidates: [{ finishReason: 'SAFETY' }] }] };
 out = await lines(await post({ provider: 'gemini', model: 'g-safety', messages: msgs }));
 assert.deepEqual(out, [{ done: true, usage: {}, stop: 'blocked' }]); ok('Gemini safety stop reported as blocked');
 FAILS['o-len'] = { sse: [{ choices: [{ delta: { content: 'abc' } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }] };
-out = await lines(await post({ provider: 'openai', model: 'o-len', messages: msgs }));
-assert.equal(out.at(-1).stop, 'length'); ok('cut at the length limit reported');
+out = await lines(await post({ provider: 'deepseek', model: 'o-len', messages: msgs }));
+assert.equal(out.at(-1).stop, 'length');
+FAILS['o-len2'] = { sse: [{ type: 'response.output_text.delta', delta: 'abc' }, { type: 'response.incomplete', response: { incomplete_details: { reason: 'max_output_tokens' }, usage: { input_tokens: 1, output_tokens: 9 } } }] };
+out = await lines(await post({ provider: 'openai', model: 'o-len2', messages: msgs }));
+assert.deepEqual(out.at(-1), { done: true, usage: { in: 1, out: 9 }, stop: 'length' });
+FAILS['o-fail'] = { sse: [{ type: 'response.output_text.delta', delta: 'ab' }, { type: 'response.failed', response: { error: { message: 'Server overloaded' } } }] };
+out = await lines(await post({ provider: 'openai', model: 'o-fail', messages: msgs }));
+assert.deepEqual(out, [{ t: 'ab' }, { error: 'provider_error', message: 'Server overloaded' }]);
+ok('cut at the length limit reported; a Responses failure mid-reply is passed on');
 FAILS['a-midstream'] = { sse: [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'par' } }, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }] };
 out = await lines(await post({ provider: 'anthropic', model: 'a-midstream', messages: msgs }));
 assert.deepEqual(out, [{ t: 'par' }, { error: 'provider_error', message: 'Overloaded' }]); ok('error mid-reply passed on after the partial text');
