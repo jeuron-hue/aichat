@@ -128,6 +128,22 @@ const server = http.createServer((req, res) => {
   ok("live model list loads; the picker shows Gary's picks, the rest under More models");
   assert.equal(await page.inputValue('#model1'), 'claude-opus-5-5');
 
+  // v0.9.1 colour pass: provider colours, the empty state names the AI, quiet Send, focus ring
+  const bg = (sel) => page.$eval(sel, (e) => getComputedStyle(e).backgroundColor);
+  assert.match(await page.textContent('#empty .sub'), /^You're talking to Claude · claude-opus-5-5Type your message below, or call in a second AI\.$/);
+  assert.equal(await page.textContent('#empty .empty-tile'), 'C');
+  assert.equal(await bg('#chip1-btn .tile'), 'rgb(169, 87, 47)'); // Claude, light tile #A9572F
+  assert.ok(await page.$eval('#send', (e) => e.classList.contains('idle') && !e.disabled));
+  await page.fill('#input', 'x'); await page.waitForTimeout(250);
+  assert.equal(await page.$eval('#send', (e) => e.classList.contains('idle')), false);
+  assert.equal(await page.$eval('.composer', (e) => getComputedStyle(e).borderTopColor), 'rgb(31, 122, 147)');
+  await page.fill('#input', '');
+  assert.ok(await page.$eval('#send', (e) => e.classList.contains('idle')));
+  await page.evaluate(() => document.getElementById('input').blur()); await page.waitForTimeout(250);
+  assert.notEqual(await page.$eval('.composer', (e) => getComputedStyle(e).borderTopColor), 'rgb(31, 122, 147)');
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-empty-light.png') });
+  ok('the empty chat names the AI in its colour; Send stays quiet until there is text; the box shows focus');
+
   // single AI
   await say('hello one');
   let r = await lastReplies(1);
@@ -140,6 +156,10 @@ const server = http.createServer((req, res) => {
   b = seen.filter((s) => !s.action).at(-1);
   assert.deepEqual(b.messages.map((m) => m.role), ['user', 'assistant', 'user']);
   ok('single AI keeps its own history');
+  const head = await page.$eval('.reply .reply-head', (e) => getComputedStyle(e).backgroundColor);
+  assert.match(head, /^(rgba|color)\(/); assert.notEqual(head, 'rgba(0, 0, 0, 0)');
+  assert.ok(await page.$eval('.reply', (e) => e.classList.contains('pv-anthropic')));
+  ok("each reply's head carries a faint wash of its AI's colour");
 
   // usage meter (Gary, 03/12/26)
   r = await page.$$eval('.reply .reply-foot .meta', (els) => els.map((e) => e.textContent));
@@ -289,7 +309,9 @@ const server = http.createServer((req, res) => {
   await say('twins');
   r = await lastReplies(2);
   assert.deepEqual(r.map((x) => x.who), ['Claude (1)', 'Claude (2)']);
-  ok('same provider in both slots is numbered');
+  assert.deepEqual(await page.$$eval('.reply', (els) => els.slice(-2).map((e) => e.querySelector('.tile').textContent)), ['C1', 'C2']);
+  assert.deepEqual(await page.$$eval('#chip1-btn .tile, #chip2-btn .tile', (els) => els.map((e) => e.textContent)), ['C1', 'C2']);
+  ok('same provider in both slots is numbered, and its tiles read C1 and C2 in the one colour');
 
   // stop
   await pk(2); await page.selectOption('#model2', '__other__');
@@ -523,6 +545,9 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('#gbar'), /Not started.*Start/s);
   assert.match(await page.textContent('#glog'), /Group chat/);
   assert.deepEqual(await page.$$eval('#gchips .gchip', (bs) => bs.map((b) => b.textContent)), ['CClaudeclaude-haiku-5-5', 'GGeminigemini-4-hydrogen', 'GChatGPTgpt-6-luna']);
+  assert.deepEqual(await page.$$eval('#gchips .gchip .tile', (ts) => ts.map((t) => getComputedStyle(t).backgroundColor)), ['rgb(169, 87, 47)', 'rgb(58, 111, 208)', 'rgb(107, 92, 201)']);
+  assert.deepEqual(await page.evaluate(() => [gLetter({ name: 'Claude', prov: 'anthropic' }), gLetter({ name: 'Prof Wu', prov: 'anthropic' }), pv('anthropic')]), ['C', 'P', 'pv-anthropic']);
+  ok('group members wear their provider colour; a custom name changes the letter only');
   assert.equal(await page.textContent('#gread'), '10 rounds · 200 characters max');
   assert.match(await page.textContent('.hint'), /Your message goes in before the next speaker\..*The AIs do not know you are watching\./s);
   ok('the toggle opens Group chat: its own row 2, status bar, Group notice and composer');
@@ -557,7 +582,7 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(gcalls[3].messages.map((m) => m.role), ['user', 'assistant', 'user']);
   const gt = await page.$$eval('#glog > *', (els) => els.filter((e) => !e.hidden).map((e) => e.className + ':' + e.textContent.replace(/\s+/g, ' ').trim()));
   assert.match(gt[1], /^gdiv:ROUND 1 · 240 tokens · US\$0\.0000$/);
-  assert.match(gt[2], /^gmsg:CClaudeclaude-haiku-5-5 · \d{4} hrsclaude-haiku-5-5 says ok$/);
+  assert.match(gt[2], /^gmsg pv-anthropic:CClaudeclaude-haiku-5-5 · \d{4} hrsclaude-haiku-5-5 says ok$/);
   assert.match(gt[3], /^gpill err:Gemini couldn't reply: Gemini says the account is out of credit/);
   assert.equal(gt[4], 'gpill:ChatGPT read it and passed');
   assert.match(gt[5], /^gdiv:ROUND 2 · 240 tokens/);
@@ -711,6 +736,8 @@ const server = http.createServer((req, res) => {
   await page.click('#theme-btn');
   assert.equal(await page.getAttribute('#theme-btn', 'aria-label'), 'Theme: Dark. Click to change');
   ok('the theme button cycles Auto, Light and Dark and says which is on');
+  await page.waitForTimeout(400); await page.click('#newchat'); await page.waitForTimeout(100);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-empty-dark.png') });
   // narrow screen, dark theme
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await page.setViewportSize({ width: 390, height: 800 });
