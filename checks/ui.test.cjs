@@ -37,6 +37,7 @@ function mockFn(body, res) {
     freeq: [502, { error: 'free_quota', status: 429, message: 'gemini answered 429: Quota exceeded (GenerateRequestsPerDayPerProjectPerModel-FreeTier)' }],
     'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
+    notallowed: [502, { error: 'account_blocked', status: 400, message: 'amazon answered 400: Operation not allowed' }],
     noaccess: [502, { error: 'no_access', status: 403, message: "amazon answered 403: You don't have access to the model with the specified model ID." }],
   };
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
@@ -446,7 +447,10 @@ const server = http.createServer((req, res) => {
   await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'noaccess');
   await say('hello Ergo');
   r = await lastReplies(1); assert.match(r[0].err, /AWS would not let this account use noaccess on Amazon Bedrock\. Either an AWS account rule blocks this kind of call/);
-  ok('Ergo is in the AI list with its Bedrock id; an AWS refusal says why in plain words');
+  await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'notallowed');
+  await say('hello again');
+  r = await lastReplies(1); assert.match(r[0].err, /has not yet cleared this AWS account to run Amazon Bedrock models.*AWS Support Center/);
+  ok('Ergo is in the AI list with its Bedrock id; an AWS refusal or an account not yet cleared says why in plain words');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');

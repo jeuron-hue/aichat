@@ -31,7 +31,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -290,6 +290,10 @@ function failKind(status: number, text: string, video = false, p?: Provider): st
   // a wrong secret access key "signature".
   if (p === 'amazon') {
     // An AWS account rule (an Organizations SCP, such as the free plan's) blocks the call.
+    // "Operation not allowed" (400 ValidationException) comes after the key and IAM pass: AWS has
+    // not cleared the account to run Bedrock models (common on new accounts; an AWS Support case
+    // lifts it). Any model, any Region, so the page does not mark the model unavailable (v0.12.3).
+    if (/operation not allowed/.test(t)) return 'account_blocked';
     if (/service control polic|explicit deny/.test(t)) return 'no_access';
     if (status === 429 || /throttl|too many (tokens|requests)|servicequotaexceeded|service quota/.test(t)) return 'rate_limit';
     if ((status === 401 || status === 403) && /security token|api[ _-]?key|bearer|expired|signature|unrecogni[sz]ed|invalid.*(token|key|credential)/.test(t)) return 'key_rejected';
