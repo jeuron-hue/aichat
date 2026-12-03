@@ -6,6 +6,8 @@ in a second AI, either side by side (both answer each message on their own) or a
 (the second AI answers after the first and responds to it). The page holds the chat in
 memory only: no chat text is stored anywhere, and closing or reloading the tab ends the chat.
 The usage meter keeps token counts only (ac.usage, through ac-chat) for the month totals.
+Sign-in: aichat's own two logins (Gary, Eric; ac.members), each able to change their password.
+Nothing outlives the tab: settings sit in sessionStorage, never localStorage.
 API keys never reach the browser: every call goes through the ac-chat Edge Function in the
 travelboard Supabase project, which holds the keys as AC_* secrets.
 Change history: CHANGELOG.md.
@@ -115,7 +117,7 @@ select:hover{border-color:var(--line-strong)}
 .usage-btn .key{color:var(--ink);font-weight:500}
 .usage-btn[aria-expanded="true"],#ctx-btn[aria-expanded="true"]{border-color:var(--line-strong)}
 #newchat{background:var(--control);color:var(--ink);font-weight:600}
-#signout{color:var(--ink-muted);padding:0 8px}
+#signout,#pw-btn{color:var(--ink-muted);padding:0 8px}
 body:not(.in) .account > :not(#theme-btn){display:none !important}
 body:not(.in) #theme-btn{display:inline-flex !important}
 #theme-btn svg{width:17px;height:17px}
@@ -166,6 +168,10 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .ctx textarea{width:100%;min-height:120px;max-height:40vh;padding:var(--space-2) var(--space-3);resize:vertical;line-height:1.5;font-size:14px}
 .ctx .row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
 .usage-scroll{overflow-x:auto}
+#people-wrap{margin-bottom:var(--space-4)}
+.prow.ro input{background:transparent;border-color:transparent}
+.lb-table.people{min-width:0;width:auto}
+.lb-table.people th:first-child{text-align:left;min-width:160px}
 .lb-table{border-collapse:collapse;font-size:13px;min-width:100%}
 .lb-table th,.lb-table td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 .lb-table th{font-weight:600;color:var(--ink-2);font-size:12px}
@@ -304,7 +310,16 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .turn-user .atts{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:9px}
 .turn-user .atts img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius);border:1px solid var(--line)}
 #cam{border:1px solid var(--chip-line);border-radius:var(--r-card);background:var(--panel);color:var(--ink);padding:var(--space-3);max-width:min(640px,94vw)}
-#cam::backdrop{background:rgba(0,0,0,.6)}
+#cam::backdrop,#pw::backdrop{background:rgba(0,0,0,.6)}
+#pw{border:1px solid var(--chip-line);border-radius:var(--r-card);background:var(--row1);color:var(--ink);padding:var(--space-6);width:min(380px,calc(100vw - 32px))}
+#pw form,#pw-fields{display:flex;flex-direction:column;gap:var(--space-2)}
+#pw h2{font-size:18px;line-height:24px;margin:0}
+#pw input{min-height:44px}
+#pw .row{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-2)}
+#pw .row button{min-height:44px}
+#pw-msg:empty{display:none}
+#pw-msg.err{color:var(--fail)}
+#pw-msg.done{color:var(--ink);font-size:14px}
 #cam video{width:100%;border-radius:var(--radius);background:#000;display:block}
 #cam .row{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-2)}
 
@@ -404,7 +419,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .topbar{padding:6px 6px 6px 16px;gap:4px;flex-wrap:nowrap;min-height:56px}
   .topbar h1{font-size:19px}
   .account{flex-wrap:nowrap;gap:0}
-  .account .vsep,#usage-btn,#save,#theme-btn,#signout{display:none}
+  .account .vsep,#usage-btn,#save,#theme-btn,#pw-btn,#signout{display:none}
   .more-wrap{display:block}
   #ctx-btn,#newchat,#more{width:44px;height:44px;min-height:44px;padding:0;border:0;background:transparent;position:relative}
   #ctx-btn .lbl,#newchat .lbl{display:none}
@@ -486,13 +501,15 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <button type="button" id="newchat" aria-label="New chat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">New chat</span></button>
     <span class="vsep" aria-hidden="true"></span>
     <button type="button" class="quiet icon" id="theme-btn" aria-label="Theme: Auto. Click to change"></button>
+    <button type="button" class="quiet" id="pw-btn" aria-haspopup="dialog" title="Change your password">Password</button>
     <button type="button" class="quiet" id="signout">Sign out</button>
     <div class="more-wrap">
-      <button type="button" class="quiet" id="more" aria-haspopup="true" aria-expanded="false" aria-controls="moremenu" aria-label="More: usage, download chat, theme, sign out"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></svg></button>
+      <button type="button" class="quiet" id="more" aria-haspopup="true" aria-expanded="false" aria-controls="moremenu" aria-label="More: usage, download chat, theme, password, sign out"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="5.5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/></svg></button>
       <div class="menu" id="moremenu" hidden>
         <button type="button" id="m-usage">Usage <span class="mono" id="m-usage-val"></span></button>
         <button type="button" id="m-save">Download chat</button>
         <button type="button" id="m-theme">Theme: Auto</button>
+        <button type="button" id="m-pw">Change password</button>
         <button type="button" id="m-signout">Sign out</button>
       </div>
     </div>
@@ -501,9 +518,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 
 <form id="signin" hidden>
   <h2>Sign in</h2>
-  <p class="small">Use your travelboard sign-in. Closing this tab signs you out.</p>
-  <label class="small" for="email">Email</label>
-  <input id="email" type="email" autocomplete="username" required>
+  <p class="small">Use your aichat sign-in: your name (gary or eric) or the full email. Closing this tab signs you out.</p>
+  <label class="small" for="email">Name or email</label>
+  <input id="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <label class="small" for="password">Password</label>
   <input id="password" type="password" autocomplete="current-password" required>
   <button class="primary" type="submit">Sign in</button>
@@ -577,6 +594,13 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     </div>
   </section>
   <section class="usage" id="usage" hidden aria-label="Usage and estimated cost">
+    <div class="usage-scroll" id="people-wrap" hidden>
+      <table class="lb-table people" id="people-table">
+        <thead><tr><th id="people-head">By person, this month</th><th class="lb-num">Tokens in</th><th class="lb-num">Tokens out</th><th class="lb-num">Est. US$</th></tr></thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+    </div>
     <div class="usage-scroll">
       <table class="lb-table" id="usage-table">
         <thead>
@@ -589,7 +613,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     </div>
     <p class="small asof" id="prices-asof"></p>
     <p class="small" id="usage-note"></p>
-    <p class="small">Estimates from the prices below: the ones you set, else the list prices built in on 03/12/26 (DeepSeek at its peak rate, so on the high side). The real charge is on each provider's billing page:
+    <p class="small">Estimates from the prices below: the ones saved in Prices, else the list prices built in on 03/12/26 (DeepSeek at its peak rate, so on the high side). The real charge is on each provider's billing page:
       <a href="https://console.anthropic.com/settings/usage" target="_blank" rel="noopener">Claude</a>,
       <a href="https://platform.openai.com/usage" target="_blank" rel="noopener">ChatGPT</a>,
       <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">Gemini</a>,
@@ -599,7 +623,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div class="prices" id="prices">
       <div class="prices-head">
         <h2>Prices</h2>
-        <span class="small">US$ per million tokens. Saving stamps today's date; every total follows at once.</span>
+        <span class="small" id="prices-help">US$ per million tokens. Saving stamps today's date; every total follows at once.</span>
         <input type="search" id="price-find" placeholder="Find a model" aria-label="Find a model">
       </div>
       <p class="small err" id="prices-err" hidden></p>
@@ -662,6 +686,24 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   <template id="empty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg></div><p class="lead">Start a chat</p><p class="sub">Pick an AI above, then type your message below.</p><p class="fine">Nothing you or the AIs write is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
 </main>
 
+<dialog id="pw" aria-labelledby="pw-title">
+  <form id="pw-form" novalidate>
+    <h2 id="pw-title">Change password</h2>
+    <p class="small" id="pw-who"></p>
+    <input type="text" id="pw-user" autocomplete="username" hidden readonly>
+    <div id="pw-fields">
+      <label class="small" for="pw-cur">Current password</label>
+      <input id="pw-cur" type="password" autocomplete="current-password">
+      <label class="small" for="pw-new">New password (at least 8 characters)</label>
+      <input id="pw-new" type="password" autocomplete="new-password">
+      <label class="small" for="pw-new2">New password again</label>
+      <input id="pw-new2" type="password" autocomplete="new-password">
+    </div>
+    <p class="small" id="pw-msg" role="status" aria-live="polite"></p>
+    <div class="row"><button type="button" id="pw-cancel">Cancel</button><button type="submit" class="primary" id="pw-save">Change password</button></div>
+  </form>
+</dialog>
+
 <dialog id="cam" aria-label="Camera">
   <video id="cam-video" autoplay playsinline muted></video>
   <div class="row"><button type="button" id="cam-cancel">Cancel</button><button type="button" class="primary" id="cam-shoot">Take photo</button></div>
@@ -672,7 +714,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.8.2';
+const APP_VERSION = '0.9.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -814,12 +856,16 @@ class CallError extends Error { constructor(kind, detail) { super(detail || kind
 const $ = (id) => document.getElementById(id);
 const escHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let screen = 'ai'; // 'ai' or 'group' (v0.8.0): which chat is on screen
+// Settings last for this tab only (Gary, 03/12/26, v0.9.0: safer on a public PC). The theme,
+// the AI picks and the group setup sit in sessionStorage, so closing the tab or window brings
+// back the defaults. Earlier versions kept them in localStorage; those keys are cleared here.
 const store = {
-  get(k) { try { return localStorage.getItem('ac-' + k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem('ac-' + k, v); } catch { /* private window */ } },
+  get(k) { try { return sessionStorage.getItem('ac-' + k); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem('ac-' + k, v); } catch { /* storage blocked */ } },
 };
+try { for (const k of Object.keys(localStorage)) if (k.startsWith('ac-')) localStorage.removeItem(k); } catch { /* storage blocked */ }
 
-// ---------- theme (the only things kept in the browser: theme and the AI picks) ----------
+// ---------- theme (kept for this tab, like the AI picks and the group setup) ----------
 // One icon button cycles Auto, Light and Dark; its label says the current setting.
 const THEMES = ['auto', 'light', 'dark'];
 const THEME_NAME = { auto: 'Auto', light: 'Light', dark: 'Dark' };
@@ -853,6 +899,7 @@ $('m-usage').addEventListener('click', () => { closeMenu(); $('usage-btn').click
 $('m-save').addEventListener('click', () => { closeMenu(); $('save').click(); });
 $('m-theme').addEventListener('click', nextTheme);
 $('m-signout').addEventListener('click', () => { closeMenu(); $('signout').click(); });
+$('m-pw').addEventListener('click', () => { closeMenu(); $('pw-btn').click(); });
 document.addEventListener('click', (ev) => {
   if (!$('moremenu').hidden && !ev.target.closest('.more-wrap')) closeMenu();
   if (!ev.target.closest('.picker, .chip, .aibar')) closePickers();
@@ -863,7 +910,13 @@ function stamp(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} · ${p(d.getHours())}${p(d.getMinutes())} hrs`;
 }
-$('entry-code').textContent = `AC · v${APP_VERSION} · ${stamp()}`;
+// The header line shows the version, today's date and the time now, kept live (Gary, 03/12/26),
+// and who is signed in.
+let idName = '';
+function renderIdline() { $('entry-code').textContent = `AC · v${APP_VERSION} · ${stamp()}` + (idName ? ' · ' + idName : ''); }
+renderIdline();
+(function tick() { setTimeout(() => { renderIdline(); tick(); }, 60000 - (Date.now() % 60000) + 50); })();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderIdline(); });
 
 // ---------- auth: session kept in sessionStorage, so closing the tab signs out ----------
 let sb = null;
@@ -879,8 +932,31 @@ async function token() {
   return data.session ? data.session.access_token : null;
 }
 
+// Who is signed in (v0.9.0): aichat has its own sign-ins, listed in ac.members. ac_me gives the
+// name, the email, whether this sign-in sets prices, and every member's name (for Usage).
+let account = null; // { name, email, can_price, people: [names] }
+const you = () => (account && account.name) || 'the user';
+const canPrice = () => !!(account && account.can_price);
+async function loadMe() {
+  if (!sb) return 'ok';
+  try {
+    const { data, error } = await sb.rpc('ac_me');
+    if (error) return error.code === '42501' ? 'refused' : 'failed';
+    account = data;
+  } catch { return 'failed'; }
+  idName = account.name; renderIdline();
+  renderUsage();
+  if (!$('usage').hidden) renderPrices(true);
+  return 'ok';
+}
 async function renderAuth() {
-  const signedIn = !!(await token().catch(() => null));
+  let signedIn = !!(await token().catch(() => null));
+  if (signedIn && !account && (await loadMe()) === 'refused') {
+    // A travelboard sign-in (or any other account) is not an aichat member: sign it out.
+    if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+    signedIn = false;
+    $('signin-err').textContent = 'This sign-in is not for aichat. Use your aichat sign-in (gary or eric).';
+  }
   $('signin').hidden = signedIn;
   $('app').hidden = !signedIn;
   document.body.classList.toggle('in', signedIn);
@@ -891,8 +967,9 @@ $('signin').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   $('signin-err').textContent = '';
   if (!sb) { $('signin-err').textContent = 'The sign-in library failed to load. Reload the page.'; return; }
-  let email = $('email').value.trim();
-  if (!email.includes('@')) email += '@travelboard.local';
+  let email = $('email').value.trim().toLowerCase();
+  // A bare name means that person's aichat sign-in: gary -> garyaichat@travelboard.local.
+  if (!email.includes('@')) email = email.replace(/aichat$/, '') + 'aichat@travelboard.local';
   const { error } = await sb.auth.signInWithPassword({ email, password: $('password').value });
   if (error) { $('signin-err').textContent = error.message; return; }
   $('password').value = '';
@@ -902,7 +979,52 @@ $('signout').addEventListener('click', async () => {
   if ((hasChat() || gHas()) && !window.confirm('Sign out and end both chats?')) return;
   stopAll(); clearChat(); gNew();
   if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  account = null; idName = ''; renderIdline();
   renderAuth();
+});
+
+// Change password (Gary, 03/12/26): the signed-in person changes their own password. The current
+// password is checked first by signing in with it; then Supabase Auth stores the new one. The
+// chat is untouched, and nothing but the password goes to Supabase.
+const PW_MIN = 8;
+function pwMsg(text, cls) { const m = $('pw-msg'); m.className = 'small' + (cls ? ' ' + cls : ''); m.textContent = text; }
+function pwOpen() {
+  for (const id of ['pw-cur', 'pw-new', 'pw-new2']) $(id).value = '';
+  $('pw-fields').hidden = false; $('pw-save').hidden = false; $('pw-save').disabled = false;
+  $('pw-cancel').textContent = 'Cancel'; pwMsg('');
+  const who = account ? account.email || account.name : '';
+  $('pw-who').textContent = who ? 'Signed in as ' + who + '. Your chats stay open.' : 'Your chats stay open.';
+  $('pw-user').value = account && account.email ? account.email : '';
+  $('pw').showModal();
+  $('pw-cur').focus();
+}
+$('pw-btn').addEventListener('click', pwOpen);
+$('pw-cancel').addEventListener('click', () => $('pw').close());
+$('pw').addEventListener('close', () => { for (const id of ['pw-cur', 'pw-new', 'pw-new2']) $(id).value = ''; });
+$('pw-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const cur = $('pw-cur').value, nw = $('pw-new').value, nw2 = $('pw-new2').value;
+  if (!cur) { pwMsg('Type your current password.', 'err'); $('pw-cur').focus(); return; }
+  if (nw.length < PW_MIN) { pwMsg(`The new password needs at least ${PW_MIN} characters.`, 'err'); $('pw-new').focus(); return; }
+  if (nw !== nw2) { pwMsg('The two new passwords are not the same.', 'err'); $('pw-new2').focus(); return; }
+  if (nw === cur) { pwMsg('The new password is the same as the current one.', 'err'); $('pw-new').focus(); return; }
+  if (!sb) { pwMsg('The sign-in library failed to load. Reload the page.', 'err'); return; }
+  const email = account && account.email;
+  if (!email) { pwMsg('Could not tell which sign-in this is. Sign out and in again, then try again.', 'err'); return; }
+  $('pw-save').disabled = true; pwMsg('Checking your current password...');
+  try {
+    const a = await sb.auth.signInWithPassword({ email, password: cur });
+    if (a.error) { pwMsg(/invalid/i.test(a.error.message) ? 'The current password is not right.' : a.error.message, 'err'); $('pw-cur').focus(); return; }
+    pwMsg('Saving the new password...');
+    const b = await sb.auth.updateUser({ password: nw });
+    if (b.error) { pwMsg('The password was not changed: ' + b.error.message, 'err'); return; }
+  } catch (err) {
+    pwMsg('The password was not changed: ' + (err && err.message ? err.message : 'no connection.'), 'err'); return;
+  } finally { $('pw-save').disabled = false; }
+  for (const id of ['pw-cur', 'pw-new', 'pw-new2']) $(id).value = '';
+  $('pw-fields').hidden = true; $('pw-save').hidden = true; $('pw-cancel').textContent = 'Close';
+  pwMsg('Password changed. Use the new one next time you sign in.', 'done');
+  $('pw-cancel').focus();
 });
 
 // ---------- model pickers ----------
@@ -1244,30 +1366,31 @@ const contextText = () => $('ctx-text').value.trim();
 
 // Every AI is asked to hand over any file it writes as one fenced block labelled with the
 // file name, so the page can show it as a file card with Copy and Download.
-const FILE_RULE = 'When you write a file for Gary (for example a Markdown document, a script, a CSV or a config file), ' +
+// The rule names whoever is signed in (Gary or Eric, from ac_me; v0.9.0).
+const fileRule = () => `When you write a file for ${you()} (for example a Markdown document, a script, a CSV or a config file), ` +
   'put the whole file in one fenced code block whose label is the file name with its extension, for example ```notes.md or ```clean_data.py. ' +
-  'Use one block per file and nothing else inside the block. The page shows each such block as a file Gary can download. ' +
+  `Use one block per file and nothing else inside the block. The page shows each such block as a file ${you()} can download. ` +
   'Short code examples that are not files keep an ordinary language label such as ```python.';
 function systemFor(me, upto, who) {
   const parts = [];
   // Gary's context (typed or a .md file) comes first, for every AI in the chat.
   const ctx = contextText();
-  if (ctx) parts.push(`Context from Gary for this chat:\n\n${ctx}`);
+  if (ctx) parts.push(`Context from ${you()} for this chat:\n\n${ctx}`);
   if (two && mode === 'relay') {
     const slot = me.slot, myName = who[slot], other = who[slot === 1 ? 2 : 1];
-    parts.push(`You are ${myName}, taking part in a three-way chat with Gary (the user) and another AI, ${other}. ` +
+    parts.push(`You are ${myName}, taking part in a three-way chat with ${you()} (the user) and another AI, ${other}. ` +
       `Messages from ${other} reach you as user turns that start with "[${other}]:". ` +
-      `Answer Gary, and respond to ${other}'s points where useful: agree, disagree, correct or add. ` +
+      `Answer ${you()}, and respond to ${other}'s points where useful: agree, disagree, correct or add. ` +
       `Do not start your reply with your own name or a label.`);
   }
   if (two && mode === 'relay' && log.slice(0, upto).some((e) => e.kind === 'ai' && e.side && e.slot !== me.slot && e.text)) {
-    parts.push(`Gary switched to "AI 2 replies to AI 1" during this chat. Before that, you and ${who[me.slot === 1 ? 2 : 1]} answered side by side without seeing each other. ` +
+    parts.push(`${you()} switched to "AI 2 replies to AI 1" during this chat. Before that, you and ${who[me.slot === 1 ? 2 : 1]} answered side by side without seeing each other. ` +
       `Your earlier replies stay as your own turns; ${who[me.slot === 1 ? 2 : 1]}'s earlier replies now reach you as user turns that start with "[${who[me.slot === 1 ? 2 : 1]}]:".`);
   }
   if (log.slice(0, upto).some((e) => e.kind === 'ai' && e.text && otherAi(me, e))) {
-    parts.push(`Gary switched AIs during this chat. Earlier replies written by other AIs reach you as user turns that start with a label such as "[DeepSeek, deepseek-flash]:". You did not write them. Do not start your reply with a label.`);
+    parts.push(`${you()} switched AIs during this chat. Earlier replies written by other AIs reach you as user turns that start with a label such as "[DeepSeek, deepseek-flash]:". You did not write them. Do not start your reply with a label.`);
   }
-  parts.push(FILE_RULE);
+  parts.push(fileRule());
   return parts.join('\n\n');
 }
 
@@ -1303,7 +1426,7 @@ function messagesFor(me, upto, who) {
       for (const a of e.atts) {
         if (a.kind === 'text') text += `\n\n[File ${a.name}]\n${a.text}\n[End of ${a.name}]`;
         else if (send.has(a)) content.push(a.kind === 'image' ? { type: 'image', mime: a.mime, data: a.data } : { type: 'pdf', name: a.name, data: a.data });
-        else text += `\n\n[Gary attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`;
+        else text += `\n\n[${you()} attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`;
       }
       if (text.trim()) content.unshift({ type: 'text', text: text.trim() });
       msgs.push({ role: 'user', content: content.length === 1 && content[0].type === 'text' ? content[0].text : content });
@@ -1645,7 +1768,32 @@ function renderUsage() {
   cell(tr, usd(cTot), true);
   const sp = tr.insertCell(); sp.colSpan = 2;
   cell(tr, month ? usd(mTot) : '', true, true);
+  // By person (Gary, 03/12/26: everyone sees Gary's, Eric's and the total).
+  const people = new Map(((account && account.people) || []).map((n) => [n, { tin: 0, tout: 0, usd: 0, est: false }]));
+  for (const m of month || []) {
+    const who = m.who || you();
+    if (!people.has(who)) people.set(who, { tin: 0, tout: 0, usd: 0, est: false });
+    const p = people.get(who), c = costOf(m.model, Number(m.tokens_in), Number(m.tokens_out));
+    p.tin += Number(m.tokens_in); p.tout += Number(m.tokens_out); p.est = p.est || m.estimated_calls > 0;
+    if (c != null) p.usd += c;
+  }
+  $('people-wrap').hidden = !month || people.size < 2;
+  const pb = $('people-table').tBodies[0]; pb.innerHTML = '';
+  const order = [...people.keys()].sort((a, b) => (b === you()) - (a === you()) || a.localeCompare(b));
+  let pin = 0, pout = 0;
+  for (const name of order) {
+    const p = people.get(name), ptr = pb.insertRow();
+    cell(ptr, name + (name === you() ? ' (you)' : ''));
+    cell(ptr, (p.est ? '~' : '') + p.tin.toLocaleString('en-GB'), true);
+    cell(ptr, p.tout.toLocaleString('en-GB'), true);
+    cell(ptr, usd(p.usd), true);
+    pin += p.tin; pout += p.tout;
+  }
+  const pf = $('people-table').tFoot; pf.innerHTML = '';
+  const ptf = pf.insertRow();
+  cell(ptf, 'Total'); cell(ptf, pin.toLocaleString('en-GB'), true); cell(ptf, pout.toLocaleString('en-GB'), true); cell(ptf, month ? usd(mTot) : '', true, true);
   const mName = monthStart().toLocaleString('en-GB', { month: 'short' });
+  $('people-head').textContent = 'By person, ' + monthStart().toLocaleString('en-GB', { month: 'long', year: 'numeric' });
   $('month-head').textContent = 'This month (' + monthStart().toLocaleString('en-GB', { month: 'long', year: 'numeric' }) + ')';
   const notes = [];
   if (monthErr) notes.push(monthErr);
@@ -1653,7 +1801,8 @@ function renderUsage() {
   if ([...rows.values()].some((r) => r.cest || r.mest)) notes.push('~ marks figures estimated at 4 characters a token, for replies stopped or failed part way.');
   const un = $('usage-note');
   un.textContent = notes.join(' ');
-  if (unpriced) {
+  if (unpriced && !canPrice()) un.prepend(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals. `);
+  else if (unpriced) {
     un.prepend(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals. `);
     const a = document.createElement('button'); a.type = 'button'; a.className = 'linkbtn'; a.id = 'set-prices';
     a.textContent = 'Set a price'; a.addEventListener('click', () => goPrices(true));
@@ -1768,6 +1917,7 @@ function renderPrices(force) {
   if (more) list.appendChild(fold);
   if (!shown) { const p = document.createElement('p'); p.className = 'small'; p.textContent = q ? 'No model matches.' : 'No models yet.'; list.appendChild(p); }
   $('prices-err').hidden = !pricesErr; $('prices-err').textContent = pricesErr;
+  $('prices-help').textContent = canPrice() ? "US$ per million tokens. Saving stamps today's date; every total follows at once." : 'US$ per million tokens. Gary sets the prices; every total uses them.';
 }
 function priceRow(r, name) {
   const row = document.createElement('div');
@@ -1788,11 +1938,13 @@ function priceRow(r, name) {
   inp.setAttribute('aria-label', 'Input price for ' + r.model); out.setAttribute('aria-label', 'Output price for ' + r.model);
   inp.value = r.i ? fmtPrice(r.i.p[0]) : ''; out.value = r.i ? fmtPrice(r.i.p[1]) : '';
   const set = row.querySelector('.pset');
-  if (r.i) { set.textContent = ddmmyy(r.i.at) + (r.i.own ? '' : ' built in'); set.title = (r.i.own ? 'You set this price on ' : 'Built-in list price, checked ') + ddmmyy(r.i.at) + (r.rank === 2 ? '. Over 45 days old.' : '.') + (r.i.over ? ' It is newer than the price you saved on ' + ddmmyy(r.i.over) + ', so it applies. Reset clears your saved price.' : ''); }
+  if (r.i) { set.textContent = ddmmyy(r.i.at) + (r.i.own ? '' : ' built in'); set.title = (r.i.own ? (canPrice() ? 'You set this price on ' : 'Gary set this price on ') : 'Built-in list price, checked ') + ddmmyy(r.i.at) + (r.rank === 2 ? '. Over 45 days old.' : '.') + (r.i.over ? ' It is newer than the price you saved on ' + ddmmyy(r.i.over) + ', so it applies. Reset clears your saved price.' : ''); }
   row.querySelector('.ppage').href = PRICE_PAGES[r.prov];
   row.querySelector('.ppage').setAttribute('aria-label', name + ' pricing page');
   const save = row.querySelector('.psave'), reset = row.querySelector('.preset'), msg = row.querySelector('.pmsg');
   reset.hidden = !saved.has(r.model);
+  // Only Gary sets prices (v0.9.0); everyone else sees them read-only.
+  if (!canPrice()) { inp.readOnly = true; out.readOnly = true; row.querySelector('.pact').hidden = true; row.classList.add('ro'); }
   const orig = [inp.value, out.value];
   const onInput = () => {
     const changed = inp.value !== orig[0] || out.value !== orig[1];

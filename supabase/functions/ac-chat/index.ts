@@ -30,7 +30,12 @@
 //
 // Change history: CHANGELOG.md in the aichat repo.
 
-const ALLOWED_USERS = new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147']); // gary@travelboard.local
+// aichat's own sign-ins (Gary, 03/12/26): the same two as ac.members in migration 0003.
+// Gary's travelboard sign-in is no longer admitted.
+const ALLOWED_USERS = new Set([
+  'a1e638be-09d0-44f3-8cf7-54fc441d0525', // garyaichat@travelboard.local
+  'ce511d8f-6062-48b8-9576-43cc0c5787aa', // ericaichat@travelboard.local
+]);
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
 

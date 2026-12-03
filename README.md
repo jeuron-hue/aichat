@@ -2,11 +2,13 @@
 
 Chat with Claude, ChatGPT, Gemini, DeepSeek or Qwen through their APIs, from Chrome on any PC: https://jeuron-hue.github.io/aichat/
 
-Sign in with your travelboard login. Nothing you or the AIs write is saved: the chat ends when you close or reload the tab, and closing the tab signs you out.
+Sign in with your aichat login: type gary or eric (the page adds the rest of the address) and your password. Your travelboard login does not work here. Nothing you or the AIs write is saved: the chat ends when you close or reload the tab, and closing the tab signs you out. Nothing is remembered either: close the window and the next visit starts with the default AIs, theme and group setup, which suits a public PC.
+
+To change your password, press Password (on a phone, ⋯ then Change password), type the current one and the new one twice. Your chats stay open.
 
 ## Usage and cost
 
-The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from the prices in Prices, so treat them as estimates. The provider's own billing page shows the real charge.
+The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Above the table, "By person" shows Gary's month, Eric's and the total; both of you see the same figures, and the button shows the total. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from the prices in Prices, so treat them as estimates. The provider's own billing page shows the real charge.
 
 ### Keeping prices current
 
@@ -18,7 +20,7 @@ API prices change, so the usage panel has a Prices section below the table: one 
 
 Models with no price at all sit at the top, marked "no price". A price over 45 days old shows in amber. The usage panel says "Prices as of" the oldest price behind this month's models; when that is over 45 days old it says so, and the Usage button (or the ⋯ menu on a phone) gets an amber dot until you update the prices.
 
-Your prices are kept in Supabase (table `ac.prices`), so they follow you to any PC. They are prices only, never chat text.
+Your prices are kept in Supabase (table `ac.prices`), so they follow you to any PC. They are prices only, never chat text. Only Gary can save or reset a price; Eric sees the same list read-only.
 
 ## Putting in your API keys (once per provider)
 
@@ -68,7 +70,7 @@ Download chat downloads the whole chat, instructions included, as a Markdown fil
 
 Click **Group chat** in the header (the title is a toggle). Both screens keep their chats when you switch, and while the group runs in the background the Group chat half shows a green dot and the round.
 
-1. Press **Set up** (on a phone, tap the row of tiles). Name the group, pick up to 3 members (name, provider, model, an optional persona), and set Rounds, Max characters and My name. Changes apply from the next speaker, and each AI is told what changed. The setup is remembered in this browser.
+1. Press **Set up** (on a phone, tap the row of tiles). Name the group, pick up to 3 members (name, provider, model, an optional persona), and set Rounds, Max characters and My name. Changes apply from the next speaker, and each AI is told what changed. The setup lasts while the tab is open.
 2. Press **Group notice** in the header and type the topic and ground rules. It stays in this tab only.
 3. Press **Start** in the status bar. The AIs take turns, one message each per round; an AI can pass. **Pause** stops after the current speaker, and **Resume** carries on. When the rounds are done, "N more rounds" adds another set.
 4. Type at any time to jump in. Your message, with any files or photos, goes in before the next speaker. Each AI sees a photo or PDF once, if its model can read it.
@@ -81,4 +83,4 @@ Every AI is told to hand over any file it writes (a .md note, a script, a CSV) a
 
 ## How it works
 
-The page (index.html, on GitHub Pages) never sees a key. It sends each message, with the chat so far, to the Edge Function `ac-chat` in the travelboard Supabase project. The function checks you are signed in as Gary, adds the key from its secret, calls the provider and streams the answer back. It stores nothing. See CLAUDE.md for the rules and CHANGELOG.md for the history.
+The page (index.html, on GitHub Pages) never sees a key. It sends each message, with the chat so far, to the Edge Function `ac-chat` in the travelboard Supabase project. The function checks you are signed in with an aichat login (Gary or Eric), adds the key from its secret, calls the provider and streams the answer back. It stores nothing. See CLAUDE.md for the rules and CHANGELOG.md for the history.

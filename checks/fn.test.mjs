@@ -56,8 +56,10 @@ await import(pathToFileURL(fn).href);
 assert.ok(handler, 'Deno.serve called');
 
 const jwt = (payload) => 'x.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.y';
-const GARY = jwt({ sub: '40d3790a-88d0-44f5-8425-2cedbaa6a147', role: 'authenticated' });
-const ERIC = jwt({ sub: 'b6489367-7466-4f90-97ae-60b2d63ad242', role: 'authenticated' });
+const GARY = jwt({ sub: 'a1e638be-09d0-44f3-8cf7-54fc441d0525', role: 'authenticated' }); // garyaichat
+const ERIC_AC = jwt({ sub: 'ce511d8f-6062-48b8-9576-43cc0c5787aa', role: 'authenticated' }); // ericaichat
+const GARY_TB = jwt({ sub: '40d3790a-88d0-44f5-8425-2cedbaa6a147', role: 'authenticated' }); // travelboard sign-in
+const ERIC = jwt({ sub: 'b6489367-7466-4f90-97ae-60b2d63ad242', role: 'authenticated' }); // travelboard sign-in
 const post = (body, tok = GARY, origin = 'https://jeuron-hue.github.io') => handler(new Request('https://x/functions/v1/ac-chat', { method: 'POST', headers: { authorization: 'Bearer ' + tok, apikey: 'sb_publishable_test', origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
 const usageRows = () => calls.filter((c) => c.url.includes('/rest/v1/rpc/ac_usage_add'));
 const lines = async (res) => (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
@@ -66,7 +68,9 @@ let n = 0; const ok = (m) => { n++; console.log('ok', m); };
 
 // auth
 assert.equal((await post({ provider: 'anthropic', model: 'm', messages: msgs }, 'nope')).status, 401); ok('no JWT is 401');
-assert.equal((await post({ provider: 'anthropic', model: 'm', messages: msgs }, ERIC)).status, 403); ok('another travelboard user is 403');
+assert.equal((await post({ provider: 'anthropic', model: 'm', messages: msgs }, ERIC)).status, 403); ok("Eric's travelboard sign-in is 403");
+assert.equal((await post({ provider: 'anthropic', model: 'm', messages: msgs }, GARY_TB)).status, 403); ok("Gary's travelboard sign-in is 403 (aichat has its own sign-ins from v0.9.0)");
+assert.equal((await post({ action: 'models', provider: 'openai' }, ERIC_AC)).status, 200); ok('ericaichat is admitted');
 assert.equal((await post({ provider: 'anthropic', model: 'm', messages: msgs }, jwt({ role: 'anon' }))).status, 401); ok('anon key is 401');
 const pre = await handler(new Request('https://x', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }));
 assert.equal(pre.headers.get('access-control-allow-origin'), 'https://jeuron-hue.github.io'); ok('CORS does not echo other origins');
@@ -196,7 +200,7 @@ let ml = await (await post({ action: 'models', provider: 'openai' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gpt-6.2-sol']); ok('OpenAI list keeps chat models only');
 ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon']); ok('Gemini list keeps generateContent text models');
-assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs Gary');
+assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs an aichat sign-in');
 
 // no key ever in a reply
 for (const p of ['anthropic', 'openai', 'gemini']) { const t = await (await post({ provider: p, model: 'm', messages: msgs })).text(); assert.ok(!/k-[aog]/.test(t)); }

@@ -53,13 +53,13 @@ check(!!ver, 'APP_VERSION is x.y.z');
 check(html.includes("const PROJECT_REF = 'nnnnonspfljdkrxstslw'"), 'project is travelboard (Gary, 02/12/26)');
 check(html.includes("'/functions/v1/ac-chat'"), 'calls ac-chat');
 check(/storage: window\.sessionStorage/.test(html), 'auth session kept in sessionStorage');
-check(!/indexedDB|document\.cookie|sessionStorage\.setItem|localStorage\.setItem\(\s*['"`](?!ac-)/.test(html), 'no IndexedDB, cookies or other storage writes');
+check(!/indexedDB|document\.cookie|localStorage\.setItem|sessionStorage\.setItem\(\s*(?!'ac-' \+ k, v\))/.test(html), 'no IndexedDB, cookies, localStorage or other storage writes');
 const storeKeys = [...html.matchAll(/store\.set\(([^,]+),/g)].map((m) => m[1].trim());
 const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$|^'group'$/.test(k);
 check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme, AI picks and the group setup (${storeKeys.join(' | ')})`);
 // the group setup holds names, models, rounds and limits only: never the notice or any message
 check(/function gSave\(\) \{ store\.set\('group', JSON\.stringify\(gs\)\); \}/.test(html) && !/gs\.(notice|announcement|messages)\b/.test(html), 'group setup stored without the group notice or messages');
-check(/localStorage\.setItem\('ac-' \+ k, v\)/.test(html), 'store writes only ac- keys');
+check(/sessionStorage\.setItem\('ac-' \+ k, v\)/.test(html) && /localStorage\.removeItem\(k\)/.test(html), 'settings kept for the tab only (sessionStorage, ac- keys), old localStorage keys cleared (v0.9.0)');
 
 // ---------- secrets ----------
 const KEYISH = /sk-ant-[A-Za-z0-9_-]{10,}|sk-(proj-)?[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|sb_secret_|service_role/;
@@ -76,12 +76,18 @@ check(!/p_text|content:\s*b\.messages|JSON\.stringify\(\{ p_provider[^}]*message
 check(/forwards the caller's own JWT/.test(fn) && !/SUPABASE_SERVICE_ROLE|service_role/i.test(fn), 'usage written as the caller, no service key');
 const secretNames = [...fn.matchAll(/'(AC_[A-Z_]+)'/g)].map((m) => m[1]);
 check(secretNames.length === 5 && secretNames.every((s) => /^AC_[A-Z]+_API_KEY$/.test(s)), 'five AC_*_API_KEY secrets');
-check(fn.includes("new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147'])"), 'ac-chat admits only Gary');
+// ac-chat admits exactly the members that the newest migration inserts into ac.members
+const migs = files.filter((f) => f.startsWith('supabase/migrations/')).sort();
+const memberMig = migs.filter((f) => /insert into ac\.members/.test(read(f))).pop();
+const memberUids = memberMig ? [...read(memberMig).split('insert into ac.members')[1].split(';')[0].matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]).sort() : [];
+const allowSet = (fn.match(/const ALLOWED_USERS = new Set\(\[([^\]]*)\]\)/) || [, ''])[1];
+const allowed = [...allowSet.matchAll(/'([0-9a-f-]{36})'/g)].map((m) => m[1]).sort();
+check(memberUids.length > 0 && JSON.stringify(allowed) === JSON.stringify(memberUids) && !allowed.includes('40d3790a-88d0-44f5-8425-2cedbaa6a147'), 'ac-chat admits exactly the ac.members sign-ins, not the travelboard one');
 check(/verify_jwt on/.test(fn), 'ac-chat header records verify_jwt on');
 check(!/createClient|\.from\(|\.rpc\(/.test(fn), 'ac-chat uses no Supabase client');
 const pageRpcs = [...html.matchAll(/sb\.rpc\('([a-z_]+)'/g)].map((m) => m[1]);
-const PAGE_RPCS = ['ac_usage_summary', 'ac_prices_get', 'ac_prices_set', 'ac_prices_reset'];
-check(pageRpcs.length > 0 && pageRpcs.every((r) => PAGE_RPCS.includes(r)), 'page calls only ac_usage_summary and the ac_prices_* functions in the database');
+const PAGE_RPCS = ['ac_me', 'ac_usage_summary', 'ac_prices_get', 'ac_prices_set', 'ac_prices_reset'];
+check(pageRpcs.length > 0 && pageRpcs.every((r) => PAGE_RPCS.includes(r)), 'page calls only ac_me, ac_usage_summary and the ac_prices_* functions in the database');
 // migrations: guests in travelboard's project, so only ac objects (aichat CLAUDE.md rule 3)
 for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   const sql = read(f).replace(/--.*$/gm, '');
@@ -93,8 +99,10 @@ for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   const closed = tables.every((t) => new RegExp('revoke all on ' + t.replace('.', '\\.') + ' from public, anon, authenticated').test(sql) && new RegExp('alter table ' + t.replace('.', '\\.') + ' enable row level security').test(sql));
   const fns = made.filter(([k]) => k === 'function').map(([, n]) => n);
   const gated = fns.every((n) => new RegExp('revoke all on function ' + n.replace('.', '\\.') + '\\([^)]*\\) from public, anon').test(sql) && new RegExp('grant execute on function ' + n.replace('.', '\\.') + '\\([^)]*\\) to authenticated').test(sql));
-  const gary = (sql.match(/40d3790a-88d0-44f5-8425-2cedbaa6a147/g) || []).length;
-  check(/^\s*begin;/m.test(sql) && /^\s*commit;/m.test(sql) && closed && gated && gary >= fns.length && (sql.match(/security definer/gi) || []).length === fns.length, `${f}: one transaction, tables closed with RLS on, definer functions admit only Gary`);
+  // each definer function admits a fixed user (0001, 0002: Gary's uid) or a member (0003 on)
+  const gates = (sql.match(/40d3790a-88d0-44f5-8425-2cedbaa6a147'::uuid then|from ac\.members where uid = (v_uid|auth\.uid\(\))/g) || []).length;
+  check(/^\s*begin;/m.test(sql) && /^\s*commit;/m.test(sql) && closed && gated && gates >= fns.length && (sql.match(/security definer/gi) || []).length === fns.length, `${f}: one transaction, tables closed with RLS on, definer functions admit only Gary or the members`);
+  check(!/\bdelete\s+from\s+ac\.(usage|members)\b|\btruncate\b/i.test(sql), `${f} deletes no usage rows or members`);
 }
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
