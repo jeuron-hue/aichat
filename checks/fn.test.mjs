@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q' };
+const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'k-b' };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -29,12 +29,19 @@ const FAILS = {
   'a-529': { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', want: 'provider_down' },
   'x-html': { status: 503, body: '<html>Service Unavailable</html>', want: 'provider_down' },
   'g-modelturn': { status: 400, body: '{"error":{"code":400,"message":"Requests ending with a model turn are not supported.","status":"INVALID_ARGUMENT"}}', want: 'provider_error' },
+  // Amazon Bedrock (Ergo, v0.12.0): a refused model, a bad key, a throttle and a wrong id.
+  'e-noaccess': { status: 403, body: '{"message":"You don\'t have access to the model with the specified model ID."}', want: 'no_access' },
+  'e-key': { status: 403, body: '{"Message":"Invalid API Key format: Must start with pre-defined prefix"}', want: 'key_rejected' },
+  'e-token': { status: 403, body: '{"message":"The security token included in the request is invalid."}', want: 'key_rejected' },
+  'e-throttle': { status: 429, body: '{"message":"Too many tokens per day, please wait before trying again."}', want: 'rate_limit' },
+  'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
   'q-inspect': { status: 400, body: '{"code":"DataInspectionFailed","message":"Input data may contain inappropriate content."}', want: 'blocked' },
 };
 const sse = (events) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const ev of events) c.enqueue(e.encode('data: ' + (typeof ev === 'string' ? ev : JSON.stringify(ev)) + '\n\n')); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+  if (url.includes('/inference-profiles?')) return Response.json({ inferenceProfileSummaries: [{ inferenceProfileId: 'global.amazon.ergo-1.0', inferenceProfileName: 'GLOBAL Amazon Ergo 1.0' }, { inferenceProfileId: 'global.anthropic.claude-opus-5-5', inferenceProfileName: 'GLOBAL Claude' }] });
   if (/\/models(\?|$)/.test(url)) {
     if (url.includes('anthropic')) return Response.json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] });
     if (url.includes('googleapis')) return Response.json({ models: [{ name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] }, { name: 'models/text-embedding-9', supportedGenerationMethods: ['embedContent'] }, { name: 'models/gemini-4-argon-image', supportedGenerationMethods: ['generateContent'] }] });
@@ -47,6 +54,7 @@ globalThis.fetch = async (url, init = {}) => {
   const mdl = calls.at(-1).body?.model ?? (/models\/([^:]+):/.exec(url)?.[1]);
   if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
+  if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
   if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
   if (url.includes('anthropic.com')) {
     if (calls.at(-1).body.model === 'bad') return new Response(JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: 'model: bad' } }), { status: 404 });
@@ -126,6 +134,27 @@ for (const [p, host, key, tokField] of [['openai', 'api.openai.com', 'k-o', 'max
   assert.equal(calls[0].body.messages[0].role, 'system');
 }
 ok('ChatGPT, DeepSeek, Qwen stream through the OpenAI format');
+
+// Ergo on Amazon Bedrock (v0.12.0): Chat Completions in Singapore with the Bedrock API key
+calls.length = 0;
+out = await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', system: 'S', messages: msgs, max_tokens: 8000 }));
+assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
+assert.equal(calls[0].url, 'https://bedrock-runtime.ap-southeast-1.amazonaws.com/openai/v1/chat/completions');
+assert.equal(calls[0].init.headers.authorization, 'Bearer k-b');
+assert.equal(calls[0].body.model, 'global.amazon.ergo-1.0');
+assert.equal(calls[0].body.max_completion_tokens, 16384, 'Ergo gets room to reason');
+assert.equal(calls[0].body.max_tokens, undefined);
+assert.equal(calls[0].body.messages[0].role, 'system');
+assert.deepEqual(usageRows().at(-1).body, { p_provider: 'amazon', p_model: 'global.amazon.ergo-1.0', p_in: 7, p_out: 1, p_estimated: false });
+out = await lines(await post({ provider: 'amazon', model: 'e-think', messages: msgs }));
+assert.deepEqual(out, [{ think: 'Plan' }, { think: ' it' }, { t: 'Done' }, { done: true, usage: { in: 9, out: 40 } }]);
+let refusedErgo = await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'QUJD' }] }] });
+assert.equal(refusedErgo.status, 400); assert.match((await refusedErgo.json()).message, /amazon does not take images/);
+delete env.AC_BEDROCK_API_KEY;
+const nkb = await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', messages: msgs });
+assert.equal(nkb.status, 500); assert.match((await nkb.json()).message, /AC_BEDROCK_API_KEY/);
+env.AC_BEDROCK_API_KEY = 'k-b';
+ok('Ergo streams from Bedrock (Singapore, bearer key, room to reason), reasoning passed on, text only, missing key named');
 
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
@@ -233,7 +262,7 @@ assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: mo
 
 // every failure gets a kind and a message naming the provider and status
 for (const [model, f] of Object.entries(FAILS)) {
-  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', x: 'openai' }[model[0]];
+  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai' }[model[0]];
   const r = await post({ provider: p, model, messages: msgs });
   assert.equal(r.status, 502, model);
   const j = await r.json();
@@ -264,6 +293,10 @@ let ml = await (await post({ action: 'models', provider: 'openai' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gpt-6.2-sol']); ok('OpenAI list keeps chat models only');
 ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon', 'gemini-4-argon-image']); ok('Gemini list keeps generateContent models, image models included');
+ml = await (await post({ action: 'models', provider: 'amazon' })).json();
+assert.deepEqual(ml.models, [{ id: 'global.amazon.ergo-1.0', name: 'GLOBAL Amazon Ergo 1.0' }]);
+assert.equal(calls.at(-1).url, 'https://bedrock.ap-southeast-1.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000');
+assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-b'); ok('Ergo list: Bedrock inference profiles in Singapore, Ergo only');
 assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status, 403); ok('model list also needs an aichat sign-in');
 
 // no key ever in a reply

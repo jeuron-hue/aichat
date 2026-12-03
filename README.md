@@ -1,6 +1,6 @@
 # AI chat
 
-Chat with Claude, ChatGPT, Gemini, DeepSeek or Qwen through their APIs, from Chrome on any PC: https://jeuron-hue.github.io/aichat/
+Chat with Claude, ChatGPT, Gemini, DeepSeek, Qwen or Ergo through their APIs, from Chrome on any PC: https://jeuron-hue.github.io/aichat/
 
 Sign in with your aichat login: type gary or eric (the page adds the rest of the address) and your password. Your travelboard login does not work here. Nothing you or the AIs write is saved: the chat ends when you close or reload the tab, and closing the tab signs you out. Nothing is remembered either: close the window and the next visit starts with the default AIs, theme and group setup, which suits a public PC.
 
@@ -32,6 +32,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
    - Gemini: aistudio.google.com/apikey, Create API key. Turn on billing for the key's Google Cloud project for more than the free tier.
    - DeepSeek: platform.deepseek.com/api_keys, Create new API key. Top up under Top up.
    - Qwen: Alibaba Cloud Model Studio, international site (modelstudio.console.alibabacloud.com), region Singapore, API Key, Create API key. A key from the China (Beijing) region will not work.
+   - Ergo (Amazon): AWS Console, Amazon Bedrock, Govern, API keys, then a long-term key (Gary's free-plan account offers "Never expires"). A short-term key lasts 12 hours and will not do. ac-chat calls Ergo through Bedrock in Singapore (ap-southeast-1) with the `global.amazon.ergo-1.0` inference profile; the key needs no region of its own. The AWS free plan's credits pay for it; whether the free plan allows Ergo at all shows on the first call.
 2. Copy the key. Do not paste it into any chat.
 3. Open https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/functions/secrets (the travelboard project, Edge Functions, Secrets).
 4. Add a secret with the name below and the key as its value, then Save:
@@ -43,6 +44,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 | Gemini | `AC_GEMINI_API_KEY` |
 | DeepSeek | `AC_DEEPSEEK_API_KEY` |
 | Qwen | `AC_QWEN_API_KEY` |
+| Ergo | `AC_BEDROCK_API_KEY` |
 
 5. Reload the chat page. The model list for that provider now comes from the provider itself.
 
@@ -57,6 +59,7 @@ File, Photo and Camera (above the message box) attach things to your next messag
 | Claude, ChatGPT, Gemini | yes | yes | yes |
 | Qwen | vision models only (qwen-vl and the like) | no | yes |
 | DeepSeek | deepseek-flash only | no | yes |
+| Ergo | no | no | yes |
 
 When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
 
@@ -98,7 +101,7 @@ Paste a YouTube link into your message and Gemini watches the video: ask "walk m
 
 Some models answer with pictures as well as text, such as Gemini's image models (ids ending `-image`, Nano Banana), listed under More models. Every picture a model returns shows under its reply as a card with its name, size and **Download**, which saves the exact file. In Group chat a member's picture shows in its bubble, and the others are told it posted an image. The pictures live in the page only, like the chat, and go when you press New chat or close the tab: download any you want to keep. Download chat names them in the .md and puts them in the PDF.
 
-The page never drops anything the model was paid for. Reasoning text that some models return (DeepSeek, Qwen, Gemini) folds under the reply as "Reasoning (billed as output)". Anything else the page cannot show (code a model ran, audio, a tool call) is named in an amber notice: "This reply also returned ..., which the page cannot show. It was billed."
+The page never drops anything the model was paid for. Reasoning text that some models return (DeepSeek, Qwen, Gemini, Ergo) folds under the reply as "Reasoning (billed as output)". Anything else the page cannot show (code a model ran, audio, a tool call) is named in an amber notice: "This reply also returned ..., which the page cannot show. It was billed."
 
 Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat uses the chat endpoint, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
 

@@ -47,7 +47,7 @@ if (!pricesBlock) fail('PRICES not found in index.html');
 const PRICES = {};
 for (const m of pricesBlock[1].matchAll(/'([^']+)': \[([\d.]+), ([\d.]+)(?:, '(\d{4}-\d{2}-\d{2})')?\]/g)) PRICES[m[1]] = [Number(m[2]), Number(m[3]), m[4] || null];
 const provOf = (id) => Object.keys(PROVS).find((p) => PROVS[p].models.includes(id))
-  || (/^claude/.test(id) ? 'anthropic' : /^(gpt|o\d|chatgpt)/.test(id) ? 'openai' : /^gemini/.test(id) ? 'gemini' : /^deepseek/.test(id) ? 'deepseek' : /^qwen/.test(id) ? 'qwen' : null);
+  || (/^claude/.test(id) ? 'anthropic' : /^(gpt|o\d|chatgpt)/.test(id) ? 'openai' : /^gemini/.test(id) ? 'gemini' : /^deepseek/.test(id) ? 'deepseek' : /^qwen/.test(id) ? 'qwen' : /^([a-z]+\.)?amazon\.ergo/.test(id) ? 'amazon' : null);
 
 const lines = []; // CHANGELOG change lines
 const report = []; // summary lines
@@ -78,7 +78,9 @@ for (const [prov, list] of Object.entries(found.listed || {})) {
     continue;
   }
   const fresh = ids.filter((id) => !known[prov].includes(id) && !PROVS[prov].models.includes(id) && !inPrices.includes(id)
-    && !dated.test(id) && !NOT_CHAT.test(id) && provOf(id) === prov && !id.includes('/'));
+    && !dated.test(id) && !NOT_CHAT.test(id) && provOf(id) === prov && !id.includes('/')
+    // Ergo (v0.12.0): from Singapore only the global inference profiles answer.
+    && (prov !== 'amazon' || id.startsWith('global.')));
   if (fresh.length > 2) review.push(`${fresh.length} new ${PROVS[prov].name} models in one run (${fresh.join(', ')}): check they are real releases`);
   for (const id of ids.filter((x) => IMAGE_MODEL.test(x) && !PRICES[x] && !dated.test(x) && provOf(x) === prov)) {
     if (okPrice((found.prices || {})[id])) (images[prov] = images[prov] || []).push(id);

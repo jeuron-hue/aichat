@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
 SOURCE OF RECORD: aichat, Gary's multi-model API chat (index.html).
-One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen), chat. Optionally call
+One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen, Ergo), chat. Optionally call
 in a second AI, either side by side (both answer each message on their own) or as a relay
 (the second AI answers after the first and responds to it). The page holds the chat in
 memory only: no chat text is stored anywhere, and closing or reloading the tab ends the chat.
@@ -655,7 +655,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <a href="https://platform.openai.com/usage" target="_blank" rel="noopener">ChatGPT</a>,
       <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">Gemini</a>,
       <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
-      <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>.
+      <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>,
+      <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>.
       Only token counts are kept, never what you or the AIs wrote.</p>
     <div class="prices" id="prices">
       <div class="prices-head">
@@ -762,7 +763,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.11.2';
+const APP_VERSION = '0.12.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -773,12 +774,15 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 // provider lists live (and any with a built-in price) sits under "More models", and "Other
 // model id" takes any id. ChatGPT's Luna is gpt-6-luna (no 6.1 Luna on OpenAI's price list,
 // 03/12/26). deepseek-flash serves DeepSeek-V4.1-Flash-1017 (DeepSeek's price page, 03/12/26).
+// Ergo (v0.12.0, Gary 03/12/26) is Amazon's model on Amazon Bedrock: its ids are Bedrock
+// inference profiles, and from Singapore only the global one answers (Ergo's model card, 03/12/26).
 const PROVIDERS = {
   anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
   openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], group: 'gpt-6-luna' },
   gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'], group: 'gemini-4-hydrogen' },
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
   qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'], group: 'qwen3.8-flash' },
+  amazon: { name: 'Ergo', tile: 'E', models: ['global.amazon.ergo-1.0'], group: 'global.amazon.ergo-1.0' },
 };
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
@@ -801,12 +805,15 @@ const PRICES = {
   'qwen4-max': [1.5, 4.5], 'qwen3.8-max': [2, 6], 'qwen3.7-max': [2.5, 7.5], 'qwen-max': [1.6, 6.4], 'qwen-plus': [0.4, 1.2],
   'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
+  'global.amazon.ergo-1.0': [1, 3, '2026-12-03'], 'us.amazon.ergo-1.0': [1.10, 3.30, '2026-12-03'],
   'gemini-4-carbon': [4, 20, '2026-12-03'],
   'gemini-4-neon': [3, 15, '2026-12-03'],
   'gemini-3.1-flash-image': [0.50, 60, '2026-12-03'],
   'gemini-3-pro-image': [2, 120, '2026-12-03'],
   'gemini-2.5-flash-image': [0.30, 30, '2026-12-03'],
 };
+// Ergo (v0.12.0, aws.amazon.com/products/ergo/pricing on 03/12/26): Standard tier, global
+// cross-Region inference; the US-only profile costs 10% more. Cached input is US$0.03.
 // Gemini image models (v0.10.0, from ai.google.dev/gemini-api/docs/pricing on 03/12/26): the
 // output price is the image output rate. Their text output costs less (US$3, 12 and 2.50), so
 // a reply that is mostly text shows a little high. One image is about 1,120 to 2,520 tokens.
@@ -821,6 +828,7 @@ const PRICE_PAGES = {
   gemini: 'https://ai.google.dev/gemini-api/docs/pricing',
   deepseek: 'https://api-docs.deepseek.com/quick_start/pricing/',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/model-pricing',
+  amazon: 'https://aws.amazon.com/products/ergo/pricing/',
 };
 // Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
 const saved = new Map();
@@ -857,6 +865,7 @@ function provOfId(model) {
   if (m.startsWith('gemini')) return 'gemini';
   if (m.startsWith('deepseek')) return 'deepseek';
   if (m.startsWith('qwen')) return 'qwen';
+  if (/^([a-z]+\.)?amazon\.ergo/.test(m)) return 'amazon';
   return null;
 }
 function costOf(model, tin, tout) {
@@ -878,6 +887,7 @@ const PROVIDER_COLOURS = {
   gemini: { dark: ['#7FA8F2', '#0F1F3D'], light: ['#3A6FD0', '#FFFFFF'] },
   deepseek: { dark: ['#E58FB8', '#3A0F24'], light: ['#B84D80', '#FFFFFF'] },
   qwen: { dark: ['#D4B44E', '#2A2205'], light: ['#8A7414', '#FFFFFF'] },
+  amazon: { dark: ['#7CC48A', '#0D2A14'], light: ['#2F7A3E', '#FFFFFF'] },
 };
 (function providerCss() {
   const vars = (t) => Object.entries(PROVIDER_COLOURS).map(([k, c]) => `--c-${k}:${c[t][0]};--on-${k}:${c[t][1]};`).join('');
@@ -891,7 +901,7 @@ const pv = (prov) => (PROVIDER_COLOURS[prov] ? 'pv-' + prov : '');
 // from the same provider (G1, G2).
 const sameProv = () => two && $('prov1').value === $('prov2').value;
 const slotTile = (prov, n, same) => tileOf(prov) + (same ? String(n) : '');
-const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY' };
+const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
 const CLIENT_TIMEOUT_MS = 150_000; // ac-chat ends at 140 s; this catches a call that never answers
@@ -903,6 +913,7 @@ function explain(kind, prov, model) {
   switch (kind) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
     case 'key_rejected': return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
+    case 'no_access': return `AWS accepted the key but would not let this account use ${model || 'this model'} on Amazon Bedrock. The account may not have the model yet: the AWS free plan may not include it (upgrading the account lifts that), or the key lacks Bedrock permissions. The details below give AWS's reason.`;
     case 'no_credit': return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
     case 'free_quota':
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
@@ -1301,7 +1312,7 @@ const hasChat = () => log.length > 0;
 // guides/vision, read 03/12/26), no PDFs. Text files go to every AI as text.
 const TAKES = {
   anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
-  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false },
+  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false },
 };
 const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false } : (TAKES[prov] || {});
 
@@ -1928,7 +1939,7 @@ async function runReply(e, upto, who) {
       if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or ask about a shorter video.';
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
-      if (kind === 'model_not_found' || kind === 'not_free') {
+      if (kind === 'model_not_found' || kind === 'not_free' || kind === 'no_access') {
         unavailable.add(e.prov + ':' + e.model);
         [1, 2].forEach((n) => { if ($('prov' + n).value === e.prov) markUnlisted(n); });
       }
@@ -2556,7 +2567,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_rejected: 'key not accepted', model_not_found: 'model not available' };
+const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access on AWS' };
 const G_DEFAULT = {
   groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host',
   members: [
@@ -2801,7 +2812,7 @@ async function gLoop() {
         gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model), detail });
         if (kind === 'no_credit') broke.add(m.prov);
         if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
-        if (kind === 'model_not_found' || kind === 'not_free') unavailable.add(m.prov + ':' + m.model);
+        if (kind === 'model_not_found' || kind === 'not_free' || kind === 'no_access') unavailable.add(m.prov + ':' + m.model);
         if (kind === 'signin' || kind === 'forbidden') { gc.status = 'paused'; if (kind === 'signin') renderAuth(); break; }
         if (G_SKIP[kind]) gc.skipped.set(m.id, G_SKIP[kind]);
       } else {

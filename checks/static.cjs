@@ -75,7 +75,7 @@ check(rpcs.length === 1 && rpcs[0] === 'rpc/ac_usage_add', 'ac-chat calls only r
 check(!/p_text|content:\s*b\.messages|JSON\.stringify\(\{ p_provider[^}]*messages/.test(fn), 'usage row carries no chat text');
 check(/forwards the caller's own JWT/.test(fn) && !/SUPABASE_SERVICE_ROLE|service_role/i.test(fn), 'usage written as the caller, no service key');
 const secretNames = [...fn.matchAll(/'(AC_[A-Z_]+)'/g)].map((m) => m[1]);
-check(secretNames.length === 5 && secretNames.every((s) => /^AC_[A-Z]+_API_KEY$/.test(s)), 'five AC_*_API_KEY secrets');
+check(secretNames.length === 6 && secretNames.every((s) => /^AC_[A-Z]+_API_KEY$/.test(s)), 'six AC_*_API_KEY secrets (v0.12.0: AC_BEDROCK_API_KEY for Ergo)');
 // ac-chat admits exactly the members that the newest migration inserts into ac.members
 const migs = files.filter((f) => f.startsWith('supabase/migrations/')).sort();
 const memberMig = migs.filter((f) => /insert into ac\.members/.test(read(f))).pop();
@@ -93,8 +93,13 @@ for (const f of files.filter((f) => f.startsWith('supabase/migrations/'))) {
   const sql = read(f).replace(/--.*$/gm, '');
   const made = [...sql.matchAll(/create\s+(?:or\s+replace\s+)?(schema|table|function|index|view)\s+([a-z0-9_."]+)/gi)].map((m) => [m[1].toLowerCase(), m[2].toLowerCase()]);
   const okObj = ([k, n]) => (k === 'schema' && n === 'ac') || (k === 'table' && n.startsWith('ac.')) || (k === 'function' && n.startsWith('public.ac_')) || (k === 'index' && n.startsWith('usage_'));
-  check(made.length > 0 && made.every(okObj), `${f} creates only ac objects`);
-  check(!/\b(drop|alter\s+table\s+(?!ac\.)|grant\s+[^;]*\bto\s+anon)\b/i.test(sql) || !/drop|to anon/i.test(sql), `${f} drops nothing and grants nothing to anon`);
+  // A migration may instead only replace check constraints on ac tables (0004, v0.12.0).
+  const alters = [...sql.matchAll(/alter\s+table\s+([a-z0-9_."]+)\s+(drop|add)\s+constraint\s+[a-z0-9_]+/gi)];
+  const onlyChecks = !made.length && alters.length > 0 && alters.every((m) => m[1].toLowerCase().startsWith('ac.')) &&
+    sql.replace(/alter\s+table\s+ac\.[a-z0-9_]+\s+(drop|add)\s+constraint\s+[a-z0-9_]+(\s+check\s*\((?:[^;])*\))?\s*;/gi, '').replace(/\b(begin|commit)\s*;/gi, '').trim() === '';
+  check((made.length > 0 && made.every(okObj)) || onlyChecks, `${f} creates only ac objects${onlyChecks ? ' (it only replaces check constraints on ac tables)' : ''}`);
+  const sqlNoChecks = sql.replace(/alter\s+table\s+ac\.[a-z0-9_]+\s+drop\s+constraint\s+[a-z0-9_]+_check\b/gi, '');
+  check(!/\b(drop|alter\s+table\s+(?!ac\.)|grant\s+[^;]*\bto\s+anon)\b/i.test(sqlNoChecks) || !/drop|to anon/i.test(sqlNoChecks), `${f} drops nothing (bar a check constraint it replaces) and grants nothing to anon`);
   const tables = made.filter(([k]) => k === 'table').map(([, n]) => n);
   const closed = tables.every((t) => new RegExp('revoke all on ' + t.replace('.', '\\.') + ' from public, anon, authenticated').test(sql) && new RegExp('alter table ' + t.replace('.', '\\.') + ' enable row level security').test(sql));
   const fns = made.filter(([k]) => k === 'function').map(([, n]) => n);
@@ -123,7 +128,7 @@ const pcSrc = (html.match(/const PROVIDER_COLOURS = \{([\s\S]*?)\n\};/) || [])[1
 const pcs = [...pcSrc.matchAll(/(\w+): \{ dark: \['(#\w{6})', '(#\w{6})'\], light: \['(#\w{6})', '(#\w{6})'\] \}/g)];
 const provKeys = [...html.matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
 const lowTile = pcs.filter(([, , dt, dl, lt, ll]) => ratio(dt, dl) < 4.5 || ratio(lt, ll) < 4.5 || ratio(dt, DARK.row2) < 4.5).map((m) => m[1]);
-check(pcs.length === 5 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
+check(pcs.length === 6 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
 check(!/--ai[123]\b|\.tile\.a[123]\b|class="tile[^"]*\ba[123]\b/.test(html), 'no per-slot AI colours left (AI 1 amber, AI 2 violet replaced by provider colours)');
 // ---------- nothing paid for is dropped (v0.10.0, Gary 03/12/26) ----------
 check(/send\(\{ img: \{ mime, data \} \}\)/.test(fn) && /send\(\{ think: t \}\)/.test(fn) && /send\(\{ other: k \}\)/.test(fn), 'ac-chat passes on images, reasoning and other output parts');
