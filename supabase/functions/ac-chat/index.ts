@@ -230,7 +230,8 @@ function failKind(status: number, text: string, video = false): string {
   // certain models", Qwen 400 "... does not support image input".
   if (status === 400 && /image|vision|multimodal|pdf|document|file|media/.test(t) &&
       /not support|unsupported|only supported|does not support|doesn't support|invalid content type|cannot (read|process|accept)|not (enabled|allowed|available) for/.test(t)) return 'no_vision';
-  if (status === 404 || /model.*(not.*(found|exist|support)|does not exist|invalid)|unknown model|no such model/.test(t)) return 'model_not_found';
+  // "model" names the model, not a model turn ("Requests ending with a model turn are not supported").
+  if (status === 404 || /model(?! turn).*(not.*(found|exist|support)|does not exist|invalid)|unknown model|no such model/.test(t)) return 'model_not_found';
   if (/safety|content.?filter|blocked|inappropriate|data_inspection/.test(t)) return 'blocked';
   if (status >= 500) return 'provider_down';
   return 'provider_error';

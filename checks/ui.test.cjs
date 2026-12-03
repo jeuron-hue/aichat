@@ -673,6 +673,26 @@ const server = http.createServer((req, res) => {
   assert.match(cv.messages[0].content, /youtu\.be\/9hE5-98ZeCg[\s\S]*\[This YouTube link reached you as text only: you cannot watch videos here \(only Gemini can\)\. Do not describe what a video shows as if you had seen it\.\]/);
   assert.match(cv.messages.at(-1).content, /^\[Gemini\]: I watched it/);
   ok('relay: Claude reviews Gemini\'s walkthrough, with the link as text and a note that it cannot watch');
+  // v0.11.1: AI 2 called in after AI 1 replied: Another round asks AI 2 only, and no call ends on the AI's own turn
+  await page.click('#newchat'); await page.click('#drop2');
+  await say('https://youtu.be/9hE5-98ZeCg summarise');
+  const tail = await page.evaluate(() => { const m = messagesFor({ slot: 1, prov: 'gemini', model: 'gemini-4-hydrogen' }, log.length, names()); return m[m.length - 1]; });
+  assert.equal(tail.role, 'user'); assert.match(tail.content, /asks you to go on/);
+  await page.click('#add2'); await pk(2); await page.selectOption('#prov2', 'openai'); await page.selectOption('#model2', 'gpt-6-luna');
+  await page.click('[data-mode="relay"]');
+  assert.equal(await page.textContent('#again'), 'Ask ChatGPT to reply to Gemini');
+  const a0 = seen.length;
+  await page.click('#again'); await page.waitForTimeout(50); await idle();
+  const ag = seen.slice(a0).filter((b) => b.messages);
+  assert.deepEqual(ag.map((b) => b.provider), ['openai']);
+  assert.match(ag[0].messages.at(-1).content, /^\[Gemini\]: I watched it/);
+  assert.equal(await page.textContent('#again'), 'Another round between the two AIs');
+  const a1 = seen.length;
+  await page.click('#again'); await page.waitForTimeout(50); await idle();
+  const ag2 = seen.slice(a1).filter((b) => b.messages);
+  assert.deepEqual(ag2.map((b) => b.provider), ['gemini', 'openai']);
+  assert.equal(ag2[0].messages.at(-1).role, 'user'); assert.match(ag2[0].messages.at(-1).content, /^\[ChatGPT\]: /);
+  ok('AI 2 called in after AI 1 replied: the button asks AI 2 only; a full round after that; no call ends on the AI\'s own turn');
   await page.evaluate(() => renderUsage());
   assert.match(await page.textContent('#usage-note'), /Video watched in this chat: 114,000 tokens, part of the tokens in above \(~US\$0\.\d{4}\)\. Google lists YouTube links as free of charge while the feature is in preview/);
   ok('Usage names the video tokens in this chat, with a cost estimate');

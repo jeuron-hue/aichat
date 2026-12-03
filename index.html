@@ -760,7 +760,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.11.0';
+const APP_VERSION = '0.11.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1268,6 +1268,8 @@ function renderSlots() {
   $('input').placeholder = screen === 'group' ? 'Jump in…' : two ? 'Message both AIs' : 'Message';
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   $('again').hidden = !(two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy());
+  const ord = againOrder();
+  $('again').textContent = ord.length === 1 ? `Ask ${names()[2]} to reply to ${names()[1]}` : 'Another round between the two AIs';
   renderChips();
   if (typeof renderAttachWarn === 'function') renderAttachWarn();
 }
@@ -1587,6 +1589,9 @@ function messagesFor(me, upto, who) {
     // before Gary switched to relay (Gary, 03/12/26: switching is allowed at any time).
     else if (e.relay || (two && mode === 'relay')) msgs.push({ role: 'user', content: `[${who[e.slot]}]: ${said(e)}` });
   }
+  // A call must end with a user turn: Gemini refuses one that ends on its own reply ("Requests
+  // ending with a model turn are not supported"), and Claude would read it as a reply to finish.
+  if (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.push({ role: 'user', content: `(${you()} asks you to go on: add to your last reply or respond to the conversation so far.)` });
   return msgs;
 }
 // A reply as the AIs see it later: its text, and its images by name (the images are not sent back).
@@ -2329,7 +2334,14 @@ function renderButtons() {
 
 $('send').addEventListener('click', send);
 $('stop').addEventListener('click', stopAll);
-$('again').addEventListener('click', () => { if (!busy()) relayRound(names(), [1, 2]); });
+// Another round (v0.11.1): when AI 2 has not answered AI 1's latest reply (it was called in
+// afterwards, or the last round stopped after AI 1), only AI 2 speaks, so AI 1 is not run again
+// (nor sent a video again). Otherwise both speak, AI 1 first.
+function againOrder() {
+  const last = [...log].reverse().find((e) => e.kind === 'ai' && e.state === 'done');
+  return last && last.slot === 1 ? [2] : [1, 2];
+}
+$('again').addEventListener('click', () => { if (!busy()) relayRound(names(), againOrder()); });
 $('newchat').addEventListener('click', () => {
   // New chat clears only the screen Gary is on (Gary, 03/12/26).
   if (screen === 'group') {

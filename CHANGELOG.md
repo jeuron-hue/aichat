@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.11.1, 03/12/26 2236 hrs
+- Calling in a second AI after the first has answered now works: in "AI 2 replies to AI 1" the button reads "Ask ChatGPT to reply to Gemini" (with your two AIs' names) and only the second AI speaks, so the first is not run again and a video is not sent again. After that the button is "Another round between the two AIs" as before.
+- Fixed: "Another round" re-ran the first AI on its own last reply, which Gemini refuses ("Requests ending with a model turn are not supported"). A call now always ends with a turn for the AI to answer.
+- That refusal was shown as "Gemini does not offer the model"; ac-chat no longer reads "model turn" as a missing model. Deployed as Supabase version 13.
+- The page check now covers both; one older phone check (Prices cards) is known to fail now and then in the test browser, on main too.
+
 ## v0.11.0, 03/12/26 2209 hrs
 - Gemini watches YouTube videos. Paste a public YouTube link into your message (watch, youtu.be, Shorts or live links) and Gemini gets the video along with your text, so you can ask it to walk you through it. Gemini fetches the video from YouTube itself; nothing is downloaded or kept.
 - A line above the message box says who will watch the video and about how many tokens a minute it costs, with a Video detail choice: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340) or High (sharper frames, about 18,300). It also says the video is sent again with each message.
