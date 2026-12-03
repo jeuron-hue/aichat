@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.4.1, 03/12/26 1023 hrs
+- Look retuned to Gary's revised aesthetic spec of 03/12/26. Nothing works differently.
+- Surfaces: the chat area is darkest; the header, composer, message box and dropdowns each sit one shade lighter, with one border colour throughout. Cyan stays on Send, the chosen theme and other selected states.
+- The grid on the top row is fainter still.
+- Header rows are 55 and 45 px on a desktop, with every control 32 px high and the same 7 px corners. Provider and model boxes are wider (120 and 205 px) and set in a heavier weight than the actions around them.
+- The usage meter has a quiet filled box; Save chat, New chat and Sign out are plain text actions with a soft hover.
+- The empty chat has a 30 px icon and better spaced heading, instruction and privacy note.
+- Composer: File, Photo and Camera are 38 px outlined buttons, the message box 40 px with its own fill and a thin border, and Send a 40 px cyan button that lightens on hover. On a phone the attach buttons sit above the message box.
+- Type: Source Sans 3 for the interface (now with a 500 weight), IBM Plex Mono for the version, model ids, token counts and costs, each with fallbacks.
+
 ## v0.4.0, 03/12/26 1011 hrs
 - New look, from Gary's interface notes of 03/12/26: a calmer dark theme (deep blue-grey background, slightly raised panels, one border colour, muted cyan kept for Send and for what is active or selected). Light and Auto follow the same rules.
 - The graph-paper grid is now faint and only on the top strip.
