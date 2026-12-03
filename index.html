@@ -88,7 +88,7 @@ button.quiet:hover{color:var(--ink);background:var(--hover)}
 button.solid{background:var(--control);color:var(--ink);font-weight:600}
 button.icon{width:var(--ctl);padding:0}
 button:disabled{opacity:.5;cursor:default}
-select,input[type=email],input[type=password],input[type=text],textarea{background:var(--field);border:1px solid var(--line);border-radius:var(--radius);min-height:var(--ctl);padding:0 var(--space-2);font-size:13.5px;color:var(--ink)}
+select,input[type=email],input[type=password],input[type=text],input[type=search],input[type=number],textarea{background:var(--field);border:1px solid var(--line);border-radius:var(--radius);min-height:var(--ctl);padding:0 var(--space-2);font-size:13.5px;color:var(--ink)}
 select{font-weight:500;padding:0 6px 0 10px;cursor:pointer}
 select:hover{border-color:var(--line-strong)}
 ::placeholder{color:var(--ink-muted);opacity:1}
@@ -172,6 +172,37 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .lb-table .lb-key{color:var(--ink)}
 .usage p{margin:var(--space-2) 0 0}
 .usage a,.ctx a{color:var(--accent)}
+.usage{max-height:max(240px,calc(100vh - 330px));overflow-y:auto}
+.usage-btn .wdot{position:absolute;top:5px;right:5px;width:7px;height:7px;background:var(--watch)}
+#m-usage .wdot{width:7px;height:7px;background:var(--watch)}
+#more.warn::after{content:'';position:absolute;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--watch)}
+.asof.stale{color:var(--watch);font-weight:600}
+.linkbtn{min-height:0;height:auto;padding:0;border:0;color:var(--accent);font-weight:600;font-size:inherit;background:transparent}
+.linkbtn:hover{background:transparent;color:var(--accent-hover);text-decoration:underline}
+/* Prices: Gary's own prices, one row per model; rows turn into cards on a phone */
+.prices{margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--line-strong)}
+.prices-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
+.prices-head h2{margin:0;font-size:15px;font-weight:600;color:var(--ink)}
+.prices-head input{width:220px;max-width:100%;margin-left:auto}
+.plist{margin-top:var(--space-2)}
+.prow{display:grid;grid-template-columns:84px minmax(160px,1fr) 92px 92px 132px 64px 196px;gap:6px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.prow.phead{font-size:12px;font-weight:600;color:var(--ink-2);padding-top:0}
+.prow.phead .lb-num{text-align:right;padding-right:8px}
+.prow .pm{font:400 12.5px/1.3 var(--font-mono);font-variant-ligatures:none;color:var(--ink);overflow-wrap:anywhere}
+.prow input{width:100%;font-family:var(--font-mono);font-size:12.5px;font-variant-numeric:tabular-nums;text-align:right;padding:0 8px}
+.prow input.bad{border-color:var(--fail)}
+.prow .pset{font:400 12px/1.3 var(--font-mono);color:var(--ink-muted)}
+.prow.stale .pset{color:var(--watch);font-weight:500}
+.prow .tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:5px;font:600 11px/16px var(--font-sans);color:var(--watch);border:1px solid var(--watch);vertical-align:1px}
+.prow .tag.free{color:var(--pass);border-color:var(--pass)}
+.prow .pact{display:flex;gap:4px;justify-content:flex-end}
+.prow .pact button{min-height:30px;padding:0 10px}
+.prow .psave{color:var(--accent);font-weight:600}
+.prow .psave:disabled{color:var(--ink-muted);cursor:default;opacity:.6}
+.prow .pmsg{grid-column:1/-1;font-size:12.5px;color:var(--ink-2)}
+.prow .pmsg.err{color:var(--fail)}
+.prow .pmsg:empty{display:none}
+.lbl-m{display:none}
 
 /* conversation: one column, 1120 px for one AI or relay, up to 1400 px side by side */
 #app.wide{--col:1400px}
@@ -296,6 +327,16 @@ body:not(.in) #theme-btn{display:inline-flex !important}
   #modeseg button{flex:1}
   .picker{left:10px !important;right:10px;width:auto}
   #log{padding:12px 10px}
+  .usage{padding:var(--space-3) 12px}
+  .prices-head input{width:100%;margin-left:0}
+  .prow.phead{display:none}
+  .prow{grid-template-columns:1fr 1fr;grid-template-areas:"ai set" "m m" "in out" "page act";padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:var(--r-chip);background:var(--bg)}
+  .prow .pa{grid-area:ai;font-weight:600} .prow .pm{grid-area:m} .prow .pin{grid-area:in} .prow .pout{grid-area:out}
+  .prow .pset{grid-area:set;text-align:right} .prow .ppage{grid-area:page} .prow .pact{grid-area:act}
+  .prow .pin,.prow .pout{display:flex;flex-direction:column;gap:3px}
+  .lbl-m{display:block;font-size:11.5px;font-weight:600;color:var(--ink-muted)}
+  .prow input{min-height:40px}
+  .prow .pact button{min-height:40px}
   .pair{grid-template-columns:1fr}
   .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;background:var(--track);border:1px solid var(--line);border-radius:9px;margin-bottom:-4px}
   .tabs button{height:40px;min-height:40px;border:1px solid transparent;border-radius:7px;font-size:13.5px;color:var(--ink-muted)}
@@ -412,14 +453,24 @@ body:not(.in) #theme-btn{display:inline-flex !important}
         <tfoot></tfoot>
       </table>
     </div>
+    <p class="small asof" id="prices-asof"></p>
     <p class="small" id="usage-note"></p>
-    <p class="small">Estimates from list prices noted 03/12/26 (DeepSeek at its peak rate, so on the high side). The real charge is on each provider's billing page:
+    <p class="small">Estimates from the prices below: the ones you set, else the list prices built in on 03/12/26 (DeepSeek at its peak rate, so on the high side). The real charge is on each provider's billing page:
       <a href="https://console.anthropic.com/settings/usage" target="_blank" rel="noopener">Claude</a>,
       <a href="https://platform.openai.com/usage" target="_blank" rel="noopener">ChatGPT</a>,
       <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">Gemini</a>,
       <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
       <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>.
       Only token counts are kept, never what you or the AIs wrote.</p>
+    <div class="prices" id="prices">
+      <div class="prices-head">
+        <h2>Prices</h2>
+        <span class="small">US$ per million tokens. Saving stamps today's date; every total follows at once.</span>
+        <input type="search" id="price-find" placeholder="Find a model" aria-label="Find a model">
+      </div>
+      <p class="small err" id="prices-err" hidden></p>
+      <div class="plist" id="plist" role="list"></div>
+    </div>
   </section>
 
   <div id="log" aria-live="polite"></div>
@@ -464,7 +515,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.7.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -482,8 +533,9 @@ const PROVIDERS = {
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
 // non-thinking, first tier; OpenAI terra and luna: the higher of two published figures).
-// A model not listed shows tokens with "no price". Fix a price here and every total,
-// past months included, follows, because only token counts are stored.
+// These are the built-in defaults. A price Gary saves in Prices (table ac.prices, from v0.7.0)
+// overrides the default for that model. A model with neither shows tokens with "no price".
+// Every total, past months included, follows the current price, because only token counts are stored.
 const PRICES = {
   'claude-fable-5-2': [8, 40], 'claude-fable-5-1': [10, 50], 'claude-fable-5': [10, 50],
   'claude-opus-5-5': [4, 20], 'claude-opus-5': [5, 25], 'claude-opus-4-8': [5, 25], 'claude-opus-4-7': [5, 25], 'claude-opus-4-6': [5, 25],
@@ -497,8 +549,39 @@ const PRICES = {
   'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
 };
-function priceOf(model) {
-  return PRICES[model] || PRICES[String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '')] || null;
+const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
+const STALE_DAYS = 45; // older prices show in the warning colour
+const PRICE_PAGES = {
+  anthropic: 'https://platform.claude.com/docs/en/about-claude/pricing',
+  openai: 'https://developers.openai.com/api/docs/pricing',
+  gemini: 'https://ai.google.dev/gemini-api/docs/pricing',
+  deepseek: 'https://api-docs.deepseek.com/quick_start/pricing/',
+  qwen: 'https://www.alibabacloud.com/help/en/model-studio/model-pricing',
+};
+// Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
+const saved = new Map();
+const baseId = (model) => String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '');
+// The price that applies to a model, and when it was set. A dated id (claude-x-20261001)
+// falls back to its base id.
+function priceInfo(model) {
+  const b = baseId(model);
+  for (const id of b === model ? [model] : [model, b]) {
+    if (saved.has(id)) { const r = saved.get(id); return { p: r.p, at: r.at, own: id === model }; }
+    if (PRICES[id]) return { p: PRICES[id], at: PRICES_NOTED, own: false };
+  }
+  return null;
+}
+function priceOf(model) { const i = priceInfo(model); return i ? i.p : null; }
+const daysOld = (d) => (Date.now() - d.getTime()) / 864e5;
+const ddmmyy = (d) => [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map((n) => String(n).padStart(2, '0')).join('/');
+function provOfId(model) {
+  const m = String(model).toLowerCase();
+  if (m.startsWith('claude')) return 'anthropic';
+  if (/^(gpt|o\d|chatgpt)/.test(m)) return 'openai';
+  if (m.startsWith('gemini')) return 'gemini';
+  if (m.startsWith('deepseek')) return 'deepseek';
+  if (m.startsWith('qwen')) return 'qwen';
+  return null;
 }
 function costOf(model, tin, tout) {
   const p = priceOf(model);
@@ -619,7 +702,7 @@ async function renderAuth() {
   $('signin').hidden = signedIn;
   $('app').hidden = !signedIn;
   document.body.classList.toggle('in', signedIn);
-  if (signedIn) { refreshModels(1); refreshModels(2); loadMonth(); renderUsage(); $('input').focus(); }
+  if (signedIn) { refreshModels(1); refreshModels(2); loadMonth(); loadPrices(); renderUsage(); $('input').focus(); }
 }
 
 $('signin').addEventListener('submit', async (ev) => {
@@ -1319,6 +1402,7 @@ function loadMonth() {
       monthErr = 'Month totals could not be loaded' + (err && err.message ? ': ' + err.message : '.');
     }
     renderUsage();
+    if (!$('usage').hidden) renderPrices(false);
   }, 1500); // the function writes the row as the reply ends; give it a moment
 }
 function renderUsage() {
@@ -1367,20 +1451,200 @@ function renderUsage() {
   $('month-head').textContent = 'This month (' + monthStart().toLocaleString('en-GB', { month: 'long', year: 'numeric' }) + ')';
   const notes = [];
   if (monthErr) notes.push(monthErr);
-  if (unpriced) notes.push(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals.`);
+  if (pricesErr) notes.push(pricesErr);
   if ([...rows.values()].some((r) => r.cest || r.mest)) notes.push('~ marks figures estimated at 4 characters a token, for replies stopped or failed part way.');
-  $('usage-note').textContent = notes.join(' ');
+  const un = $('usage-note');
+  un.textContent = notes.join(' ');
+  if (unpriced) {
+    un.prepend(`${unpriced} model${unpriced > 1 ? 's have' : ' has'} no price on file, so ${unpriced > 1 ? 'they are' : 'it is'} left out of the US$ totals. `);
+    const a = document.createElement('button'); a.type = 'button'; a.className = 'linkbtn'; a.id = 'set-prices';
+    a.textContent = 'Set a price'; a.addEventListener('click', () => goPrices(true));
+    un.insertBefore(a, un.childNodes[1]); un.insertBefore(document.createTextNode(notes.length ? '. ' : '.'), a.nextSibling);
+  }
+  // Prices as of: the oldest price behind the models used this month (or in this chat).
+  let oldest = null;
+  for (const r of rows.values()) {
+    if (!(r.min || r.mout || r.cin || r.cout)) continue;
+    const i = priceInfo(r.model);
+    if (i && (!oldest || i.at < oldest)) oldest = i.at;
+  }
+  const stale = !!oldest && daysOld(oldest) > STALE_DAYS;
+  const asof = $('prices-asof');
+  asof.textContent = oldest ? 'Prices as of ' + ddmmyy(oldest) + '.' : '';
+  asof.classList.toggle('stale', stale);
+  if (stale) {
+    asof.append(' Prices may be out of date. Check them in ');
+    const a = document.createElement('button'); a.type = 'button'; a.className = 'linkbtn'; a.textContent = 'Prices';
+    a.addEventListener('click', () => goPrices(false)); asof.append(a, '.');
+  }
   $('usage-btn').innerHTML = '';
   const b = $('usage-btn');
   b.append('Chat US$' + usd(cTot) + ' · ' + mName + ' ');
   const k = document.createElement('span'); k.className = 'key'; k.textContent = month ? 'US$' + usd(mTot) : 'US$ -'; b.append(k);
-  $('m-usage-val').textContent = month ? mName + ' US$' + usd(mTot) : '';
+  const dot = () => { const d = document.createElement('span'); d.className = 'dot wdot'; d.title = 'Prices may be out of date'; return d; };
+  if (stale) b.append(dot());
+  b.title = stale ? 'Prices may be out of date. Check them in Prices.' : '';
+  const mv = $('m-usage-val');
+  mv.textContent = month ? mName + ' US$' + usd(mTot) : '';
+  if (stale) mv.append(' ', dot());
+  $('more').classList.toggle('warn', stale);
 }
+
+// ---------- Prices: Gary's own, saved in ac.prices (v0.7.0) ----------
+let pricesErr = '';
+function putSaved(r) {
+  saved.set(r.model, { provider: r.provider, p: [Number(r.price_in), Number(r.price_out)], at: new Date(r.updated_at) });
+}
+function repaintCosts() { for (const e of log) if (e.kind === 'ai' && e.el) paint(e); }
+async function loadPrices() {
+  try {
+    if (!sb) throw new Error('no client');
+    const { data, error } = await sb.rpc('ac_prices_get');
+    if (error) throw error;
+    saved.clear();
+    for (const r of data || []) putSaved(r);
+    pricesErr = '';
+  } catch (err) {
+    pricesErr = 'Your saved prices could not be loaded, so the built-in ones are in use' + (err && err.message ? ': ' + err.message : '.');
+  }
+  renderUsage(); repaintCosts();
+  if (!$('usage').hidden) renderPrices(false);
+}
+// Every model worth a price: saved ones, suggestions, live lists, this month's and this chat's.
+function priceModels() {
+  const m = new Map();
+  const add = (model, prov) => { if (model && prov && PROVIDERS[prov] && !m.has(model)) m.set(model, prov); };
+  for (const [k, v] of saved) add(k, v.provider);
+  for (const prov of Object.keys(PROVIDERS)) {
+    PROVIDERS[prov].models.forEach((x) => add(x, prov));
+    (live[prov] || []).forEach((x) => add(x.id, prov));
+  }
+  for (const r of month || []) add(r.model, r.provider);
+  for (const e of log) if (e.kind === 'ai' && e.model) add(e.model, e.prov);
+  for (const k of Object.keys(PRICES)) add(k, provOfId(k));
+  return m;
+}
+const PROV_ORDER = Object.keys(PROVIDERS);
+// Order: no price and used this month or chat, other no price, over 45 days old, the rest.
+function priceRows() {
+  const used = new Set([...(month || []).map((r) => r.model), ...log.filter((e) => e.kind === 'ai' && e.usage).map((e) => e.model)]);
+  const rows = [...priceModels()].map(([model, prov]) => {
+    const i = priceInfo(model);
+    return { model, prov, i, rank: !i ? (used.has(model) ? 0 : 1) : daysOld(i.at) > STALE_DAYS ? 2 : 3 };
+  });
+  rows.sort((a, b) => a.rank - b.rank || PROV_ORDER.indexOf(a.prov) - PROV_ORDER.indexOf(b.prov) || a.model.localeCompare(b.model));
+  return rows;
+}
+const fmtPrice = (n) => String(Number(n));
+function validPrice(v) {
+  const t = String(v).trim();
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(t) && Number(t) < 100000 ? Number(t) : null;
+}
+// Rebuild the list. Without force, leave it alone while Gary is typing a price.
+function renderPrices(force) {
+  const list = $('plist');
+  if (!force && (list.contains(document.activeElement) || list.querySelector('.prow.dirty'))) return;
+  const q = $('price-find').value.trim().toLowerCase();
+  list.innerHTML = '';
+  const head = document.createElement('div'); head.className = 'prow phead';
+  head.innerHTML = '<span>AI</span><span>Model</span><span class="lb-num">Input</span><span class="lb-num">Output</span><span>Set</span><span></span><span></span>';
+  list.appendChild(head);
+  let shown = 0;
+  for (const r of priceRows()) {
+    const name = PROVIDERS[r.prov].name;
+    if (q && !r.model.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
+    shown++;
+    list.appendChild(priceRow(r, name));
+  }
+  if (!shown) { const p = document.createElement('p'); p.className = 'small'; p.textContent = q ? 'No model matches.' : 'No models yet.'; list.appendChild(p); }
+  $('prices-err').hidden = !pricesErr; $('prices-err').textContent = pricesErr;
+}
+function priceRow(r, name) {
+  const row = document.createElement('div');
+  row.className = 'prow' + (r.rank === 2 ? ' stale' : '') + (!r.i ? ' none' : '');
+  row.setAttribute('role', 'listitem'); row.dataset.model = r.model;
+  row.innerHTML = '<span class="pa"></span><span class="pm"></span>' +
+    '<label class="pin"><span class="lbl-m">Input</span><input type="number" min="0" step="any" inputmode="decimal"></label>' +
+    '<label class="pout"><span class="lbl-m">Output</span><input type="number" min="0" step="any" inputmode="decimal"></label>' +
+    '<span class="pset"></span><a class="ppage" target="_blank" rel="noopener">Pricing</a>' +
+    '<span class="pact"><button type="button" class="quiet psave" disabled>Save</button><button type="button" class="quiet preset">Reset to default</button></span>' +
+    '<div class="pmsg" role="status"></div>';
+  row.querySelector('.pa').textContent = name;
+  const pm = row.querySelector('.pm'); pm.textContent = r.model;
+  const tag = (text, cls) => { const t = document.createElement('span'); t.className = 'tag' + (cls ? ' ' + cls : ''); t.textContent = text; pm.append(t); };
+  if (!r.i) tag('no price');
+  else if (r.i.p[0] === 0 && r.i.p[1] === 0) tag('free', 'free');
+  const [inp, out] = row.querySelectorAll('input');
+  inp.setAttribute('aria-label', 'Input price for ' + r.model); out.setAttribute('aria-label', 'Output price for ' + r.model);
+  inp.value = r.i ? fmtPrice(r.i.p[0]) : ''; out.value = r.i ? fmtPrice(r.i.p[1]) : '';
+  const set = row.querySelector('.pset');
+  if (r.i) { set.textContent = ddmmyy(r.i.at) + (r.i.own ? '' : ' built in'); set.title = (r.i.own ? 'You set this price on ' : 'Built-in list price, noted ') + ddmmyy(r.i.at) + (r.rank === 2 ? '. Over 45 days old.' : '.'); }
+  row.querySelector('.ppage').href = PRICE_PAGES[r.prov];
+  row.querySelector('.ppage').setAttribute('aria-label', name + ' pricing page');
+  const save = row.querySelector('.psave'), reset = row.querySelector('.preset'), msg = row.querySelector('.pmsg');
+  reset.hidden = !saved.has(r.model);
+  const orig = [inp.value, out.value];
+  const onInput = () => {
+    const changed = inp.value !== orig[0] || out.value !== orig[1];
+    row.classList.toggle('dirty', changed);
+    save.disabled = !changed;
+    inp.classList.remove('bad'); out.classList.remove('bad'); msg.className = 'pmsg'; msg.textContent = '';
+  };
+  inp.addEventListener('input', onInput); out.addEventListener('input', onInput);
+  const onKey = (ev) => { if (ev.key === 'Enter' && !save.disabled) { ev.preventDefault(); save.click(); } };
+  inp.addEventListener('keydown', onKey); out.addEventListener('keydown', onKey);
+  save.addEventListener('click', async () => {
+    // A number input gives '' for text it cannot read, so check both the value and validity.
+    const a = inp.validity.badInput ? null : validPrice(inp.value), b = out.validity.badInput ? null : validPrice(out.value);
+    inp.classList.toggle('bad', a == null); out.classList.toggle('bad', b == null);
+    if (a == null || b == null) { msg.className = 'pmsg err'; msg.textContent = 'Prices are numbers of 0 or more, for example 1.25. Use 0 for a free model.'; return; }
+    save.disabled = true; msg.className = 'pmsg'; msg.textContent = 'Saving...';
+    try {
+      if (!sb) throw new Error('no client');
+      const { data, error } = await sb.rpc('ac_prices_set', { p_model: r.model, p_provider: r.prov, p_price_in: a, p_price_out: b });
+      if (error) throw error;
+      putSaved(data);
+      afterPriceChange(r.model, 'Saved. Every total now uses this price.');
+    } catch (err) {
+      save.disabled = false; msg.className = 'pmsg err';
+      msg.textContent = 'Could not save' + (err && err.message ? ': ' + err.message : '.');
+    }
+  });
+  reset.addEventListener('click', async () => {
+    reset.disabled = true; msg.className = 'pmsg'; msg.textContent = 'Resetting...';
+    try {
+      if (!sb) throw new Error('no client');
+      const { error } = await sb.rpc('ac_prices_reset', { p_model: r.model });
+      if (error) throw error;
+      saved.delete(r.model);
+      afterPriceChange(r.model, PRICES[r.model] || PRICES[baseId(r.model)] ? 'Back to the built-in price.' : 'Saved price removed. This model has no built-in price.');
+    } catch (err) {
+      reset.disabled = false; msg.className = 'pmsg err';
+      msg.textContent = 'Could not reset' + (err && err.message ? ': ' + err.message : '.');
+    }
+  });
+  return row;
+}
+function afterPriceChange(model, text) {
+  renderUsage(); repaintCosts(); renderPrices(true);
+  const row = [...$('plist').children].find((x) => x.dataset && x.dataset.model === model);
+  if (row) { const m = row.querySelector('.pmsg'); m.textContent = text; }
+}
+// Open the usage panel at Prices; with noneFirst, put the cursor on the first model with no price.
+function goPrices(noneFirst) {
+  if ($('usage').hidden) $('usage-btn').click();
+  $('price-find').value = '';
+  renderPrices(true);
+  $('prices').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const target = noneFirst ? $('plist').querySelector('.prow.none input') : $('price-find');
+  if (target) target.focus({ preventScroll: true });
+}
+$('price-find').addEventListener('input', () => renderPrices(true));
 $('usage-btn').addEventListener('click', () => {
   const open = $('usage').hidden;
   $('usage').hidden = !open;
   $('usage-btn').setAttribute('aria-expanded', String(open));
-  if (open) loadMonth();
+  if (open) { loadMonth(); renderPrices(true); loadPrices(); }
 });
 
 function newAi(slot, who, relay) {

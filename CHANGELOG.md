@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.7.0, 03/12/26 1212 hrs
+- Prices you can keep current yourself. The usage panel has a Prices section: one row per model (every built-in, suggested and live model, and any used this month), with input and output price in US$ per million tokens, the date it was set, and a link to that provider's pricing page.
+- Save stamps today's date and every total, past days of the month included, follows at once. Reset to default goes back to the price built into the page. A 0 price is allowed and shows as "free"; anything that is not a number of 0 or more is refused.
+- Models with no price sit at the top, marked "no price". Prices over 45 days old show in amber.
+- The usage panel says "Prices as of" the oldest price behind this month's models. Over 45 days old it reads "Prices may be out of date. Check them in Prices." and the Usage button (the ⋯ menu on a phone) gets an amber dot.
+- The "no price on file" note has a Set a price link that jumps to the first model without one.
+- On a phone each price row is a card.
+- Your prices are kept in Supabase table `ac.prices` (migration 0002, run by Gary in the SQL editor on 03/12/26), read and written only through Gary-only functions `ac_prices_get`, `ac_prices_set` and `ac_prices_reset`. Prices only, never chat text.
+
 ## v0.6.0, 03/12/26 1200 hrs
 - Redesign from Gary's brief and design canvas of 03/12/26. Three close blue-charcoal surfaces and no grid; the composer floats as a panel as wide as the chat.
 - Header row 1 now holds everything for the whole chat: Instructions, the usage meter, Download chat, New chat, a theme button and Sign out. The theme button cycles Auto, Light and Dark and says which is on.

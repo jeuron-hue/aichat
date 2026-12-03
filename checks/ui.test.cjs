@@ -73,6 +73,16 @@ const server = http.createServer((req, res) => {
     { provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 1000000, tokens_out: 100000, estimated_calls: 0 },
     { provider: 'qwen', model: 'qwen-mystery', calls: 1, tokens_in: 500, tokens_out: 50, estimated_calls: 1 },
   ]) }); });
+  // Prices (v0.7.0): a stand-in for ac.prices, kept in this test's memory.
+  const priceRows = new Map(); const priceCalls = []; let staleNext = false;
+  const json = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await ctx.route('**/rest/v1/rpc/ac_prices_get', (r) => json(r, [...priceRows.values()]));
+  await ctx.route('**/rest/v1/rpc/ac_prices_set', (r) => {
+    const a = r.request().postDataJSON(); priceCalls.push(['set', a]);
+    const row = { model: a.p_model, provider: a.p_provider, price_in: a.p_price_in, price_out: a.p_price_out, updated_at: staleNext ? '2026-09-01T02:00:00+00:00' : new Date().toISOString() };
+    priceRows.set(a.p_model, row); json(r, row);
+  });
+  await ctx.route('**/rest/v1/rpc/ac_prices_reset', (r) => { const a = r.request().postDataJSON(); priceCalls.push(['reset', a]); priceRows.delete(a.p_model); r.fulfill({ status: 204, body: '' }); });
   await ctx.addInitScript((fn) => { window.AC_FN_URL = fn; window.AC_TEST_TOKEN = 'test'; }, base + '/fn');
   const page = await ctx.newPage();
   const errors = [];
@@ -118,6 +128,62 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('#usage-note'), /1 model has no price on file/);
   assert.match(await page.textContent('#usage'), /Only token counts are kept/);
   ok('usage table: per model, this chat and month, estimates and unpriced models marked');
+  assert.equal(await page.textContent('#prices-asof'), 'Prices as of 03/12/26.');
+  ok('the usage panel says how old its prices are');
+
+  // Prices editor (v0.7.0): rows for every model, no-price first, Save stamps the date
+  await page.waitForSelector('#plist .prow[data-model]');
+  const firstRow = await page.$eval('#plist .prow[data-model]', (r) => [r.dataset.model, r.querySelector('.tag') && r.querySelector('.tag').textContent]);
+  assert.deepEqual(firstRow, ['qwen-mystery', 'no price']);
+  const models = await page.$$eval('#plist .prow[data-model]', (rs) => rs.map((r) => r.dataset.model));
+  for (const m of ['claude-opus-5-5', 'claude-fable-5-2', 'gpt-6-luna', 'deepseek-flash', 'qwen-plus']) assert.ok(models.includes(m), m);
+  assert.equal(await page.getAttribute('#plist .prow[data-model="claude-opus-5-5"] .ppage', 'href'), 'https://platform.claude.com/docs/en/about-claude/pricing');
+  assert.equal(await page.textContent('#plist .prow[data-model="claude-opus-5-5"] .pset'), '03/12/26 built in');
+  ok('Prices lists every model, unpriced first, with the built-in date and the pricing page');
+  await page.click('#set-prices');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Input price for qwen-mystery');
+  ok('the no-price note links to the editor');
+  const qrow = '#plist .prow[data-model="qwen-mystery"]';
+  assert.ok(await page.isDisabled(qrow + ' .psave'));
+  await page.fill(qrow + ' .pin input', '-1'); await page.fill(qrow + ' .pout input', '6');
+  await page.click(qrow + ' .psave');
+  assert.match(await page.textContent(qrow + ' .pmsg'), /numbers of 0 or more/);
+  assert.equal(priceCalls.length, 0);
+  ok('a negative price is refused before anything is saved');
+  await page.fill(qrow + ' .pin input', '2'); await page.press(qrow + ' .pout input', 'Enter');
+  await page.waitForFunction(() => /Saved/.test((document.querySelector('#plist .prow[data-model="qwen-mystery"] .pmsg') || {}).textContent || ''));
+  assert.deepEqual(priceCalls.at(-1), ['set', { p_model: 'qwen-mystery', p_provider: 'qwen', p_price_in: 2, p_price_out: 6 }]);
+  let ut2 = await page.$$eval('#usage-table tbody tr', (trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent)));
+  assert.deepEqual(ut2[1].slice(-1), ['~0.0013']);
+  assert.doesNotMatch(await page.textContent('#usage-note'), /no price on file/);
+  const d = new Date(); const today = [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map((n) => String(n).padStart(2, '0')).join('/');
+  assert.equal(await page.textContent(qrow + ' .pset'), today);
+  assert.ok(await page.isVisible(qrow + ' .preset'));
+  ok('saving a price stamps today and every total follows at once');
+  // a price over 45 days old: warning colour on the row and the as-of line, a dot on the usage pill
+  staleNext = true;
+  const crow = '#plist .prow[data-model="claude-opus-5-5"]';
+  await page.fill('#price-find', 'opus-5-5');
+  await page.fill(crow + ' .pin input', '4.5'); await page.click(crow + ' .psave');
+  await page.waitForFunction(() => document.getElementById('prices-asof').classList.contains('stale'));
+  assert.match(await page.textContent('#prices-asof'), /^Prices as of 01\/09\/26\. Prices may be out of date\. Check them in Prices\.$/);
+  assert.equal(await page.locator('#usage-btn .wdot').count(), 1);
+  assert.ok(await page.$eval(crow, (r) => r.classList.contains('stale')));
+  ok('a price over 45 days old turns the row and the as-of line amber and puts a dot on the usage pill');
+  await page.click(crow + ' .preset');
+  await page.waitForFunction(() => /built-in/.test((document.querySelector('#plist .prow[data-model="claude-opus-5-5"] .pmsg') || {}).textContent || ''));
+  assert.deepEqual(priceCalls.at(-1), ['reset', { p_model: 'claude-opus-5-5' }]);
+  assert.equal(await page.locator('#usage-btn .wdot').count(), 0);
+  assert.equal(await page.textContent('#prices-asof'), 'Prices as of 03/12/26.');
+  staleNext = false;
+  ok('Reset to default brings the built-in price back');
+  // a free model shows "free"
+  await page.fill('#price-find', 'deepseek-flash');
+  const drow = '#plist .prow[data-model="deepseek-flash"]';
+  await page.fill(drow + ' .pin input', '0'); await page.fill(drow + ' .pout input', '0'); await page.click(drow + ' .psave');
+  await page.waitForFunction(() => /free/.test((document.querySelector('#plist .prow[data-model="deepseek-flash"] .tag') || {}).textContent || ''));
+  ok('a 0 price is allowed and shows as free');
+  await page.fill('#price-find', '');
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-usage.png') });
   await page.click('#usage-btn');
 
@@ -412,6 +478,15 @@ const server = http.createServer((req, res) => {
   assert.ok(await page.isVisible('#aibar')); assert.equal(await page.isVisible('#chip1-btn'), false);
   assert.ok(await page.isVisible('#more')); assert.equal(await page.isVisible('#save'), false);
   await page.click('#more'); assert.ok(await page.isVisible('#m-save')); await page.click('#more');
+  await page.click('#more'); await page.click('#m-usage');
+  assert.ok(await page.isVisible('#plist .prow[data-model]'));
+  assert.equal(await page.isVisible('#plist .phead'), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  const card = await page.$eval('#plist .prow[data-model]', (r) => getComputedStyle(r).gridTemplateAreas);
+  assert.match(card, /"ai set" "m m" "in out" "page act"/);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-prices-phone.png') });
+  await page.click('#more'); await page.click('#m-usage');
+  ok('phone: Prices rows become stacked cards with no sideways scroll');
   await page.click('#aibar'); assert.ok(await page.isVisible('#chip1-btn'));
   if (await page.isVisible('#add2')) await page.click('#add2');
   await page.click('[data-mode="side"]'); await say('phone pair');
