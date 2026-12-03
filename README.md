@@ -64,6 +64,17 @@ Instructions (called Context before v0.6.0): type background, or load a .md file
 
 Download chat downloads the whole chat, instructions included, as a Markdown file to your computer. The file is made in the browser; nothing is sent anywhere.
 
+## Group chat
+
+Click **Group chat** in the header (the title is a toggle). Both screens keep their chats when you switch, and while the group runs in the background the Group chat half shows a green dot and the round.
+
+1. Press **Set up** (on a phone, tap the row of tiles). Name the group, pick up to 3 members (name, provider, model, an optional persona), and set Rounds, Max characters and My name. Changes apply from the next speaker, and each AI is told what changed. The setup is remembered in this browser.
+2. Press **Group notice** in the header and type the topic and ground rules. It stays in this tab only.
+3. Press **Start** in the status bar. The AIs take turns, one message each per round; an AI can pass. **Pause** stops after the current speaker, and **Resume** carries on. When the rounds are done, "N more rounds" adds another set.
+4. Type at any time to jump in. Your message, with any files or photos, goes in before the next speaker. Each AI sees a photo or PDF once, if its model can read it.
+
+If an AI runs out of credit (or has no key, or its model is gone), it says so once and sits out the rest of the run, and its chip says "Out of credit". Resume tries it again. Each round's divider shows its tokens and cost, and Set up shows each member's running cost. Download chat saves the group transcript as Markdown; New chat clears only the screen you are on.
+
 ## Files the AI writes
 
 Every AI is told to hand over any file it writes (a .md note, a script, a CSV) as one fenced block labelled with the file name, such as ```` ```notes.md ````. The page shows each one as a file card with its name and size, Copy, and Download, which saves it under that name. Short code examples with an ordinary label such as ```` ```python ```` stay as plain code blocks. Save .md under any reply downloads that reply as a Markdown file. All of it is made in the browser; nothing is kept.

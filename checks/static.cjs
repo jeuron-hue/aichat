@@ -4,7 +4,8 @@
 // - index.html: SOURCE OF RECORD header pointing to CHANGELOG.md; inline script parses;
 //   no em dashes; APP_VERSION is x.y.z; the function URL is ac-chat in the travelboard project
 // - nothing saved: index.html writes no chat text to storage (only ac-theme, ac-prov<n>,
-//   ac-model<n>-<provider> keys) and keeps the auth session in sessionStorage
+//   ac-model<n>-<provider>, ac-group (group setup: names, models, rounds, limits) keys) and keeps
+//   the auth session in sessionStorage
 // - no API key, service_role or sb_secret_ string anywhere in the repo
 // - ac-chat: reads keys only from AC_* secrets, admits only Gary's user id, verify_jwt noted
 // - CHANGELOG.md (versioning rule, 30/10/26)
@@ -54,8 +55,10 @@ check(html.includes("'/functions/v1/ac-chat'"), 'calls ac-chat');
 check(/storage: window\.sessionStorage/.test(html), 'auth session kept in sessionStorage');
 check(!/indexedDB|document\.cookie|sessionStorage\.setItem|localStorage\.setItem\(\s*['"`](?!ac-)/.test(html), 'no IndexedDB, cookies or other storage writes');
 const storeKeys = [...html.matchAll(/store\.set\(([^,]+),/g)].map((m) => m[1].trim());
-const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$/.test(k);
-check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme and AI picks (${storeKeys.join(' | ')})`);
+const okKey = (k) => /^'theme'$|^'prov' \+ n$|^`model\$\{n\}-\$\{\$\('prov' \+ n\)\.value\}`$|^'group'$/.test(k);
+check(storeKeys.length > 0 && storeKeys.every(okKey), `browser keeps only theme, AI picks and the group setup (${storeKeys.join(' | ')})`);
+// the group setup holds names, models, rounds and limits only: never the notice or any message
+check(/function gSave\(\) \{ store\.set\('group', JSON\.stringify\(gs\)\); \}/.test(html) && !/gs\.(notice|announcement|messages)\b/.test(html), 'group setup stored without the group notice or messages');
 check(/localStorage\.setItem\('ac-' \+ k, v\)/.test(html), 'store writes only ac- keys');
 
 // ---------- secrets ----------

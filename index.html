@@ -31,6 +31,7 @@ Change history: CHANGELOG.md.
   --ink:#17242D; --ink-2:#3E515D; --ink-muted:#586B78;
   --accent:#1C7690; --accent-hover:#155F75; --on-accent:#FFFFFF; --focus:rgba(28,118,144,.55);
   --user:#E3EFF3; --user-line:#C4DCE5; --strip:#F6F9FA; --empty-tile:#E3EAEF;
+  --bubble:#FFFFFF; --bubble-line:#D5DEE4; --bubble-ink:#1F2E38; --pill:#E3EAEF;
   --on:#2E7D4F; --on-bg:#E5F4EA; --on-line:#A9D6B9;
   --ai1:#8A5A0E; --on-ai1:#FFFFFF; --ai2:#6550C2; --on-ai2:#FFFFFF; --ai3:#2C7A4B; --on-ai3:#FFFFFF;
   --pass:#2E7D4F; --watch:#9A5F0C; --fail:#B23A3A; --hover:rgba(23,36,45,.06);
@@ -48,6 +49,7 @@ Change history: CHANGELOG.md.
   --ink:#E8F0F4; --ink-2:#B8C7D0; --ink-muted:#8398A5;
   --accent:#55BDD4; --accent-hover:#72CDE0; --on-accent:#09232C; --focus:rgba(85,189,212,.6);
   --user:#15303A; --user-line:#23495A; --strip:#10202A; --empty-tile:#172832;
+  --bubble:#16232C; --bubble-line:#233743; --bubble-ink:#D5E0E6; --pill:#162530;
   --on:#5FC48A; --on-bg:#14302A; --on-line:#2E5E46;
   --ai1:#E0A84F; --on-ai1:#2A1C05; --ai2:#A99BF0; --on-ai2:#1C1640; --ai3:#6CC58C; --on-ai3:#0B2A16;
   --pass:#5FC48A; --watch:#D9A54E; --fail:#E57373; --hover:rgba(232,240,244,.06);
@@ -60,6 +62,7 @@ Change history: CHANGELOG.md.
   --ink:#E8F0F4; --ink-2:#B8C7D0; --ink-muted:#8398A5;
   --accent:#55BDD4; --accent-hover:#72CDE0; --on-accent:#09232C; --focus:rgba(85,189,212,.6);
   --user:#15303A; --user-line:#23495A; --strip:#10202A; --empty-tile:#172832;
+  --bubble:#16232C; --bubble-line:#233743; --bubble-ink:#D5E0E6; --pill:#162530;
   --on:#5FC48A; --on-bg:#14302A; --on-line:#2E5E46;
   --ai1:#E0A84F; --on-ai1:#2A1C05; --ai2:#A99BF0; --on-ai2:#1C1640; --ai3:#6CC58C; --on-ai3:#0B2A16;
   --pass:#5FC48A; --watch:#D9A54E; --fail:#E57373; --hover:rgba(232,240,244,.06);
@@ -203,6 +206,10 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .prow .pmsg.err{color:var(--fail)}
 .prow .pmsg:empty{display:none}
 .lbl-m{display:none}
+.pmore summary{cursor:pointer;padding:10px 0;font-size:13px;font-weight:600;color:var(--accent);list-style:none}
+.pmore summary::-webkit-details-marker{display:none}
+.pmore summary::before{content:'▸';display:inline-block;margin-right:6px;transition:transform .12s}
+.pmore[open] summary::before{transform:rotate(90deg)}
 
 /* conversation: one column, 1120 px for one AI or relay, up to 1400 px side by side */
 #app.wide{--col:1400px}
@@ -301,6 +308,97 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 #cam video{width:100%;border-radius:var(--radius);background:#000;display:block}
 #cam .row{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-2)}
 
+
+/* ---------- v0.8.0: AI chat | Group chat toggle and the group chat screen ---------- */
+.modes{display:inline-flex;gap:2px;margin-top:3px;padding:2px;background:var(--bg);border:1px solid var(--line);border-radius:9px;width:max-content}
+.modes button{height:30px;min-height:30px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--ink-muted);font-size:16px;font-weight:600;gap:7px}
+.modes button:hover{background:var(--hover);color:var(--ink)}
+.modes button[aria-selected="true"]{background:var(--sel);color:var(--ink);font-weight:700}
+.modes .dot{display:none;width:7px;height:7px;background:var(--on)}
+.modes button.run .dot{display:inline-block}
+body.in #title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+body:not(.in) .modes{display:none}
+/* row 2 on the group screen */
+.grow2 .gname{font-size:14px;font-weight:600;margin-right:6px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gchips{display:contents}
+.gchip{height:38px;min-height:38px;padding:0 9px 0 5px;gap:8px;background:var(--control);border:1px solid var(--chip-line);border-radius:var(--r-chip);color:var(--ink);max-width:100%;min-width:0}
+.gchip[aria-expanded="true"]{background:var(--sel)}
+.gchip.m1[aria-expanded="true"]{border-color:var(--ai1)} .gchip.m2[aria-expanded="true"]{border-color:var(--ai2)} .gchip.m3[aria-expanded="true"]{border-color:var(--ai3)}
+.gcount{font-size:11px;color:var(--ink-muted);margin-left:4px}
+.gread{margin-left:auto;font-size:11.5px;color:var(--ink-muted)}
+.gsetup-btn{gap:6px}
+.gsetup-btn .ic{width:15px;height:15px}
+.gtiles{display:none}
+/* the conversation */
+#glog{flex:1;overflow-y:auto;padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px}
+#glog > *{width:100%;max-width:860px;margin-left:auto;margin-right:auto}
+.gdiv{display:flex;align-items:center;gap:10px;font:400 11px/1.4 var(--font-mono);color:var(--ink-muted);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.gdiv::before,.gdiv::after{content:'';flex:1;height:1px;background:var(--line)}
+.gmsg{display:flex;gap:10px;align-items:flex-start}
+.gmsg .tile{width:32px;height:32px;border-radius:7px;font-size:14px}
+.gmsg .body{min-width:0}
+.ghead{display:flex;gap:8px;align-items:baseline;margin-bottom:3px;flex-wrap:wrap}
+.ghead .who{font-size:13px;font-weight:600}
+.ghead .t{font:400 11px/1.3 var(--font-mono);color:var(--ink-muted)}
+.gbub{display:inline-block;max-width:100%;padding:8px 12px;background:var(--bubble);border:1px solid var(--bubble-line);border-radius:10px;font-size:14.5px;line-height:1.55;color:var(--bubble-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.gme{display:flex;flex-direction:column;align-items:flex-end}
+.gme .gbub{max-width:min(560px,100%);background:var(--user);border-color:var(--user-line);color:var(--ink)}
+.gme .atts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;justify-content:flex-end}
+.gme .atts img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius);border:1px solid var(--line)}
+.gpill{text-align:center}
+.gpill span.p{display:inline-block;max-width:100%;padding:3px 11px;border-radius:999px;background:var(--pill);font-size:12px;line-height:1.5;color:var(--ink-muted)}
+.gpill .sq{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:2px;vertical-align:0}
+.sq.m1{background:var(--ai1)} .sq.m2{background:var(--ai2)} .sq.m3{background:var(--ai3)} .sq.mx{background:var(--ink-muted)}
+.gpill.err span.p{color:var(--watch);border:1px solid var(--watch);background:transparent;text-align:left;border-radius:12px}
+.gpill.sys span.p{background:transparent;border:1px dashed var(--line)}
+.gtyping{display:inline-flex;gap:5px;padding:12px 14px;background:var(--bubble);border:1px solid var(--bubble-line);border-radius:10px}
+.gtyping i{width:6px;height:6px;border-radius:50%;background:var(--ink-muted);animation:gdot 1.2s infinite ease-in-out}
+.gtyping i:nth-child(2){animation-delay:.2s} .gtyping i:nth-child(3){animation-delay:.4s}
+@keyframes gdot{0%,80%,100%{opacity:.35}40%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.gtyping i{animation:none}}
+/* status bar above the composer */
+.gbar{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:6px 8px 6px 12px;background:var(--row1);border:1px solid var(--line);border-radius:10px;min-height:44px}
+.gbar .dot{width:8px;height:8px;background:var(--ink-muted)}
+.gbar.running .dot{background:var(--on)} .gbar.paused .dot{background:var(--watch)}
+.gbar .mono{font-size:12px;color:var(--ink)}
+.gbar-what{font-size:13px;color:var(--ink-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gbar button{margin-left:auto;min-height:30px;height:30px}
+body.scr-group .dock-in{max-width:860px}
+body.scr-group .attach-btns .lbl{display:none}
+body.scr-group .attach-btns button{width:40px;padding:0}
+body.scr-group #stop,body.scr-group #again{display:none !important}
+/* setup panel: docked on the right on a desktop, a full sheet on a phone */
+.gsetup{position:fixed;right:0;bottom:0;top:var(--gs-top,114px);width:340px;box-sizing:border-box;overflow-y:auto;padding:14px 18px 20px;background:var(--row1);border-left:1px solid var(--line);z-index:30}
+body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
+.gs-head{display:flex;align-items:center;margin-bottom:14px}
+.gs-head h2{margin:0;font-size:16px;font-weight:700}
+.gs-head button{margin-left:auto;width:32px;min-height:32px;height:32px;color:var(--ink-muted)}
+.gs-head .ic{width:16px;height:16px}
+.gs-field{display:flex;flex-direction:column;gap:4px;margin-bottom:14px;font-size:12px;color:var(--ink-2)}
+.gs-field input,.gs-field select{height:36px;min-height:36px;width:100%;box-sizing:border-box}
+.gs-field select.mono,.gs-open-mem .f-more,.gs-open-mem .f-custom{font-size:12.5px}
+.gs-sec{margin:4px 0 8px;font:400 11px/1.4 var(--font-mono);color:var(--ink-muted);letter-spacing:.02em}
+.gs-members{display:flex;flex-direction:column;gap:8px}
+.gs-mem{display:flex;align-items:center;gap:9px;width:100%;height:44px;min-height:44px;padding:0 10px 0 7px;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--ink);justify-content:flex-start;text-align:left}
+.gs-mem .tile{width:26px;height:26px;font-size:13px}
+.gs-mem .nm{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.gs-mem .md{margin-left:auto;font:400 11px/1.3 var(--font-mono);color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gs-mem .cost{font:400 11px/1.3 var(--font-mono);color:var(--ink-muted)}
+.gs-open-mem{padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;gap:9px}
+.gs-open-mem.m1{border-color:var(--ai1)} .gs-open-mem.m2{border-color:var(--ai2)} .gs-open-mem.m3{border-color:var(--ai3)}
+.gs-open-mem .gs-field{margin-bottom:0}
+.gs-open-mem .top{display:flex;align-items:center;gap:9px}
+.gs-open-mem .top .tile{width:26px;height:26px;font-size:13px}
+.gs-open-mem .top .nm{font-size:13.5px;font-weight:600}
+.gs-open-mem .top .md{margin-left:auto;font:400 11px/1.3 var(--font-mono);color:var(--ink-muted)}
+.gs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gs-grid .gs-field{margin-bottom:10px}
+.gs-remove{align-self:flex-start;min-height:28px;height:28px;padding:0 6px;border:0;color:var(--fail)}
+.gs-add{align-self:flex-start;color:var(--accent);font-weight:600;border:1px dashed var(--chip-line)}
+.gs-note{margin:8px 0 18px;font-size:12px;line-height:1.5;color:var(--ink-muted)}
+.gs-warn{font-size:12px;font-weight:600;color:var(--watch)}
+.gs-mem .chip-warn,.gchip .chip-warn{font-size:11.5px}
+
 /* phone: icon header with a menu, one AI bar, reply tabs, a two-row composer */
 @media (max-width:640px){
   .topbar{padding:6px 6px 6px 16px;gap:4px;flex-wrap:nowrap;min-height:56px}
@@ -327,6 +425,20 @@ body:not(.in) #theme-btn{display:inline-flex !important}
   #modeseg button{flex:1}
   .picker{left:10px !important;right:10px;width:auto}
   #log{padding:12px 10px}
+
+  .modes button{font-size:14px;padding:0 10px}
+  .grow2{flex-wrap:nowrap;gap:8px}
+  .grow2 .gchips,.grow2 .gcount,.grow2 .gread,.grow2 .gsetup-btn{display:none}
+  .gtiles{display:inline-flex;align-items:center;gap:4px;height:44px;min-height:44px;padding:0 8px 0 6px;background:var(--control);border:1px solid var(--chip-line);border-radius:8px}
+  .gtiles .tile{width:28px;height:28px}
+  .grow2 .gname{flex:1;min-width:0;max-width:none}
+  #glog{padding:10px 10px 0;gap:11px}
+  .gmsg .tile{width:30px;height:30px}
+  .gsetup{top:0;left:0;width:auto;border-left:0;z-index:60}
+  body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:0}
+  .gbar{min-height:44px;padding:0 4px 0 12px}
+  .gbar button{height:36px;min-height:36px}
+  body.scr-group .attach-btns button{width:44px;border:0}
   .usage{padding:var(--space-3) 12px}
   .prices-head input{width:100%;margin-left:0}
   .prow.phead{display:none}
@@ -360,7 +472,11 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 <header class="topbar">
   <div class="identity">
     <div class="idline" id="entry-code">AC · v0.6.0</div>
-    <h1>AI chat</h1>
+    <h1 id="title">AI chat</h1>
+    <div class="modes" id="modes" role="tablist" aria-label="Switch between AI chat and Group chat">
+      <button type="button" role="tab" id="tab-ai" aria-selected="true" aria-controls="app">AI chat</button>
+      <button type="button" role="tab" id="tab-group" aria-selected="false" aria-controls="app"><span class="dot" aria-hidden="true"></span><span class="lbl">Group chat</span></button>
+    </div>
   </div>
   <div class="account" id="account">
     <button type="button" id="ctx-btn" aria-expanded="false" aria-controls="ctx" aria-pressed="false" aria-label="Instructions"><svg class="ic ic-ins" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="dot" aria-hidden="true"></span><span class="lbl">Instructions</span></button>
@@ -434,6 +550,14 @@ body:not(.in) #theme-btn{display:inline-flex !important}
       <div class="row"><span class="small" id="warn2"></span><button type="button" class="solid" data-close="2">Done</button></div>
     </div>
   </div>
+  <div class="row2 grow2" id="grow2" hidden>
+    <button type="button" class="gtiles" id="gtiles" aria-controls="gsetup" aria-expanded="false"></button>
+    <span class="gname" id="gname-show"></span>
+    <span class="gchips" id="gchips"></span>
+    <span class="mono gcount" id="gcount"></span>
+    <span class="mono gread" id="gread"></span>
+    <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
+  </div>
   <section class="ctx" id="ctx" hidden aria-label="Instructions for the AIs">
     <label for="ctx-text" class="small">Instructions: background the AI reads before your first message, and keeps for the whole chat (both AIs when two are in). Type them, or load a .md or .txt file. Kept in this tab only.</label>
     <textarea id="ctx-text" placeholder="For example: I am a process chemist. Answer in short plain English, SI units."></textarea>
@@ -442,6 +566,14 @@ body:not(.in) #theme-btn{display:inline-flex !important}
       <input type="file" id="ctx-file" hidden accept=".md,.markdown,.txt,text/markdown,text/plain">
       <button type="button" class="quiet" id="ctx-clear">Clear</button>
       <span class="small" id="ctx-note" role="status"></span>
+    </div>
+  </section>
+  <section class="ctx" id="gnote" hidden aria-label="Group notice">
+    <label for="gnote-text" class="small">Group notice: the topic and ground rules every member reads when it joins, and is told about again when you change it. Kept in this tab only.</label>
+    <textarea id="gnote-text" placeholder="For example: Topic: the best way to dry a wet solvent. Push back on each other. No need to be polite."></textarea>
+    <div class="row">
+      <button type="button" class="quiet" id="gnote-clear">Clear</button>
+      <span class="small" id="gnote-note" role="status"></span>
     </div>
   </section>
   <section class="usage" id="usage" hidden aria-label="Usage and estimated cost">
@@ -476,9 +608,16 @@ body:not(.in) #theme-btn{display:inline-flex !important}
   </section>
 
   <div id="log" aria-live="polite"></div>
+  <div id="glog" aria-live="polite" hidden></div>
 
   <div class="dock">
     <div class="dock-in">
+      <div class="gbar" id="gbar" hidden>
+        <span class="dot" id="gbar-dot" aria-hidden="true"></span>
+        <span class="mono" id="gbar-round"></span>
+        <span class="gbar-what" id="gbar-what" role="status"></span>
+        <button type="button" class="solid" id="gbar-btn">Start</button>
+      </div>
       <div class="composer">
         <div class="tray" id="tray" aria-label="Attachments for the next message"></div>
         <div class="attach-note" id="attach-note" role="status"></div>
@@ -499,11 +638,27 @@ body:not(.in) #theme-btn{display:inline-flex !important}
         </div>
       </div>
       <div class="hint">
-        <span>Enter sends, Shift+Enter for a new line.</span>
+        <span id="hint-text">Enter sends, Shift+Enter for a new line.</span>
+        <span id="gheard" hidden></span>
         <button type="button" class="quiet" id="again" hidden>Another round between the two AIs</button>
       </div>
     </div>
   </div>
+  <aside class="gsetup" id="gsetup" hidden aria-label="Group setup">
+    <div class="gs-head"><h2>Group setup</h2><button type="button" class="quiet icon" id="gsetup-close" aria-label="Close setup"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <label class="gs-field">Group name<input type="text" id="g-name" maxlength="40"></label>
+    <div class="gs-sec" id="g-members-head"></div>
+    <div class="gs-members" id="g-members"></div>
+    <p class="gs-note" id="g-members-note"></p>
+    <div class="gs-sec">EACH ROUND</div>
+    <div class="gs-grid">
+      <label class="gs-field">Rounds<input type="number" id="g-rounds" min="1" max="100" inputmode="numeric" class="mono"></label>
+      <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="500" inputmode="numeric" class="mono"></label>
+    </div>
+    <label class="gs-field">My name<input type="text" id="g-human" maxlength="20"></label>
+    <p class="gs-note">Changes apply from the next speaker. Each AI is told what changed.</p>
+  </aside>
+  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 3 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">Nothing is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
   <template id="empty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg></div><p class="lead">Start a chat</p><p class="sub">Pick an AI above, then type your message below.</p><p class="fine">Nothing you or the AIs write is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
 </main>
 
@@ -517,23 +672,23 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.7.1';
+const APP_VERSION = '0.8.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
 const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 
 // Providers and Gary's picks (03/12/26): the model list shows only these, the first being the
-// default. Every other model the provider lists live (and any with a built-in price) sits
-// under "More models", and "Other model id" takes any id. ChatGPT's Luna is gpt-6-luna (no
-// 6.1 Luna on OpenAI's price list, 03/12/26). deepseek-flash serves DeepSeek-V4.1-Flash-1017
-// (DeepSeek's price page, 03/12/26).
+// default in AI chat; `group` is the default for a group chat member. Every other model the
+// provider lists live (and any with a built-in price) sits under "More models", and "Other
+// model id" takes any id. ChatGPT's Luna is gpt-6-luna (no 6.1 Luna on OpenAI's price list,
+// 03/12/26). deepseek-flash serves DeepSeek-V4.1-Flash-1017 (DeepSeek's price page, 03/12/26).
 const PROVIDERS = {
-  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
-  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'] },
-  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'] },
-  deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'] },
-  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'] },
+  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
+  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], group: 'gpt-6-luna' },
+  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'], group: 'gemini-4-hydrogen' },
+  deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
+  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'], group: 'qwen3.8-flash' },
 };
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
@@ -630,6 +785,7 @@ function explain(kind, prov, model) {
     case 'forbidden': return 'This account may not use the chat.';
     case 'bad_request': return 'The chat sent a request the server would not take.';
     case 'empty': return `${n} sent back an empty reply.`;
+    case 'length': return `${n} (${model || 'this model'}) used up its reply room before answering. Pick a lighter model.`;
     default: return `${n} failed.`;
   }
 }
@@ -637,6 +793,7 @@ class CallError extends Error { constructor(kind, detail) { super(detail || kind
 
 const $ = (id) => document.getElementById(id);
 const escHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let screen = 'ai'; // 'ai' or 'group' (v0.8.0): which chat is on screen
 const store = {
   get(k) { try { return localStorage.getItem('ac-' + k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('ac-' + k, v); } catch { /* private window */ } },
@@ -707,7 +864,7 @@ async function renderAuth() {
   $('signin').hidden = signedIn;
   $('app').hidden = !signedIn;
   document.body.classList.toggle('in', signedIn);
-  if (signedIn) { refreshModels(1); refreshModels(2); loadMonth(); loadPrices(); renderUsage(); $('input').focus(); }
+  if (signedIn) { refreshModels(1); refreshModels(2); gs.members.forEach((m) => loadLive(m.prov)); loadMonth(); loadPrices(); renderUsage(); $('input').focus(); }
 }
 
 $('signin').addEventListener('submit', async (ev) => {
@@ -722,8 +879,8 @@ $('signin').addEventListener('submit', async (ev) => {
   renderAuth();
 });
 $('signout').addEventListener('click', async () => {
-  if (hasChat() && !window.confirm('Sign out and end this chat?')) return;
-  stopAll(); clearChat();
+  if ((hasChat() || gHas()) && !window.confirm('Sign out and end both chats?')) return;
+  stopAll(); clearChat(); gNew();
   if (sb) await sb.auth.signOut({ scope: 'local' }).catch(() => {});
   renderAuth();
 });
@@ -787,6 +944,11 @@ function markUnlisted(n) {
 async function refreshModels(n) {
   const prov = $('prov' + n).value;
   if (live[prov] !== undefined) { fillModels(n); return; }
+  await loadLive(prov);
+}
+// Load one provider's live model list once per tab, for the AI chat pickers and the group setup.
+async function loadLive(prov) {
+  if (live[prov] !== undefined) return;
   live[prov] = null; // loading
   try {
     const res = await callFn({ action: 'models', provider: prov });
@@ -803,6 +965,7 @@ async function refreshModels(n) {
     if (kind === 'signin') renderAuth();
   }
   [1, 2].forEach((k) => { if ($('prov' + k).value === prov) fillModels(k); });
+  if (gReady) renderSetup();
 }
 function modelOf(n) {
   const v = $('model' + n).value;
@@ -881,7 +1044,7 @@ function renderSlots() {
   $('add2').hidden = two;
   $('modeseg').hidden = !two;
   $('app').classList.toggle('wide', two && mode === 'side');
-  $('input').placeholder = two ? 'Message both AIs' : 'Message';
+  $('input').placeholder = screen === 'group' ? 'Jump in…' : two ? 'Message both AIs' : 'Message';
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   $('again').hidden = !(two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy());
   renderChips();
@@ -993,7 +1156,11 @@ function setAttachErr(msg) { $('attach-note').dataset.err = msg || ''; renderAtt
 // Say before sending when a chosen AI cannot see what is attached.
 function renderAttachWarn() {
   const warn = [];
-  const slots = two ? [1, 2] : [1];
+  const slots = screen === 'group' ? [] : two ? [1, 2] : [1];
+  if (screen === 'group') for (const m of gs.members) {
+    const cant = cantSee(m.prov, m.model, pending);
+    if (cant.length) warn.push(`${m.name} cannot see ${cant.join(', ')}; it will get your text only.`);
+  }
   for (const n of slots) {
     const prov = $('prov' + n).value, cant = cantSee(prov, modelOf(n), pending);
     if (cant.length) warn.push(`${PROVIDERS[prov].name} cannot see ${cant.join(', ')}; it will get your text only.`);
@@ -1423,8 +1590,8 @@ function renderUsage() {
     if (!rows.has(k)) rows.set(k, { prov, model, cin: 0, cout: 0, cest: false, min: 0, mout: 0, mest: false });
     return rows.get(k);
   };
-  for (const e of log) {
-    if (e.kind !== 'ai' || !e.usage || e.usage.in == null) continue;
+  for (const e of screen === 'group' ? gc.messages : log) {
+    if ((e.kind !== 'ai' && e.kind !== 'pass') || !e.usage || e.usage.in == null) continue;
     const r = row(e.prov, e.model);
     r.cin += e.usage.in; r.cout += e.usage.out || 0; r.cest = r.cest || !!e.usage.est;
   }
@@ -1502,7 +1669,7 @@ function renderUsage() {
 }
 
 // ---------- Prices: Gary's own, saved in ac.prices (v0.7.0) ----------
-let pricesErr = '';
+let pricesErr = '', pricesMoreOpen = false;
 function putSaved(r) {
   saved.set(r.model, { provider: r.provider, p: [Number(r.price_in), Number(r.price_out)], at: new Date(r.updated_at) });
 }
@@ -1532,6 +1699,7 @@ function priceModels() {
   }
   for (const r of month || []) add(r.model, r.provider);
   for (const e of log) if (e.kind === 'ai' && e.model) add(e.model, e.prov);
+  for (const m of gs.members) add(m.model, m.prov);
   for (const k of Object.keys(PRICES)) add(k, provOfId(k));
   return m;
 }
@@ -1560,13 +1728,24 @@ function renderPrices(force) {
   const head = document.createElement('div'); head.className = 'prow phead';
   head.innerHTML = '<span>AI</span><span>Model</span><span class="lb-num">Input</span><span class="lb-num">Output</span><span>Set</span><span></span><span></span>';
   list.appendChild(head);
-  let shown = 0;
+  // Gary's picks (and group defaults), anything used this month or in a chat here, and any price
+  // he saved show up top; every other model is folded under "More models" (Gary, 03/12/26).
+  // A search looks through both and opens the fold.
+  const used = new Set([...(month || []).map((r) => r.model), ...log.filter((e) => e.usage).map((e) => e.model), ...gc.messages.filter((m) => m.usage).map((m) => m.model), ...gs.members.map((m) => m.model)]);
+  const top = (r) => PROVIDERS[r.prov].models.includes(r.model) || PROVIDERS[r.prov].group === r.model || used.has(r.model) || saved.has(r.model);
+  const fold = document.createElement('details'); fold.className = 'pmore'; fold.open = pricesMoreOpen || !!q;
+  fold.addEventListener('toggle', () => { if (!q) pricesMoreOpen = fold.open; });
+  const sum = document.createElement('summary'); fold.appendChild(sum);
+  let shown = 0, more = 0;
   for (const r of priceRows()) {
     const name = PROVIDERS[r.prov].name;
     if (q && !r.model.toLowerCase().includes(q) && !name.toLowerCase().includes(q)) continue;
     shown++;
-    list.appendChild(priceRow(r, name));
+    if (top(r)) list.appendChild(priceRow(r, name));
+    else { more++; fold.appendChild(priceRow(r, name)); }
   }
+  sum.textContent = `More models (${more})`;
+  if (more) list.appendChild(fold);
   if (!shown) { const p = document.createElement('p'); p.className = 'small'; p.textContent = q ? 'No model matches.' : 'No models yet.'; list.appendChild(p); }
   $('prices-err').hidden = !pricesErr; $('prices-err').textContent = pricesErr;
 }
@@ -1665,6 +1844,7 @@ function newAi(slot, who, relay) {
 }
 
 async function send() {
+  if (screen === 'group') return gSend();
   const text = $('input').value.trim();
   if ((!text && !pending.length) || busy()) return;
   if (!modelOf(1) || (two && !modelOf(2))) { $('input').placeholder = 'Type a model id first'; return; }
@@ -1718,8 +1898,8 @@ function clearChat() {
   renderUsage();
 }
 function renderButtons() {
-  $('send').hidden = busy();
-  $('stop').hidden = !busy();
+  $('send').hidden = screen === 'ai' && busy();
+  $('stop').hidden = screen === 'group' || !busy();
   renderSlots();
 }
 
@@ -1727,6 +1907,11 @@ $('send').addEventListener('click', send);
 $('stop').addEventListener('click', stopAll);
 $('again').addEventListener('click', () => { if (!busy()) relayRound(names(), [1, 2]); });
 $('newchat').addEventListener('click', () => {
+  // New chat clears only the screen Gary is on (Gary, 03/12/26).
+  if (screen === 'group') {
+    if (gHas() && !window.confirm(gc.status === 'running' ? 'The group chat is still running. Stop it and start a new one? It is not saved anywhere.' : 'End this group chat and start a new one? It is not saved anywhere.')) return;
+    gNew(); return;
+  }
   if (busy()) stopAll();
   if (hasChat() && !window.confirm('End this chat and start a new one? It is not saved anywhere.')) return;
   clearChat();
@@ -1736,7 +1921,7 @@ $('input').addEventListener('input', grow);
 $('input').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
 });
-window.addEventListener('beforeunload', (ev) => { if (hasChat()) { ev.preventDefault(); ev.returnValue = ''; } });
+window.addEventListener('beforeunload', (ev) => { if (hasChat() || gHas()) { ev.preventDefault(); ev.returnValue = ''; } });
 
 // ---------- context (Gary, 03/12/26): typed text or a .md file, kept in this tab only ----------
 // The strip: one line at the top of the chat while Instructions has text; Edit opens the panel.
@@ -1745,6 +1930,7 @@ strip.className = 'strip'; strip.id = 'ctx-strip'; strip.hidden = true;
 strip.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="strip-label">INSTRUCTIONS</span><span class="strip-text"></span><button type="button">Edit</button>';
 strip.querySelector('button').addEventListener('click', () => { $('ctx').hidden = false; $('ctx-btn').setAttribute('aria-expanded', 'true'); $('ctx-text').focus(); });
 function renderCtx() {
+  if (screen === 'group') { renderNoticeBtn(); return; }
   const n = contextText().length;
   $('ctx-btn').setAttribute('aria-pressed', String(n > 0));
   $('ctx-btn').classList.toggle('on', n > 0);
@@ -1757,9 +1943,10 @@ function renderCtx() {
     : n ? `${n.toLocaleString('en-GB')} characters, about ${Math.ceil(n / 4).toLocaleString('en-GB')} tokens, sent with every message.` : '';
 }
 $('ctx-btn').addEventListener('click', () => {
-  const open = $('ctx').hidden;
-  $('ctx').hidden = !open; $('ctx-btn').setAttribute('aria-expanded', String(open));
-  if (open) $('ctx-text').focus();
+  const id = screen === 'group' ? 'gnote' : 'ctx';
+  const open = $(id).hidden;
+  $(id).hidden = !open; $('ctx-btn').setAttribute('aria-expanded', String(open));
+  if (open) $(id + '-text').focus();
 });
 $('ctx-text').addEventListener('input', renderCtx);
 $('ctx-load').addEventListener('click', () => $('ctx-file').click());
@@ -1800,15 +1987,644 @@ function chatMarkdown() {
   return out.join('\n');
 }
 $('save').addEventListener('click', () => {
+  if (screen === 'group') { gDownload(); return; }
   if (!hasChat()) return;
   const d = new Date();
   const name = `aichat-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`;
   downloadText(name, chatMarkdown());
 });
 
+// ---------- Group chat (v0.8.0, Gary's merge brief of 03/12/26) ----------
+// Up to 3 AIs take turns in a group, and Gary can jump in. This moved here from the local
+// group chat server (server.js of 03/12/26): the turn loop, rounds, max characters, [pass],
+// the prompts (buildPrompt, visibleFor) and each member's own history, trimmed to fit. Every
+// call goes through ac-chat like AI chat, so replies count in the same usage meter. Nothing is
+// saved: the chat lives in page memory only and ends with the tab. The setup (group name,
+// members, rounds, max characters, My name) is kept in the browser like the AI picks; the
+// group notice, like Instructions, stays in this tab only.
+const G_MAX = 3;            // Gary, 03/12/26: up to 3 members
+const G_TOKENS = 4000;      // room for thinking models; the message itself is capped by Max characters
+const G_SYSTEM = 'You are a member of a group chat. Every message you receive is the latest activity in the group. ' +
+  'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
+const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
+// Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
+const G_SKIP = { no_credit: 'out of credit', free_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_rejected: 'key not accepted', model_not_found: 'model not available' };
+const G_DEFAULT = {
+  groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host',
+  members: [
+    { id: 'm1', name: 'Claude', prov: 'anthropic', model: PROVIDERS.anthropic.group, persona: '' },
+    { id: 'm2', name: 'Gemini', prov: 'gemini', model: PROVIDERS.gemini.group, persona: '' },
+    { id: 'm3', name: 'ChatGPT', prov: 'openai', model: PROVIDERS.openai.group, persona: '' },
+  ],
+};
+function gSanitize(s) {
+  s = s && typeof s === 'object' ? s : {};
+  const str = (v, d, max) => (typeof v === 'string' ? v : d).slice(0, max).trim();
+  const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
+  const seen = new Set();
+  const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MAX).map((m, i) => {
+    let id = typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : 'm' + Math.random().toString(36).slice(2, 8);
+    if (seen.has(id)) id = 'm' + Math.random().toString(36).slice(2, 8);
+    seen.add(id);
+    const prov = PROVIDERS[m.prov] ? m.prov : 'anthropic';
+    return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
+      model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300) };
+  });
+  return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, 500), rounds: num(s.rounds, 10, 1, 100),
+    humanName: str(s.humanName, '', 20) || 'Host', members };
+}
+let gs = gSanitize((() => { try { return JSON.parse(store.get('group')); } catch { return null; } })() || G_DEFAULT);
+function gSave() { store.set('group', JSON.stringify(gs)); }
+const gNotice = () => $('gnote-text').value.trim();
+
+// The chat itself, in page memory only.
+const gc = { gen: 0, status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, ctl: null, skipped: new Map(), allOut: false };
+let gSeq = 0, gLooping = false, gReady = false, gsOpen = false, gOpenId = null;
+const gRt = new Map(); // member id -> { history, started, lastSeen, known }
+const gHas = () => gc.messages.some((m) => m.kind !== 'round');
+const gIdx = (id) => gs.members.findIndex((m) => m.id === id);
+const gSlot = (id) => { const i = gIdx(id); return i < 0 ? 'x' : String(i + 1); };
+function gAdd(m) { m.id = ++gSeq; m.ts = Date.now(); m.round = gc.round; gc.messages.push(m); gRender(); return m; }
+
+// ---------- the prompts (from server.js) ----------
+function gOthers(member) {
+  const names = gs.members.filter((m) => m.id !== member.id).map((m) => m.name);
+  if (gc.humanJoined) names.push(gs.humanName + ' (a real person)');
+  return names;
+}
+function gSnapshot(member) {
+  return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: member.persona };
+}
+function gCap(lines) {
+  let total = 0, i = lines.length;
+  while (i > 0 && total + lines[i - 1].length + 1 <= G_HISTORY_CHARS) { total += lines[i - 1].length + 1; i--; }
+  return i > 0 ? ['(earlier messages omitted)', ...lines.slice(i)] : lines;
+}
+function gTrim(h) {
+  const size = () => h.reduce((n, m) => n + m.content.length, 0);
+  while (h.length > 4 && (h.length > G_CONVO_TURNS * 2 || size() > G_CONVO_CHARS)) h.splice(2, 2);
+}
+function gLine(m) {
+  if (m.kind === 'system') return '[System] ' + m.text;
+  const att = m.atts && m.atts.length ? `${m.text ? ' ' : ''}[attached: ${m.atts.map((a) => a.name).join(', ')}]` : '';
+  return m.name + ': ' + m.text + att;
+}
+function gVisible(member, from) {
+  return gc.messages.slice(from).filter((m) => (m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI));
+}
+function gPrompt(member, rt) {
+  const now = gSnapshot(member), max = gs.maxChars;
+  if (!rt.started) {
+    const history = gCap(gVisible(member, 0).map(gLine));
+    return [
+      `This is a group chat called "${now.groupName}".`,
+      `You are the member "${member.name}".` + (member.persona ? ` Your persona: ${member.persona}` : ''),
+      `Other members in the group: ${now.others || '(nobody else yet)'}.`,
+      `Group notice: ${now.announcement || '(none)'}`,
+      'Rules:',
+      `- Post one message per turn, at most ${max} characters, casual and natural like texting in a chat app.`,
+      '- Output only the message itself: no name prefix, no quotation marks, no explanations.',
+      '- If you do not want to say anything, reply with just [pass] (seen, no reply).',
+      '',
+      history.length ? 'Messages in the group so far:\n' + history.join('\n') : 'Nobody has said anything yet.',
+      '',
+      'It is your turn to speak.',
+    ].join('\n');
+  }
+  const k = rt.known || {};
+  const notes = [];
+  if (k.groupName !== now.groupName) notes.push(`[System] The group was renamed to "${now.groupName}".`);
+  if (k.announcement !== now.announcement) notes.push(`[System] The group notice is now: ${now.announcement || '(none)'}`);
+  if (k.maxChars !== now.maxChars) notes.push(`[System] Messages are now limited to ${now.maxChars} characters.`);
+  if (k.name !== now.name) notes.push(`[System] Your name is now "${now.name}".`);
+  if (k.persona !== now.persona) notes.push(`[System] Your persona is now: ${now.persona || '(none)'}`);
+  if (k.others !== now.others && !(gc.humanJoined && (k.others ? k.others + ', ' : '') + gs.humanName + ' (a real person)' === now.others))
+    notes.push(`[System] The other members are now: ${now.others || '(nobody else)'}.`);
+  const fresh = gCap(gVisible(member, rt.lastSeen).map(gLine));
+  return [
+    ...notes,
+    fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
+    '',
+    `Your turn. At most ${max} characters; reply [pass] if you have nothing to say.`,
+  ].join('\n');
+}
+// Gary's attachments go to each member once, with the turn in which it first sees them: photos
+// and PDFs to a member that can see them (within the call size), text files as text.
+function gAttach(member, from) {
+  const t = takes(member.prov, member.model);
+  let budget = MAX_CALL_DATA;
+  const parts = [], extra = [];
+  for (const m of gVisible(member, from)) {
+    for (const a of m.atts || []) {
+      if (a.kind === 'text') { extra.push(`[File ${a.name} from ${m.name}]\n${a.text}\n[End of ${a.name}]`); continue; }
+      const ok = a.kind === 'image' ? t.image : t.pdf;
+      if (ok && a.data.length <= budget) {
+        budget -= a.data.length;
+        parts.push(a.kind === 'image' ? { type: 'image', mime: a.mime, data: a.data } : { type: 'pdf', name: a.name, data: a.data });
+      } else extra.push(`[${m.name} attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`);
+    }
+  }
+  return { parts, extra };
+}
+function gClean(raw, member) {
+  let t = String(raw || '').trim();
+  if (!t) return { pass: true };
+  const hadPass = /\[\s*pass\s*\]/i.test(t);
+  t = t.replace(/\[\s*pass\s*\]/gi, '').trim();
+  t = t.replace(/\s*\n+\s*/g, ' ');
+  t = t.replace(new RegExp('^(?:' + member.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\s*[：:]\\s*'), '');
+  for (const [a, b] of [['「', '」'], ['“', '”'], ['"', '"'], ['『', '』']]) if (t.startsWith(a) && t.endsWith(b) && t.length > 2) t = t.slice(a.length, -b.length).trim();
+  if (!t || (hadPass && /^[\s\p{P}]*$/u.test(t))) return { pass: true };
+  if (/^pass$/i.test(t)) return { pass: true };
+  const chars = Array.from(t);
+  if (chars.length > gs.maxChars) t = chars.slice(0, gs.maxChars).join('') + '…';
+  return { text: t };
+}
+
+// ---------- calling a member through ac-chat ----------
+async function gCall(member, messages) {
+  const ctl = new AbortController();
+  gc.ctl = ctl;
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
+  let text = '', done = null;
+  try {
+    const res = await callFn({ provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: G_TOKENS, messages }, ctl.signal);
+    if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    const take = (line) => {
+      if (!line.trim()) return;
+      let j; try { j = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
+      if (typeof j.t === 'string') text += j.t;
+      else if (j.error) throw new CallError(j.error, j.message);
+      else if (j.done) done = j;
+    };
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    }
+    take(buf);
+    if (!done) throw new CallError('server', 'the reply ended early, with no end marker');
+    if (!text.trim() && done.stop === 'length') throw new CallError('length');
+    if (!text.trim() && done.stop === 'blocked') throw new CallError('blocked');
+    return { text, usage: done.usage || null };
+  } catch (err) {
+    if (ctl.signal.aborted) throw new CallError(timedOut ? 'client_timeout' : 'aborted');
+    throw err instanceof CallError ? err : new CallError('offline', err && err.message);
+  } finally {
+    clearTimeout(timer);
+    if (gc.ctl === ctl) gc.ctl = null;
+  }
+}
+async function gSpeak(member) {
+  const rt = gRt.get(member.id) || { history: [], started: false, lastSeen: 0, known: null };
+  gRt.set(member.id, rt);
+  const prompt = gPrompt(member, rt);
+  const seenUpTo = gc.messages.length;
+  const known = gSnapshot(member);
+  const { parts, extra } = gAttach(member, rt.started ? rt.lastSeen : 0);
+  const text = [prompt, ...extra].join('\n\n');
+  const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
+  const r = await gCall(member, [...rt.history, { role: 'user', content }]);
+  rt.history.push({ role: 'user', content: prompt }, { role: 'assistant', content: String(r.text).trim() || '[pass]' });
+  gTrim(rt.history);
+  rt.started = true; rt.lastSeen = seenUpTo; rt.known = known;
+  return { ...gClean(r.text, member), usage: r.usage };
+}
+
+// ---------- taking turns ----------
+async function gLoop() {
+  if (gLooping) return;
+  gLooping = true;
+  try {
+    while (gc.status === 'running') {
+      const members = gs.members;
+      if (!members.length) { gc.status = 'paused'; gAdd({ kind: 'system', text: 'There are no AI members in the group. Add one in Set up.' }); break; }
+      if (gc.turn >= members.length) { gc.turn = 0; gc.round++; }
+      if (gc.round > gc.endRound) { gc.status = 'finished'; break; }
+      const m = members[gc.turn];
+      if (gc.skipped.has(m.id)) {
+        if (members.every((x) => gc.skipped.has(x.id))) { gc.status = 'paused'; gc.allOut = true; break; }
+        gc.turn++; continue;
+      }
+      if (gc.lastDiv !== gc.round) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
+      const gen = gc.gen, slot = gSlot(m.id);
+      gc.typing = m.id; gRender();
+      let r;
+      try { r = await gSpeak(m); } catch (e) { r = { err: e, kind: e.kind || 'offline' }; }
+      if (gen !== gc.gen) break; // New chat was pressed meanwhile
+      gc.typing = null;
+      if (r.kind === 'aborted') break;
+      const base = { senderId: m.id, name: m.name, prov: m.prov, model: m.model, slot };
+      if (r.err) {
+        let kind = r.kind;
+        if (kind === 'free_quota' && /\blimit: 0\b/.test(r.err.message || '')) kind = 'not_free';
+        const detail = r.err.message && r.err.message !== kind ? r.err.message : '';
+        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model), detail });
+        if (kind === 'no_credit') broke.add(m.prov);
+        if (kind === 'free_quota') broke.add(m.prov + ':' + m.model);
+        if (kind === 'model_not_found' || kind === 'not_free') unavailable.add(m.prov + ':' + m.model);
+        if (kind === 'signin' || kind === 'forbidden') { gc.status = 'paused'; if (kind === 'signin') renderAuth(); break; }
+        if (G_SKIP[kind]) gc.skipped.set(m.id, G_SKIP[kind]);
+      } else {
+        broke.delete(m.prov); broke.delete(m.prov + ':' + m.model);
+        gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage } : { kind: 'ai', ...base, text: r.text, usage: r.usage });
+        if (r.usage) loadMonth();
+      }
+      renderChips();
+      gc.turn++;
+    }
+  } finally {
+    gLooping = false;
+    gc.typing = null;
+    gRender();
+    if (gc.status === 'running') setTimeout(gLoop, 0);
+  }
+}
+function gStart() {
+  if (!gs.members.length) { gOpenSetup(true); return; }
+  if (gc.status === 'idle') { gc.round = 1; gc.turn = 0; gc.endRound = gs.rounds; gc.status = 'running'; }
+  else if (gc.status === 'paused') { gc.skipped.clear(); gc.allOut = false; gc.status = 'running'; }
+  else if (gc.status === 'finished') { gc.skipped.clear(); gc.endRound = gc.round - 1 + gs.rounds; gc.status = 'running'; }
+  gLoop(); gRender();
+}
+function gPause() { if (gc.status === 'running') { gc.status = 'paused'; gRender(); } }
+function gNew() {
+  gc.gen++;
+  if (gc.ctl) gc.ctl.abort();
+  for (const m of gc.messages) for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url);
+  gRt.clear();
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false });
+  gc.skipped.clear();
+  $('glog').innerHTML = '';
+  if (screen === 'group') { pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
+  gRender();
+}
+// Gary's message goes in before the next speaker. Before any run, it starts one round.
+function gSend() {
+  const text = $('input').value.trim();
+  if (!text && !pending.length) return;
+  $('input').value = ''; grow();
+  const atts = pending; pending = [];
+  $('attach-note').dataset.err = ''; renderTray();
+  if (!gc.humanJoined) {
+    gc.humanJoined = true;
+    gAdd({ kind: 'system', forAI: true, text: `There is also a real person in the group, "${gs.humanName}", who just spoke for the first time.` });
+  }
+  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts });
+  gToBottom();
+  if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round; gc.status = 'running'; gLoop(); }
+  else if (gc.status === 'finished') { gc.endRound = gc.round; gc.status = 'running'; gLoop(); }
+  gRender();
+}
+
+// ---------- drawing the group screen ----------
+const gStrip = document.createElement('div');
+gStrip.className = 'strip'; gStrip.id = 'gnote-strip'; gStrip.hidden = true;
+gStrip.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="strip-label">GROUP NOTICE</span><span class="strip-text"></span><button type="button">Edit</button>';
+gStrip.querySelector('button').addEventListener('click', () => { $('gnote').hidden = false; $('ctx-btn').setAttribute('aria-expanded', 'true'); $('gnote-text').focus(); });
+const gTyping = document.createElement('div');
+gTyping.className = 'gmsg gtype';
+const gEmpty = document.createElement('div');
+gEmpty.className = 'empty'; gEmpty.id = 'gempty'; gEmpty.innerHTML = $('gempty-tpl').innerHTML;
+const gNear = () => { const l = $('glog'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
+const gToBottom = () => { const l = $('glog'); l.scrollTop = l.scrollHeight; };
+const spaced = (n) => n.toLocaleString('en-GB').replace(/,/g, ' ');
+function gTileHtml(prov, slot, cls = '') { return `<span class="tile a${slot === 'x' ? 1 : slot}${cls}" aria-hidden="true">${tileOf(prov)}</span>`; }
+function gMsgEl(m) {
+  const d = document.createElement('div');
+  if (m.kind === 'round') { d.className = 'gdiv'; d.dataset.round = m.round; return d; }
+  if (m.kind === 'human') {
+    d.className = 'gme';
+    d.innerHTML = '<div class="ghead"><span class="t"></span><span class="who"></span></div><div class="gbub"></div>';
+    d.querySelector('.t').textContent = hhmm(m.ts); d.querySelector('.who').textContent = m.name;
+    const b = d.querySelector('.gbub');
+    if (m.atts && m.atts.length) {
+      const box = document.createElement('div'); box.className = 'atts';
+      for (const a of m.atts) {
+        if (a.url) { const im = document.createElement('img'); im.src = a.url; im.alt = a.name; box.appendChild(im); }
+        else { const c = document.createElement('span'); c.className = 'att'; c.innerHTML = '<span class="kind"></span><span class="nm"></span>'; c.querySelector('.kind').textContent = attLabel(a); c.querySelector('.nm').textContent = a.name; box.appendChild(c); }
+      }
+      b.appendChild(box);
+    }
+    if (m.text) b.appendChild(document.createTextNode(m.text));
+    return d;
+  }
+  if (m.kind === 'ai') {
+    d.className = 'gmsg';
+    d.innerHTML = gTileHtml(m.prov, m.slot) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
+    d.querySelector('.who').textContent = m.name;
+    d.querySelector('.t').textContent = `${m.model} · ${hhmm(m.ts)}`;
+    d.querySelector('.gbub').textContent = m.text;
+    return d;
+  }
+  d.className = 'gpill' + (m.kind === 'error' ? ' err' : m.kind === 'system' ? ' sys' : '');
+  const p = document.createElement('span'); p.className = 'p';
+  if (m.kind !== 'system') { const sq = document.createElement('span'); sq.className = 'sq m' + m.slot; sq.setAttribute('aria-hidden', 'true'); p.appendChild(sq); }
+  p.append(m.kind === 'pass' ? `${m.name} read it and passed` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
+  if (m.detail) p.title = 'Details: ' + m.detail;
+  d.appendChild(p);
+  return d;
+}
+function gRoundText(n) {
+  let tin = 0, tout = 0, cost = 0, priced = false;
+  for (const m of gc.messages) {
+    if (m.round !== n || !m.usage || m.usage.in == null) continue;
+    tin += m.usage.in; tout += m.usage.out || 0;
+    const c = costOf(m.model, m.usage.in, m.usage.out || 0);
+    if (c != null) { cost += c; priced = true; }
+  }
+  return `ROUND ${n}` + (tin + tout ? ` · ${spaced(tin + tout)} tokens` + (priced ? ` · US$${usd(cost)}` : '') : '');
+}
+function gRender() {
+  if (!gReady) return;
+  const box = $('glog'), stick = gNear();
+  if (box.firstChild !== gStrip) box.prepend(gStrip);
+  const n = gNotice();
+  gStrip.hidden = !n;
+  gStrip.querySelector('.strip-text').textContent = n ? n.split('\n').find((l) => l.trim()).trim() : '';
+  const empty = !gHas() && gc.status === 'idle';
+  if (empty && !gEmpty.isConnected) box.appendChild(gEmpty);
+  if (!empty && gEmpty.isConnected) gEmpty.remove();
+  for (const m of gc.messages) if (!m.el) { m.el = gMsgEl(m); box.insertBefore(m.el, gTyping.isConnected ? gTyping : null); }
+  box.querySelectorAll('.gdiv').forEach((d) => { d.textContent = gRoundText(Number(d.dataset.round)); });
+  const tm = gc.typing && gs.members.find((x) => x.id === gc.typing);
+  if (tm) {
+    gTyping.innerHTML = gTileHtml(tm.prov, gSlot(tm.id)) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gtyping"><i></i><i></i><i></i></div></div>';
+    gTyping.querySelector('.who').textContent = tm.name; gTyping.querySelector('.t').textContent = tm.model;
+    gTyping.querySelector('.gtyping').setAttribute('aria-label', tm.name + ' is typing');
+    box.appendChild(gTyping);
+  } else if (gTyping.isConnected) gTyping.remove();
+  if (stick) gToBottom();
+  gRenderBar(); gRenderRow2(); gRenderTab(); renderNoticeBtn();
+  if (screen === 'group') { renderUsage(); renderAttachWarn(); }
+  if (gsOpen) gRenderMembersHead();
+}
+function gSkipText() {
+  return [...gc.skipped].map(([id, why]) => { const m = gs.members.find((x) => x.id === id); return m ? `${m.name} skipped: ${why}` : ''; }).filter(Boolean);
+}
+function gRenderBar() {
+  const bar = $('gbar'), st = gc.status;
+  bar.className = 'gbar ' + st;
+  const tm = gc.typing && gs.members.find((x) => x.id === gc.typing);
+  const what = [];
+  let round, btn;
+  if (st === 'idle') { round = 'Not started'; what.push(`${gs.members.length} AI${gs.members.length === 1 ? '' : 's'} · ${gs.rounds} rounds`); btn = 'Start'; }
+  else if (st === 'running') { round = `Round ${gc.round} of ${gc.endRound}`; if (tm) what.push(`${tm.name} is typing…`); btn = 'Pause'; }
+  else if (st === 'paused') {
+    round = `Paused · round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Resume';
+    if (gc.allOut) what.push('Every member is out of credit or failing. Fix it, then Resume.');
+    else if (tm) what.push(`${tm.name} is finishing…`);
+  } else { round = `Finished · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`; btn = `${gs.rounds} more round${gs.rounds === 1 ? '' : 's'}`; }
+  if (!gc.allOut) what.push(...gSkipText());
+  $('gbar-round').textContent = round;
+  $('gbar-what').textContent = what.length ? '· ' + what.join(' · ') : '';
+  $('gbar-btn').textContent = btn;
+  $('gbar-btn').disabled = st === 'idle' && !gs.members.length;
+}
+$('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
+function gChipWarn(m) {
+  const why = gc.skipped.get(m.id);
+  const credit = why === 'out of credit' || isBroke(m.prov, m.model);
+  return why || credit ? `<span class="chip-warn"><span class="dot" aria-hidden="true"></span>${credit ? 'Out of credit' : 'Skipped'}</span>` : '';
+}
+function gRenderRow2() {
+  $('gname-show').textContent = gs.groupName; $('gname-show').title = gs.groupName;
+  $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1}" data-id="${escHtml(m.id)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
+    `<span class="tile a${i + 1}" aria-hidden="true">${tileOf(m.prov)}</span><span class="chip-name">${escHtml(m.name)}</span><span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
+  $('gcount').textContent = `${gs.members.length} of ${G_MAX} AIs`;
+  $('gread').textContent = `${gs.rounds} rounds · ${gs.maxChars} characters max`;
+  $('gtiles').innerHTML = gs.members.map((m, i) => `<span class="tile a${i + 1}" aria-hidden="true">${tileOf(m.prov)}</span>`).join('') + CHEVRON;
+  $('gtiles').setAttribute('aria-label', `Members: ${gs.members.map((m) => m.name).join(', ') || 'none'}. Tap to set up the group`);
+  $('gsetup-btn').setAttribute('aria-expanded', String(gsOpen)); $('gtiles').setAttribute('aria-expanded', String(gsOpen));
+  const heard = $('gheard');
+  heard.textContent = gc.humanJoined ? 'The AIs now know you are in the group.' : 'The AIs do not know you are watching.';
+}
+$('gchips').addEventListener('click', (ev) => {
+  const b = ev.target.closest('.gchip'); if (!b) return;
+  if (gsOpen && gOpenId === b.dataset.id) { gCloseSetup(); return; }
+  gOpenId = b.dataset.id; gOpenSetup(false);
+});
+// The toggle: the Group chat half shows a green dot and the round while a run goes on in the background.
+function gRenderTab() {
+  const run = gc.status === 'running' && screen === 'ai';
+  $('tab-group').classList.toggle('run', run);
+  $('tab-group').querySelector('.lbl').textContent = run ? `Group chat, running: round ${gc.round} of ${gc.endRound}` : 'Group chat';
+}
+function renderNoticeBtn() {
+  if (screen !== 'group') return;
+  const n = gNotice().length;
+  $('ctx-btn').classList.toggle('on', n > 0);
+  $('ctx-btn').setAttribute('aria-pressed', String(n > 0));
+  $('ctx-btn').setAttribute('aria-controls', 'gnote');
+  $('ctx-btn').querySelector('.lbl').textContent = n ? 'Group notice · on' : 'Group notice';
+  $('ctx-btn').setAttribute('aria-label', n ? 'Group notice, on' : 'Group notice');
+  $('gnote-note').textContent = n ? `${n.toLocaleString('en-GB')} characters. Each member is told when it changes.` : '';
+}
+$('gnote-text').addEventListener('input', () => { renderNoticeBtn(); gRender(); });
+$('gnote-clear').addEventListener('click', () => { $('gnote-text').value = ''; renderNoticeBtn(); gRender(); });
+
+// ---------- setup panel: changes apply live, from the next speaker ----------
+function gPlaceSetup() {
+  if (window.innerWidth > 640) document.body.style.setProperty('--gs-top', Math.round($('grow2').getBoundingClientRect().bottom) + 'px');
+}
+function gOpenSetup(focus) {
+  gsOpen = true; document.body.classList.add('gs-open'); $('gsetup').hidden = false;
+  gPlaceSetup(); renderSetup(); gRenderRow2();
+  if (focus) $('g-name').focus();
+}
+function gCloseSetup() { gsOpen = false; document.body.classList.remove('gs-open'); $('gsetup').hidden = true; gRenderRow2(); }
+$('gsetup-btn').addEventListener('click', () => (gsOpen ? gCloseSetup() : gOpenSetup(true)));
+$('gtiles').addEventListener('click', () => (gsOpen ? gCloseSetup() : gOpenSetup(true)));
+$('gsetup-close').addEventListener('click', gCloseSetup);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && gsOpen && screen === 'group') gCloseSetup(); });
+window.addEventListener('resize', () => { if (gsOpen) gPlaceSetup(); });
+function gMemberCost(id) {
+  let c = 0, any = false;
+  for (const m of gc.messages) if (m.senderId === id && m.usage && m.usage.in != null) { const x = costOf(m.model, m.usage.in, m.usage.out || 0); if (x != null) { c += x; any = true; } }
+  return any ? 'US$' + usd(c) : '';
+}
+function gRenderMembersHead() {
+  $('g-members-head').textContent = `MEMBERS · ${gs.members.length} OF ${G_MAX}`;
+  $('g-members-note').textContent = gs.members.length >= G_MAX ? `Remove one to add another. Up to ${G_MAX} AIs.` : '';
+}
+const optHtml = (ids) => ids.map((id) => `<option value="${escHtml(id)}">${escHtml(id)}</option>`).join('');
+function gModelOptions(prov) {
+  const picks = PROVIDERS[prov].models.includes(PROVIDERS[prov].group) ? PROVIDERS[prov].models : [PROVIDERS[prov].group, ...PROVIDERS[prov].models];
+  return optHtml(picks) + (moreModels(prov).length ? `<option value="${MORE}">More models ▸</option>` : '') + `<option value="${OTHER}">Other model id...</option>`;
+}
+function renderSetup() {
+  if (!gsOpen) return;
+  if (document.activeElement !== $('g-name')) $('g-name').value = gs.groupName;
+  if (document.activeElement !== $('g-rounds')) $('g-rounds').value = gs.rounds;
+  if (document.activeElement !== $('g-max')) $('g-max').value = gs.maxChars;
+  if (document.activeElement !== $('g-human')) $('g-human').value = gs.humanName;
+  if ($('g-members').contains(document.activeElement) && document.activeElement.matches('input')) { gRenderMembersHead(); return; }
+  const box = $('g-members'); box.innerHTML = '';
+  gs.members.forEach((m, i) => {
+    const slot = i + 1;
+    if (m.id !== gOpenId) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'gs-mem';
+      b.innerHTML = `<span class="tile a${slot}" aria-hidden="true">${tileOf(m.prov)}</span><span class="nm"></span>${gChipWarn(m)}<span class="md"></span>`;
+      b.querySelector('.nm').textContent = m.name;
+      b.querySelector('.md').textContent = [m.model, gMemberCost(m.id)].filter(Boolean).join(' · ');
+      b.setAttribute('aria-label', `Edit ${m.name}, ${m.model}`);
+      b.addEventListener('click', () => { gOpenId = m.id; renderSetup(); gRenderRow2(); });
+      box.appendChild(b); return;
+    }
+    const d = document.createElement('div'); d.className = 'gs-open-mem m' + slot;
+    d.innerHTML = `<div class="top"><span class="tile a${slot}" aria-hidden="true">${tileOf(m.prov)}</span><span class="nm"></span>${gChipWarn(m)}<span class="md">AI ${slot}</span></div>` +
+      '<label class="gs-field">Name<input type="text" class="f-name" maxlength="20"></label>' +
+      '<div class="gs-grid"><label class="gs-field">Provider<select class="f-prov"></select></label><label class="gs-field">Model<select class="f-model mono"></select></label></div>' +
+      '<select class="f-more mono" aria-label="More models" hidden></select>' +
+      '<input type="text" class="f-custom mono" placeholder="Model id" aria-label="Model id" hidden>' +
+      '<label class="gs-field">Persona (optional)<input type="text" class="f-persona" maxlength="300" placeholder="A retired teacher who loves to argue"></label>' +
+      '<div class="small gs-cost"></div>' +
+      '<button type="button" class="gs-remove">Remove from chat</button>';
+    d.querySelector('.nm').textContent = m.name;
+    const fName = d.querySelector('.f-name'), fProv = d.querySelector('.f-prov'), fModel = d.querySelector('.f-model'), fMore = d.querySelector('.f-more'), fCustom = d.querySelector('.f-custom'), fPersona = d.querySelector('.f-persona');
+    fName.value = m.name; fPersona.value = m.persona;
+    fillProviders(fProv, m.prov);
+    fModel.innerHTML = gModelOptions(m.prov);
+    const rest = moreModels(m.prov);
+    fMore.innerHTML = optHtml(rest);
+    if ([...fModel.options].some((o) => o.value === m.model)) fModel.value = m.model;
+    else if (rest.includes(m.model)) { fModel.value = MORE; fMore.value = m.model; fMore.hidden = false; }
+    else { fModel.value = OTHER; fCustom.value = m.model; fCustom.hidden = false; }
+    [...fModel.options, ...fMore.options].forEach((o) => { if (unavailable.has(m.prov + ':' + o.value)) o.textContent = o.value + ' (not available)'; });
+    const cost = gMemberCost(m.id);
+    d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
+    const changed = () => { gSave(); gRenderRow2(); gRender(); };
+    fName.addEventListener('input', () => { m.name = fName.value.trim().slice(0, 20) || PROVIDERS[m.prov].name; d.querySelector('.nm').textContent = m.name; changed(); });
+    fPersona.addEventListener('input', () => { m.persona = fPersona.value.trim().slice(0, 300); changed(); });
+    fProv.addEventListener('change', () => {
+      const wasDefault = m.name === PROVIDERS[m.prov].name;
+      m.prov = fProv.value; m.model = PROVIDERS[m.prov].group;
+      if (wasDefault) m.name = PROVIDERS[m.prov].name;
+      loadLive(m.prov); changed(); renderSetup();
+    });
+    fModel.addEventListener('change', () => {
+      fCustom.hidden = fModel.value !== OTHER; fMore.hidden = fModel.value !== MORE;
+      if (fModel.value === OTHER) { fCustom.focus(); return; }
+      if (fModel.value === MORE) { if (!fMore.value && rest.length) fMore.value = rest[0]; m.model = fMore.value; fMore.focus(); changed(); return; }
+      m.model = fModel.value; changed();
+    });
+    fMore.addEventListener('change', () => { m.model = fMore.value; changed(); });
+    fCustom.addEventListener('change', () => { const v = fCustom.value.trim().replace(/[^A-Za-z0-9._:\-/]/g, ''); if (v) { m.model = v; changed(); } });
+    d.querySelector('.gs-remove').addEventListener('click', () => {
+      const i2 = gIdx(m.id);
+      gs.members.splice(i2, 1); gc.skipped.delete(m.id); gRt.delete(m.id);
+      // keep the turn order: a member removed before the current speaker shifts the rest down
+      if (gc.turn > i2) gc.turn--;
+      gOpenId = null; changed(); renderSetup();
+    });
+    box.appendChild(d);
+  });
+  if (gs.members.length < G_MAX) {
+    const add = document.createElement('button'); add.type = 'button'; add.className = 'gs-add';
+    add.textContent = '+ Add member';
+    add.addEventListener('click', () => {
+      const used = new Set(gs.members.map((m) => m.prov));
+      const prov = Object.keys(PROVIDERS).find((p) => !used.has(p)) || 'anthropic';
+      let name = PROVIDERS[prov].name, k = 2;
+      while (gs.members.some((m) => m.name === name)) name = `${PROVIDERS[prov].name} ${k++}`;
+      const m = { id: 'm' + Math.random().toString(36).slice(2, 8), name, prov, model: PROVIDERS[prov].group, persona: '' };
+      gs.members.push(m); gOpenId = m.id; loadLive(prov);
+      gSave(); renderSetup(); gRenderRow2(); gRender();
+    });
+    box.appendChild(add);
+  }
+  gRenderMembersHead();
+}
+$('g-name').addEventListener('input', () => { gs.groupName = $('g-name').value.trim().slice(0, 40) || 'Group chat'; gSave(); gRenderRow2(); });
+$('g-human').addEventListener('input', () => { gs.humanName = $('g-human').value.trim().slice(0, 20) || 'Host'; gSave(); });
+$('g-rounds').addEventListener('change', () => { gs.rounds = Math.min(100, Math.max(1, parseInt($('g-rounds').value, 10) || gs.rounds)); $('g-rounds').value = gs.rounds; gSave(); gRender(); });
+$('g-max').addEventListener('change', () => { gs.maxChars = Math.min(500, Math.max(5, parseInt($('g-max').value, 10) || gs.maxChars)); $('g-max').value = gs.maxChars; gSave(); gRender(); });
+
+// ---------- Download chat: the group transcript as Markdown, in the format server.js wrote ----------
+function gMarkdown(now = new Date()) {
+  const dmy = (d) => `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${String(d.getFullYear()).slice(2)}`;
+  const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const yaml = (v) => JSON.stringify(String(v));
+  const spoken = gc.messages.filter((m) => m.kind === 'ai' || m.kind === 'human').length;
+  const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.persona ? '; persona: ' + m.persona : ''})`;
+  const lines = [
+    '---',
+    `title: ${yaml('AI group chat: ' + gs.groupName)}`,
+    `date: ${dmy(now)}`,
+    'type: archive',
+    'tags: [rig, ai-group-chat]',
+    `summary: ${yaml(`Saved AI Group Chat transcript "${gs.groupName}": ${gs.members.map((m) => m.name + ' (' + PROVIDERS[m.prov].name + ')').join(', ')}; ${spoken} messages.`)}`,
+    '---',
+    '',
+    `# ${gs.groupName}`,
+    '',
+    `Saved ${dmy(now).replace(/-/g, '/')} ${hm(now)} from Group chat in AI chat.`,
+    '',
+    `- **Group notice:** ${gNotice().replace(/\s*\n\s*/g, ' ') || '(none)'}`,
+    `- **Members:** ${gs.members.map(label).join('; ')}`,
+    `- **You:** ${gs.humanName}${gc.humanJoined ? ' (spoke in the chat)' : ' (watched only)'}`,
+    `- **Max characters per message:** ${gs.maxChars}`,
+    `- **Rounds:** ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`,
+    '',
+    '## Chat',
+    '',
+  ];
+  for (const m of gc.messages) {
+    const t = hm(new Date(m.ts));
+    if (m.kind === 'ai') lines.push(`**${t} ${m.name}:** ${m.text}`, '');
+    else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}`, '');
+    else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*`, '');
+    else if (m.kind === 'error') lines.push(`*${t} ${m.name} couldn't reply: ${m.text}*`, '');
+    else if (m.kind === 'system') lines.push(`*${t} [System] ${m.text}*`, '');
+  }
+  return lines.join('\n');
+}
+function gDownload() {
+  if (!gHas()) return;
+  const now = new Date();
+  const slug = gs.groupName.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'group-chat';
+  downloadText(`${slug}-${p2(now.getDate())}-${p2(now.getMonth() + 1)}-${String(now.getFullYear()).slice(2)}-${p2(now.getHours())}${p2(now.getMinutes())}.md`, gMarkdown(now));
+}
+
+// ---------- switching between AI chat and Group chat: both stay alive ----------
+const drafts = { ai: { text: '', pending: [], err: '' }, group: { text: '', pending: [], err: '' } };
+function setScreen(next) {
+  if (next === screen) return;
+  drafts[screen] = { text: $('input').value, pending, err: $('attach-note').dataset.err || '' };
+  screen = next;
+  const g = next === 'group';
+  $('input').value = drafts[next].text; pending = drafts[next].pending; $('attach-note').dataset.err = drafts[next].err;
+  document.body.classList.toggle('scr-group', g);
+  $('tab-ai').setAttribute('aria-selected', String(!g)); $('tab-group').setAttribute('aria-selected', String(g));
+  $('row2').hidden = g; $('grow2').hidden = !g;
+  $('log').hidden = g; $('glog').hidden = !g;
+  $('gbar').hidden = !g; $('gheard').hidden = !g;
+  $('ctx').hidden = true; $('gnote').hidden = true; $('ctx-btn').setAttribute('aria-expanded', 'false');
+  $('ctx-btn').setAttribute('aria-controls', g ? 'gnote' : 'ctx');
+  $('gsetup').hidden = !(g && gsOpen);
+  closePickers();
+  $('hint-text').textContent = g ? 'Enter sends, Shift+Enter for a new line. Your message goes in before the next speaker.' : 'Enter sends, Shift+Enter for a new line.';
+  renderTray(); grow(); renderCtx(); renderButtons(); gRender(); renderUsage();
+  if (g && gsOpen) gPlaceSetup();
+  $('input').focus();
+}
+$('tab-ai').addEventListener('click', () => setScreen('ai'));
+$('tab-group').addEventListener('click', () => setScreen('group'));
+$('modes').addEventListener('keydown', (ev) => {
+  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+  const next = screen === 'ai' ? 'group' : 'ai'; setScreen(next); $(next === 'ai' ? 'tab-ai' : 'tab-group').focus();
+});
+gReady = true;
+
 clearChat();
 renderCtx();
 renderSlots();
+gRender();
 renderAuth();
 </script>
 </body>
