@@ -150,6 +150,26 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
 .composer .btns{display:flex;flex-direction:column;gap:var(--space-1)}
 .composer button{min-height:44px}
 .hint{padding:0 var(--space-4) var(--space-2);background:var(--paper-raised)}
+/* attachments: held in page memory only, gone with the tab */
+.attachbar{border-top:1px solid var(--line);background:var(--paper-raised);padding:var(--space-2) var(--space-4) 0;display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.attachbar + .composer{border-top:0}
+.attachbar button{min-height:36px;padding:0 var(--space-3);font-size:14px}
+.tray{display:flex;flex-wrap:wrap;gap:var(--space-2);width:100%}
+.tray:empty{display:none}
+.att{display:flex;align-items:center;gap:var(--space-1);border:1px solid var(--line);border-radius:var(--radius-sm);padding:2px var(--space-1) 2px 2px;background:var(--paper);max-width:100%}
+.att img{width:44px;height:44px;object-fit:cover;border-radius:2px;display:block}
+.att .kind{font-family:var(--font-mono);font-size:11px;color:var(--accent);padding:0 var(--space-1);border:1px solid var(--line);border-radius:2px}
+.att .nm{font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att button{min-height:32px;min-width:32px;padding:0;border-color:transparent;background:transparent;color:var(--ink-muted)}
+.attach-note{width:100%;font-size:13px;color:var(--watch)}
+.attach-note:empty{display:none}
+.turn-user .atts{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-top:var(--space-1)}
+.turn-user .atts:first-child{margin-top:0}
+.turn-user .atts img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius-sm);border:1px solid var(--line)}
+#cam{border:1px solid var(--line-strong);border-radius:var(--radius-md);background:var(--paper-raised);color:var(--ink);padding:var(--space-3);max-width:min(640px,94vw)}
+#cam::backdrop{background:rgba(0,0,0,.6)}
+#cam video{width:100%;border-radius:var(--radius-sm);background:#000;display:block}
+#cam .row{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-2)}
 @media (max-width:560px){.slot select{max-width:52vw}.lb-title-block{padding:var(--space-2) var(--space-4)}}
 </style>
 </head>
@@ -233,6 +253,16 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
     </div>
   </div>
 
+  <div class="attachbar">
+    <button type="button" id="att-file" title="PDF, text or photo files">File</button>
+    <button type="button" id="att-photo" title="Pick photos">Photo</button>
+    <button type="button" id="att-cam" title="Take a photo">Camera</button>
+    <input type="file" id="pick-file" multiple hidden accept="application/pdf,.pdf,text/*,.txt,.md,.csv,.tsv,.json,.xml,.html,.htm,.log,.yaml,.yml,.ini,.py,.js,.ts,.css,.sql,.sh,.r,.m,image/jpeg,image/png,image/webp,image/gif">
+    <input type="file" id="pick-photo" multiple hidden accept="image/*">
+    <input type="file" id="pick-cam" hidden accept="image/*" capture="environment">
+    <div class="tray" id="tray" aria-label="Attachments for the next message"></div>
+    <div class="attach-note" id="attach-note" role="status"></div>
+  </div>
   <div class="composer">
     <textarea id="input" rows="1" placeholder="Message" aria-label="Message"></textarea>
     <div class="btns">
@@ -246,12 +276,17 @@ select,input[type=email],input[type=password],input[type=text],textarea{backgrou
   </div>
 </main>
 
+<dialog id="cam" aria-label="Camera">
+  <video id="cam-video" autoplay playsinline muted></video>
+  <div class="row"><button type="button" id="cam-cancel">Cancel</button><button type="button" class="primary" id="cam-shoot">Take photo</button></div>
+</dialog>
+
 <script src="vendor/supabase-js-2.117.2.umd.js"></script>
 <script src="vendor/marked-18.2.1.umd.js"></script>
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.2';
+const APP_VERSION = '0.3.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -472,7 +507,7 @@ function modelOf(n) {
 function setupSlot(n, defProv) {
   fillProviders($('prov' + n), store.get('prov' + n) || defProv);
   fillModels(n);
-  $('prov' + n).addEventListener('change', () => { store.set('prov' + n, $('prov' + n).value); fillModels(n); refreshModels(n); });
+  $('prov' + n).addEventListener('change', () => { store.set('prov' + n, $('prov' + n).value); fillModels(n); refreshModels(n); renderAttachWarn(); });
   $('model' + n).addEventListener('change', () => {
     $('custom' + n).hidden = $('model' + n).value !== OTHER;
     if ($('model' + n).value !== OTHER) store.set(`model${n}-${$('prov' + n).value}`, $('model' + n).value);
@@ -490,6 +525,7 @@ function renderSlots() {
   $('add2').hidden = two;
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   $('again').hidden = !(two && mode === 'relay' && log.some((e) => e.kind === 'ai') && !busy());
+  if (typeof renderAttachWarn === 'function') renderAttachWarn();
 }
 $('add2').addEventListener('click', () => { two = true; renderSlots(); refreshModels(2); });
 $('drop2').addEventListener('click', () => { two = false; renderSlots(); });
@@ -501,6 +537,147 @@ let log = [];
 const running = new Set();
 const busy = () => running.size > 0;
 const hasChat = () => log.length > 0;
+
+// ---------- attachments (Gary, 03/12/26): files, photos and camera ----------
+// Held in page memory only, like the chat: never written to storage, gone with the tab.
+// Each one: { kind: 'image' | 'pdf' | 'text', name, mime, data (base64), text, url (preview) }.
+// Which AIs can see which kinds through ac-chat. DeepSeek's API takes text only; Qwen takes
+// photos (on its vision models) but not PDFs. Text files go to every AI as text.
+const TAKES = {
+  anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
+  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false },
+};
+const MAX_ATTS = 10;
+const MAX_PDF = 8 * 1024 * 1024;
+const MAX_TEXT_CHARS = 300_000;
+const MAX_CALL_DATA = 13_000_000; // base64 characters per call; ac-chat refuses over 14 000 000
+const IMG_EDGE = 1568;            // long edge after shrinking; the AIs scale larger photos down anyway
+const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|log|ya?ml|ini|py|js|ts|css|sql|sh|r|m)$/i;
+let pending = [];
+
+const b64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1] || '');
+  r.onerror = () => rej(r.error);
+  r.readAsDataURL(blob);
+});
+const kb = (n) => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' kB' : (n / 1024 / 1024).toFixed(1) + ' MB';
+
+// Shrink a photo to IMG_EDGE on its long edge as JPEG; a small JPEG, PNG, WebP or GIF that
+// needs no shrinking goes as it is.
+async function prepImage(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); }
+  catch { throw new Error(`Cannot read ${file.name || 'this photo'}: the format is not supported here (HEIC, for example). Set the camera to JPEG ("Most compatible"), or send a screenshot.`); }
+  const scale = Math.min(1, IMG_EDGE / Math.max(bmp.width, bmp.height));
+  if (scale === 1 && /^image\/(jpeg|png|webp|gif)$/.test(file.type) && file.size <= 3.5 * 1024 * 1024) {
+    bmp.close?.();
+    return { mime: file.type, blob: file };
+  }
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+  if (!blob) throw new Error(`Cannot read ${file.name || 'this photo'}.`);
+  return { mime: 'image/jpeg', blob };
+}
+
+async function addFiles(files) {
+  const notes = [];
+  for (const f of files) {
+    if (pending.length >= MAX_ATTS) { notes.push(`Up to ${MAX_ATTS} attachments a message.`); break; }
+    const name = f.name || 'photo.jpg';
+    try {
+      if (f.type.startsWith('image/')) {
+        const { mime, blob } = await prepImage(f);
+        pending.push({ kind: 'image', name, mime, data: await b64(blob), size: blob.size, url: URL.createObjectURL(blob) });
+      } else if (f.type === 'application/pdf' || /\.pdf$/i.test(name)) {
+        if (f.size > MAX_PDF) { notes.push(`${name} is ${kb(f.size)}; PDFs up to 8 MB can be sent.`); continue; }
+        pending.push({ kind: 'pdf', name, mime: 'application/pdf', data: await b64(f), size: f.size });
+      } else if (f.type.startsWith('text/') || /^application\/(json|xml|x-yaml|yaml|csv|javascript|sql|x-sh)$/.test(f.type) || TEXT_EXT.test(name)) {
+        const text = await f.text();
+        if (text.length > MAX_TEXT_CHARS) { notes.push(`${name} is too long (${text.length.toLocaleString('en-GB')} characters; up to 300 000).`); continue; }
+        pending.push({ kind: 'text', name, mime: f.type || 'text/plain', text, size: f.size });
+      } else {
+        notes.push(`Cannot attach ${name}: send photos, PDFs or plain-text files. Save Word or Excel files as PDF first.`);
+      }
+    } catch (err) { notes.push(err.message || `Cannot read ${name}.`); }
+  }
+  setAttachErr(notes.join(' '));
+  renderTray();
+}
+
+function attLabel(a) { return a.kind === 'image' ? 'IMG' : a.kind === 'pdf' ? 'PDF' : 'TXT'; }
+function renderTray() {
+  const t = $('tray'); t.innerHTML = '';
+  pending.forEach((a, i) => {
+    const d = document.createElement('div'); d.className = 'att';
+    if (a.url) { const im = document.createElement('img'); im.src = a.url; im.alt = ''; d.appendChild(im); }
+    else { const k = document.createElement('span'); k.className = 'kind'; k.textContent = attLabel(a); d.appendChild(k); }
+    const n = document.createElement('span'); n.className = 'nm'; n.textContent = a.name; n.title = `${a.name}, ${kb(a.size)}`; d.appendChild(n);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + a.name);
+    x.addEventListener('click', () => { if (a.url) URL.revokeObjectURL(a.url); pending.splice(i, 1); renderTray(); });
+    d.appendChild(x);
+    t.appendChild(d);
+  });
+  renderAttachWarn();
+}
+
+function setAttachErr(msg) { $('attach-note').dataset.err = msg || ''; renderAttachWarn(); }
+// Say before sending when a chosen AI cannot see what is attached.
+function renderAttachWarn() {
+  const warn = [];
+  const slots = two ? [1, 2] : [1];
+  for (const n of slots) {
+    const prov = $('prov' + n).value, cant = cantSee(prov, pending);
+    if (cant.length) warn.push(`${PROVIDERS[prov].name} cannot see ${cant.join(', ')}; it will get your text only.`);
+  }
+  const base = $('attach-note').dataset.err || '';
+  $('attach-note').textContent = [base, ...warn].filter(Boolean).join(' ');
+}
+function cantSee(prov, atts) {
+  const t = TAKES[prov] || {};
+  return atts.filter((a) => (a.kind === 'image' && !t.image) || (a.kind === 'pdf' && !t.pdf)).map((a) => a.name);
+}
+
+$('att-file').addEventListener('click', () => $('pick-file').click());
+$('att-photo').addEventListener('click', () => $('pick-photo').click());
+for (const id of ['pick-file', 'pick-photo', 'pick-cam']) {
+  $(id).addEventListener('change', async (ev) => { const fs = [...ev.target.files]; ev.target.value = ''; await addFiles(fs); });
+}
+// Camera: phones open their own camera app; on a PC, show the webcam here.
+let camStream = null;
+$('att-cam').addEventListener('click', async () => {
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  if (phone || !navigator.mediaDevices?.getUserMedia) { $('pick-cam').click(); return; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } }, audio: false });
+    $('cam-video').srcObject = camStream;
+    $('cam').showModal();
+  } catch {
+    setAttachErr('No camera found, or Chrome was not allowed to use it. You can pick a photo instead.');
+  }
+});
+function camClose() {
+  camStream?.getTracks().forEach((t) => t.stop()); camStream = null;
+  $('cam-video').srcObject = null;
+  if ($('cam').open) $('cam').close();
+}
+$('cam-cancel').addEventListener('click', camClose);
+$('cam').addEventListener('close', camClose);
+$('cam-shoot').addEventListener('click', async () => {
+  const v = $('cam-video');
+  if (!v.videoWidth) return;
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+  camClose();
+  const t = new Date(), p2 = (x) => String(x).padStart(2, '0');
+  if (blob) await addFiles([new File([blob], `camera-${p2(t.getHours())}${p2(t.getMinutes())}${p2(t.getSeconds())}.jpg`, { type: 'image/jpeg' })]);
+});
 
 function names() {
   const p1 = $('prov1').value, p2 = $('prov2').value;
@@ -531,9 +708,40 @@ function systemFor(me, upto, who) {
 // slot from another AI or model (switched mid chat) comes in as a labelled user turn, so the
 // AI knows it did not write it. In relay mode the other slot's replies come in as labelled
 // user turns; side by side, each AI sees only its own slot.
+// User turns with attachments become a list of parts. Text files go in as text. Photos and
+// PDFs go only to an AI that can see them, newest first within MAX_CALL_DATA; anything left
+// out is named in the turn, so the AI knows it is there. msgs.left lists what the newest
+// turn could not pass on, for the note under the reply.
 function messagesFor(me, upto, who) {
   const msgs = [];
-  for (const e of log.slice(0, upto)) {
+  const seen = log.slice(0, upto);
+  const t = TAKES[me.prov] || {};
+  const send = new Set();
+  let budget = MAX_CALL_DATA;
+  const lastUser = seen.map((e) => e.kind).lastIndexOf('user');
+  msgs.left = { cant: [], big: [] };
+  for (let i = seen.length - 1; i >= 0; i--) {
+    for (const a of seen[i].atts || []) {
+      if (a.kind === 'text') continue;
+      const ok = a.kind === 'image' ? t.image : t.pdf;
+      if (!ok) { if (i === lastUser) msgs.left.cant.push(a.name); continue; }
+      if (a.data.length <= budget) { budget -= a.data.length; send.add(a); }
+      else if (i === lastUser) msgs.left.big.push(a.name);
+    }
+  }
+  for (const e of seen) {
+    if (e.kind === 'user' && e.atts && e.atts.length) {
+      const content = [];
+      let text = e.text;
+      for (const a of e.atts) {
+        if (a.kind === 'text') text += `\n\n[File ${a.name}]\n${a.text}\n[End of ${a.name}]`;
+        else if (send.has(a)) content.push(a.kind === 'image' ? { type: 'image', mime: a.mime, data: a.data } : { type: 'pdf', name: a.name, data: a.data });
+        else text += `\n\n[Gary attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`;
+      }
+      if (text.trim()) content.unshift({ type: 'text', text: text.trim() });
+      msgs.push({ role: 'user', content: content.length === 1 && content[0].type === 'text' ? content[0].text : content });
+      continue;
+    }
     if (e.kind === 'user') msgs.push({ role: 'user', content: e.text });
     else if (e.state !== 'done' && e.state !== 'stopped') continue;
     else if (!e.text) continue;
@@ -576,10 +784,24 @@ function md(text) {
   return window.DOMPurify.sanitize(window.marked.parse(text, { gfm: true, breaks: false }));
 }
 
-function addUserBubble(text) {
+function addUserBubble(text, atts) {
   $('empty').hidden = true;
   const d = document.createElement('div');
-  d.className = 'turn-user'; d.textContent = text;
+  d.className = 'turn-user';
+  if (atts && atts.length) {
+    const row = document.createElement('div'); row.className = 'atts';
+    for (const a of atts) {
+      if (a.url) { const im = document.createElement('img'); im.src = a.url; im.alt = a.name; im.title = a.name; row.appendChild(im); }
+      else {
+        const c = document.createElement('span'); c.className = 'att';
+        const k = document.createElement('span'); k.className = 'kind'; k.textContent = attLabel(a);
+        const n = document.createElement('span'); n.className = 'nm'; n.textContent = a.name;
+        c.append(k, n); row.appendChild(c);
+      }
+    }
+    d.appendChild(row);
+  }
+  if (text) { const t = document.createElement('div'); t.textContent = text; d.appendChild(t); }
   $('log').appendChild(d);
 }
 
@@ -616,7 +838,8 @@ function paint(e) {
   e.el.querySelector('.retry').hidden = !(e.state === 'error' || e.state === 'stopped');
   let nb = e.el.querySelector('.notebox');
   if (!nb) { nb = document.createElement('div'); nb.className = 'notebox'; e.el.querySelector('.reply-foot').before(nb); }
-  nb.textContent = e.note || ''; nb.hidden = !e.note;
+  const note = [e.attNote, e.note].filter(Boolean).join(' ');
+  nb.textContent = note; nb.hidden = !note;
   const meta = [];
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) {
@@ -647,7 +870,13 @@ async function runReply(e, upto, who) {
     requestAnimationFrame(() => { pending = false; const stick = nearBottom(); paint(e); if (stick) toBottom(); });
   };
   try {
-    const body = { provider: e.prov, model: e.model, messages: messagesFor(e, upto, who), max_tokens: MAX_TOKENS };
+    const msgs = messagesFor(e, upto, who);
+    const n = PROVIDERS[e.prov].name;
+    e.attNote = [
+      msgs.left.cant.length ? `${n} cannot see ${msgs.left.cant.join(', ')}, so it got your text only.` : '',
+      msgs.left.big.length ? `Left out to keep the request under 10 MB: ${msgs.left.big.join(', ')}.` : '',
+    ].filter(Boolean).join(' ');
+    const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: MAX_TOKENS };
     const sys = systemFor(e, upto, who);
     if (sys) body.system = sys;
     const res = await callFn(body, ctl.signal);
@@ -702,7 +931,7 @@ async function runReply(e, upto, who) {
     if (!(e.usage && e.usage.in != null) && e.text) {
       // Stopped or failed part way: no count from the provider. Estimate as ac-chat does.
       const body = messagesFor(e, upto, who);
-      const chars = body.reduce((n, m) => n + m.content.length, 0) + (systemFor(e, upto, who) || '').length;
+      const chars = body.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join('')).length, 0) + (systemFor(e, upto, who) || '').length;
       e.usage = { in: Math.ceil(chars / 4), out: Math.ceil(e.text.length / 4), est: true };
     }
     e.ms = performance.now() - t0;
@@ -803,12 +1032,14 @@ function newAi(slot, who, relay) {
 
 async function send() {
   const text = $('input').value.trim();
-  if (!text || busy()) return;
+  if ((!text && !pending.length) || busy()) return;
   if (!modelOf(1) || (two && !modelOf(2))) { $('input').placeholder = 'Type a model id first'; return; }
   $('input').value = ''; grow();
   const who = names();
-  log.push({ kind: 'user', text });
-  addUserBubble(text);
+  const atts = pending; pending = [];
+  $('attach-note').dataset.err = ''; renderTray();
+  log.push({ kind: 'user', text, atts });
+  addUserBubble(text, atts);
   if (!two) {
     const upto = log.length;
     const e = newAi(1, who, false);
@@ -839,6 +1070,9 @@ async function relayRound(who, order) {
 
 function stopAll() { for (const e of running) e.ctl.abort(); }
 function clearChat() {
+  for (const e of log) for (const a of e.atts || []) if (a.url) URL.revokeObjectURL(a.url);
+  pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = [];
+  $('attach-note').dataset.err = ''; renderTray();
   log = [];
   $('log').innerHTML = '';
   const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty';

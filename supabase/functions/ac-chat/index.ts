@@ -1,10 +1,13 @@
 // SOURCE OF RECORD: ac-chat, the API chat's key-holding proxy (aichat repo).
 //
 // Lives in the travelboard Supabase project by Gary's decision of 02/12/26 (free plan at its
-// 2-project limit). Kept apart by name: function ac-chat, secrets AC_*, no tables, no
-// database access at all.
+// 2-project limit). Kept apart by name: function ac-chat, secrets AC_*; its only database
+// access is one usage row per reply through public.ac_usage_add (see Usage below).
 //
 // One call per AI reply. POST { provider, model, system?, messages, max_tokens? } with the
+// message content either text or a list of parts: { type: "text", text }, { type: "image",
+// mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
+// provider in its own format and are not kept (Gary, 03/12/26). Then the
 // signed-in user's JWT (verify_jwt on). Only Gary's user id is allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -19,7 +22,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, model_not_found,
+// error is one kind: no_key, key_rejected, no_credit, free_quota, rate_limit, no_vision, model_not_found,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -31,7 +34,21 @@ const ALLOWED_USERS = new Set(['40d3790a-88d0-44f5-8425-2cedbaa6a147']); // gary
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
 
-type Msg = { role: 'user' | 'assistant'; content: string };
+type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string };
+type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
+const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
+const MAX_DATA = 14_000_000; // base64 characters of attachments in one call (about 10 MB)
+// Which providers take which attachment kinds through this proxy. DeepSeek's API is text only;
+// Qwen's OpenAI-style endpoint takes images (on its vision models) but not PDFs.
+const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
+  anthropic: { image: true, pdf: true },
+  openai: { image: true, pdf: true },
+  gemini: { image: true, pdf: true },
+  deepseek: { image: false, pdf: false },
+  qwen: { image: true, pdf: false },
+};
+const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
+const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
 type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen';
 
 const SECRET: Record<Provider, string> = {
@@ -55,7 +72,8 @@ const MODEL_LISTS: Record<Provider, string> = {
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
-const NOT_CHAT = /embed|image|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|vision|-vl|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
+// Vision chat models (qwen-vl and the like) stay in: they read photos.
+const NOT_CHAT = /embed|image|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
 
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
   const headers: Record<string, string> =
@@ -110,8 +128,10 @@ function tidy(messages: Msg[]): Msg[] {
   const out: Msg[] = [];
   for (const m of messages) {
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += '\n\n' + m.content;
-    else out.push({ role: m.role, content: m.content });
+    if (last && last.role === m.role) {
+      if (typeof last.content === 'string' && typeof m.content === 'string') last.content += '\n\n' + m.content;
+      else last.content = [...parts(last.content), { type: 'text', text: '\n\n' }, ...parts(m.content)];
+    } else out.push({ role: m.role, content: m.content });
   }
   if (out.length && out[0].role !== 'user') out.unshift({ role: 'user', content: '(conversation continues)' });
   return out;
@@ -123,12 +143,25 @@ function validate(b: any): string | null {
   if (typeof b.model !== 'string' || !/^[A-Za-z0-9._:\-\/]{1,100}$/.test(b.model)) return 'bad model id';
   if (b.system != null && (typeof b.system !== 'string' || b.system.length > 20_000)) return 'bad system text';
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
-  let total = 0;
+  let total = 0, data = 0;
+  const takes = TAKES[b.provider as Provider];
   for (const m of b.messages) {
-    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') return 'bad message';
-    total += m.content.length;
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'bad message';
+    if (typeof m.content === 'string') { total += m.content.length; continue; }
+    if (!Array.isArray(m.content) || !m.content.length || m.content.length > 40) return 'bad message';
+    if (m.role !== 'user' && m.content.some((x: any) => x?.type !== 'text')) return 'attachments only in user turns';
+    for (const x of m.content) {
+      if (x?.type === 'text' && typeof x.text === 'string') { total += x.text.length; continue; }
+      if (x?.type !== 'image' && x?.type !== 'pdf') return 'bad message part';
+      if (typeof x.data !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(x.data)) return 'attachment data must be base64';
+      if (x.type === 'image' && !IMAGE_MIME.test(x.mime)) return 'images must be JPEG, PNG, WebP or GIF';
+      if (x.type === 'image' && !takes.image) return `${b.provider} does not take images`;
+      if (x.type === 'pdf' && !takes.pdf) return `${b.provider} does not take PDFs`;
+      data += x.data.length;
+    }
   }
   if (total > 800_000) return 'conversation too long for one call';
+  if (data > MAX_DATA) return 'attachments too large for one call';
   return null;
 }
 
@@ -150,6 +183,10 @@ function failKind(status: number, text: string): string {
   if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
   if (status === 401 || status === 403) return 'key_rejected';
   if (status === 429) return 'rate_limit';
+  // A model that cannot read images or PDFs, e.g. OpenAI 400 "image_url is only supported by
+  // certain models", Qwen 400 "... does not support image input".
+  if (status === 400 && /image|vision|multimodal|pdf|document|file|media/.test(t) &&
+      /not support|unsupported|only supported|does not support|doesn't support|invalid content type|cannot (read|process|accept)|not (enabled|allowed|available) for/.test(t)) return 'no_vision';
   if (status === 404 || /model.*(not.*(found|exist|support)|does not exist|invalid)|unknown model|no such model/.test(t)) return 'model_not_found';
   if (/safety|content.?filter|blocked|inappropriate|data_inspection/.test(t)) return 'blocked';
   if (status >= 500) return 'provider_down';
@@ -171,6 +208,25 @@ async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   if (buf.startsWith('data:')) yield buf.slice(5).trimStart();
 }
 
+// Each provider's own shape for one message's content.
+function anthropicContent(c: string | Part[]) {
+  if (typeof c === 'string') return c;
+  // Claude refuses blank text blocks, so drop the joins tidy() adds.
+  return c.filter((x) => x.type !== 'text' || x.text.trim()).map((x) => x.type === 'text' ? { type: 'text', text: x.text }
+    : x.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } }
+    : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: x.data }, ...(x.name ? { title: x.name } : {}) });
+}
+function geminiParts(c: string | Part[]) {
+  return parts(c).map((x) => x.type === 'text' ? { text: x.text }
+    : { inlineData: { mimeType: x.type === 'image' ? x.mime : 'application/pdf', data: x.data } });
+}
+function openaiContent(c: string | Part[]) {
+  if (typeof c === 'string') return c;
+  return c.map((x) => x.type === 'text' ? { type: 'text', text: x.text }
+    : x.type === 'image' ? { type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.data}` } }
+    : { type: 'file', file: { filename: x.name || 'document.pdf', file_data: `data:application/pdf;base64,${x.data}` } });
+}
+
 function request(p: Provider, key: string, b: any): { url: string; init: RequestInit } {
   const msgs = tidy(b.messages as Msg[]);
   const maxTokens = Math.min(Math.max(Number(b.max_tokens) || 8000, 256), 32_000);
@@ -180,7 +236,7 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
       init: {
         method: 'POST',
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...(b.system ? { system: b.system } : {}), messages: msgs }),
+        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...(b.system ? { system: b.system } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
       },
     };
   }
@@ -192,13 +248,14 @@ function request(p: Provider, key: string, b: any): { url: string; init: Request
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
-          contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+          contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content) })),
           generationConfig: { maxOutputTokens: maxTokens },
         }),
       },
     };
   }
-  const all = b.system ? [{ role: 'system', content: b.system }, ...msgs] : msgs;
+  const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
+  const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
   const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true } };
   if (p === 'openai') body.max_completion_tokens = maxTokens; else body.max_tokens = maxTokens;
   return {
@@ -321,7 +378,7 @@ Deno.serve(async (req) => {
   const enc = new TextEncoder();
   const usage: Usage = {};
   let outChars = 0;
-  const inChars = (b.system?.length ?? 0) + (b.messages as Msg[]).reduce((n, m) => n + m.content.length, 0);
+  const inChars = (b.system?.length ?? 0) + (b.messages as Msg[]).reduce((n, m) => n + textOf(m.content).length, 0);
   const out = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
