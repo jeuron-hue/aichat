@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb' };
+const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb', AC_VERCEL_API_KEY: 'k-v' };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -37,6 +37,7 @@ const FAILS = {
   'e-scp': { status: 401, body: '{"Message":"User: arn:aws:iam::123456789012:user/MantleApiKey-x is not authorized to perform: bedrock:CallWithBearerToken on resource: * with an explicit deny in a service control policy: arn:aws:organizations::111122223333:policy/o-abc/service_control_policy/p-xyz"}', want: 'no_access' },
   'e-sig': { status: 403, body: '{"message":"The request signature we calculated does not match the signature you provided. Check your AWS Secret Access Key and signing method."}', want: 'key_rejected' },
   'e-notallowed': { status: 400, body: '{"message":"Operation not allowed"}', want: 'account_blocked' },
+  'v-402': { status: 402, body: '{"error":{"message":"Payment Required: No positive credit balance","type":"payment_required"}}', want: 'no_credit' },
   'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
   'o-verify': { status: 400, body: '{"error":{"message":"Your organization must be verified to generate reasoning summaries. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.","type":"invalid_request_error","param":"reasoning.summary","code":"unsupported_value"}}', want: 'needs_verification' },
   'o-effort': { status: 400, body: '{"error":{"message":"Unsupported value: \'reasoning.effort\' does not support \'xhigh\' with this model. Supported values are: \'low\', \'medium\', and \'high\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}}', want: 'bad_level' },
@@ -61,6 +62,7 @@ const sse = (events) => new Response(new ReadableStream({ start(c) { const e = n
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+  if (url.includes('ai-gateway.vercel.sh/v1/models')) return Response.json({ object: 'list', data: [{ id: 'amazon/ergo-1.0' }, { id: 'openai/gpt-5.5' }, { id: 'amazon/ergo-1.0-embed' }] });
   if (url.includes('/inference-profiles?')) return Response.json({ inferenceProfileSummaries: [{ inferenceProfileId: 'global.amazon.ergo-1.0', inferenceProfileName: 'GLOBAL Amazon Ergo 1.0' }, { inferenceProfileId: 'global.anthropic.claude-opus-5-5', inferenceProfileName: 'GLOBAL Claude' }] });
   if (/\/models(\?|$)/.test(url)) {
     if (url.includes('anthropic')) return Response.json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] });
@@ -89,6 +91,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (mdl === 'a-two-think') return sse([{ type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'One' } }, { type: 'content_block_stop' }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Two' } }, { type: 'content_block_stop' }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }]);
   if (mdl === 'd-think') return sse([{ choices: [{ delta: { content: 'A' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 500, completion_tokens_details: { reasoning_tokens: 400 } } }, '[DONE]']);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
+  if (mdl === 'v-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
   if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
   if (url.includes('anthropic.com')) {
@@ -292,6 +295,35 @@ assert.equal((await sent({ provider: 'amazon', model: 'global.amazon.ergo-1.0', 
 assert.equal((await post({ provider: 'openai', model: 'gpt-6.2-sol', messages: msgs, thinking: 'ultra' })).status, 400);
 ok('thinking: Claude effort and summaries, Gemini levels and thoughts, ChatGPT reasoning, DeepSeek and Qwen switches, Ergo effort; bad level refused');
 
+// Ergo via Vercel AI Gateway (v0.14.0, 05/12/26): the same model, one key, OpenAI-style chat
+calls.length = 0;
+out = await lines(await post({ provider: 'vercel', model: 'amazon/ergo-1.0', system: 'S', messages: msgs, thinking: 'medium' }));
+assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
+assert.equal(calls[0].url, 'https://ai-gateway.vercel.sh/v1/chat/completions');
+assert.equal(calls[0].init.headers.authorization, 'Bearer k-v');
+assert.equal(calls[0].body.model, 'amazon/ergo-1.0');
+assert.equal(calls[0].body.reasoning_effort, 'medium', 'Thinking level sent as reasoning_effort');
+assert.equal(calls[0].body.max_completion_tokens, 16384, 'Ergo gets room to reason');
+assert.equal(calls[0].body.max_tokens, undefined);
+assert.equal(calls[0].body.stream_options, undefined, 'no stream_options sent to Vercel');
+assert.deepEqual(usageRows().at(-1).body, { p_provider: 'vercel', p_model: 'amazon/ergo-1.0', p_in: 7, p_out: 1, p_estimated: false });
+calls.length = 0;
+await lines(await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs, thinking: 'off' }));
+assert.equal(calls[0].body.reasoning_effort, undefined, 'Off sends nothing');
+out = await lines(await post({ provider: 'vercel', model: 'v-think', messages: msgs, thinking: 'high' }));
+assert.deepEqual(out, [{ think: 'Plan' }, { t: 'Done' }, { done: true, usage: {} }]);
+assert.equal(usageRows().at(-1).body.p_estimated, true, 'no usage object from Vercel: counted as an estimate');
+let noVk = (delete env.AC_VERCEL_API_KEY, await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs }));
+assert.equal(noVk.status, 500); assert.match((await noVk.json()).message, /AC_VERCEL_API_KEY/);
+env.AC_VERCEL_API_KEY = 'k-v';
+let vImg = await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'QUJD' }] }] });
+assert.equal(vImg.status, 400); assert.match((await vImg.json()).message, /vercel does not take images/);
+calls.length = 0;
+const mlV = await (await post({ action: 'models', provider: 'vercel' })).json();
+assert.deepEqual(mlV.models.map((m) => m.id), ['amazon/ergo-1.0']);
+assert.equal(calls[0].init.headers.authorization, 'Bearer k-v');
+ok('Ergo via Vercel: Chat Completions with the Vercel key, Thinking sent as reasoning_effort, no stream_options, estimate when no usage, missing key named, images refused, out of credit, model list kept to Ergo');
+
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
 out = await lines(await post({ provider: 'gemini', model: 'g-paint', messages: msgs }));
@@ -411,7 +443,7 @@ assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: mo
 
 // every failure gets a kind and a message naming the provider and status
 for (const [model, f] of Object.entries(FAILS)) {
-  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai' }[model[0]];
+  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai', v: 'vercel' }[model[0]];
   const r = await post({ provider: p, model, messages: msgs });
   assert.equal(r.status, 502, model);
   const j = await r.json();

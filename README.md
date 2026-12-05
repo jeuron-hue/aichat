@@ -60,11 +60,35 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 | Gemini | `AC_GEMINI_API_KEY` |
 | DeepSeek | `AC_DEEPSEEK_API_KEY` |
 | Qwen | `AC_QWEN_API_KEY` |
-| Ergo | `AC_BEDROCK_API_KEY` |
+| Ergo (on AWS Bedrock) | `AC_BEDROCK_API_KEY` |
+| Ergo via Vercel | `AC_VERCEL_API_KEY` |
 
 5. Reload the chat page. The model list for that provider now comes from the provider itself.
 
 To change or revoke a key, edit or delete the secret, and revoke the old key on the provider's site.
+
+### Ergo via Vercel (v0.14.0)
+
+Ergo also runs through Vercel AI Gateway, which needs no AWS account. Its page: https://vercel.com/ai-gateway/models/amazon/ergo-1.0 ($0.9 in and $2.7 out per million tokens, no markup).
+
+1. Run the SQL below once in the Supabase SQL editor (https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/sql/new), before the first Ergo-via-Vercel reply. It only widens two check constraints, so the usage meter can record the new route:
+
+   ```sql
+   begin;
+   alter table ac.usage drop constraint usage_provider_check;
+   alter table ac.usage add constraint usage_provider_check
+     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel'));
+   alter table ac.prices drop constraint prices_provider_check;
+   alter table ac.prices add constraint prices_provider_check
+     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel'));
+   commit;
+   ```
+   The same statements are in `supabase/migrations/0005_ac_vercel.sql`.
+2. In the Vercel dashboard, open AI Gateway, then API Keys, and create a key. Set a monthly budget on it (Vercel stops requests with HTTP 402 once the budget is reached; the budget is a soft limit, so the request that crosses it still completes). Add credits or a payment method to the account, because Vercel refuses calls with no positive balance.
+3. Copy the key straight away: Vercel shows it once. Do not paste it into any chat.
+4. Add a Supabase secret named `AC_VERCEL_API_KEY` with the key as its value (step 3 of the table above).
+5. Reload the chat page and pick "Ergo via Vercel". Its Thinking levels are the same as Ergo on Bedrock.
+
 
 ## Files, photos and camera
 

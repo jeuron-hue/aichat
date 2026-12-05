@@ -80,6 +80,12 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 //   (docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html, 03/12/26).
 // - a Bedrock API key: Chat Completions on bedrock-runtime/openai/v1 with it as bearer token,
 //   for an account whose rules allow API keys.
+// Ergo via Vercel AI Gateway (v0.14.0, Gary 05/12/26, after the Bedrock hold): provider 'vercel',
+// model amazon/ergo-1.0, OpenAI-style Chat Completions at ai-gateway.vercel.sh/v1 with the AI
+// Gateway key in AC_VERCEL_API_KEY (Bearer). Vercel's page for the model (read 05/12/26): text in
+// and out, $0.9 in and $2.7 out per million tokens, no markup, reasoning effort low to max. The
+// reasoning text streams as delta.reasoning. stream_options is not sent: Vercel's streaming page
+// does not say it is accepted, so a reply without a usage object is counted as an estimate.
 const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
 type AwsCred = { id: string; secret: string };
@@ -136,10 +142,11 @@ const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   deepseek: { image: false, pdf: false },
   qwen: { image: true, pdf: false },
   amazon: { image: false, pdf: false },
+  vercel: { image: false, pdf: false },
 };
 const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
-type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon';
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel';
 
 const SECRET: Record<Provider, string> = {
   anthropic: 'AC_ANTHROPIC_API_KEY',
@@ -148,12 +155,14 @@ const SECRET: Record<Provider, string> = {
   deepseek: 'AC_DEEPSEEK_API_KEY',
   qwen: 'AC_QWEN_API_KEY',
   amazon: 'AC_BEDROCK_API_KEY',
+  vercel: 'AC_VERCEL_API_KEY',
 };
 const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   openai: 'https://api.openai.com/v1/chat/completions',
   deepseek: 'https://api.deepseek.com/chat/completions',
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
   amazon: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`,
+  vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
 };
 
 const MODEL_LISTS: Record<Provider, string> = {
@@ -164,6 +173,8 @@ const MODEL_LISTS: Record<Provider, string> = {
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
   // Bedrock's model ids for Ergo are inference profiles; list the ones this Region can call.
   amazon: `https://bedrock.${BEDROCK_REGION}.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000`,
+  // Public, no key needed; with the key Vercel adds availability. Filtered to Ergo below.
+  vercel: 'https://ai-gateway.vercel.sh/v1/models',
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
@@ -210,7 +221,7 @@ function chatThinking(p: Provider, lvl?: string): Record<string, unknown> {
   if (!lvl) return {};
   if (p === 'deepseek') return lvl === 'off' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' }, reasoning_effort: lvl };
   if (p === 'qwen') return lvl === 'off' ? { enable_thinking: false } : { enable_thinking: true, ...(QWEN_BUDGET[lvl] ? { thinking_budget: QWEN_BUDGET[lvl] } : {}) };
-  if (p === 'amazon' && lvl !== 'off') return { reasoning_effort: lvl };
+  if ((p === 'amazon' || p === 'vercel') && lvl !== 'off') return { reasoning_effort: lvl };
   return {};
 }
 
@@ -241,6 +252,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
   }
   if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
   if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
+  if (p === 'vercel') list = list.filter((m) => /^amazon\/ergo/i.test(m.id));
   return list.filter((m) => !NOT_CHAT.test(m.id) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
 }
 
@@ -481,8 +493,9 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
   }
   const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
   const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
-  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, stream_options: { include_usage: true }, ...chatThinking(p, b.thinking) };
-  if (p === 'amazon') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
+  // stream_options is not sent to Vercel (v0.14.0): its docs do not say it is accepted.
+  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, ...(p === 'vercel' ? {} : { stream_options: { include_usage: true } }), ...chatThinking(p, b.thinking) };
+  if (p === 'amazon' || p === 'vercel') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
   else body.max_tokens = maxTokens;
   return {
     url: OPENAI_STYLE[p]!,

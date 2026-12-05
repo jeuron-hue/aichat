@@ -108,5 +108,8 @@
   "amazon": [
     "global.amazon.ergo-1.0",
     "us.amazon.ergo-1.0"
+  ],
+  "vercel": [
+    "amazon/ergo-1.0"
   ]
 }

@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.14.0, 06/12/26 0122 hrs
+- Ergo through Vercel AI Gateway is a second route to the same model, for when AWS keeps Bedrock closed to the account. Pick "Ergo via Vercel" (amazon/ergo-1.0) on either screen, alone, as AI 1 or AI 2, or as a group member. It has its own teal tile and needs no AWS account: its key is `AC_VERCEL_API_KEY` in Supabase, and it costs US$0.9 in and US$2.7 out per million tokens, no markup, as Vercel's page says. The Bedrock route is unchanged.
+- Migration 0005 widens the provider check on the usage meter and the prices table to take `vercel`. Gary runs the SQL in README.md, Ergo via Vercel, once, before the first reply.
+- ac-chat calls Vercel's Chat Completions with the Thinking level as `reasoning_effort`. It does not send `stream_options`, since Vercel's docs do not say it is accepted; a reply without a usage object is counted as an estimate.
+- Ergo's price is in the built-in list and the price run covers it. README.md, CLAUDE.md and the checks are updated.
+
 ## v0.13.1, 04/12/26 0259 hrs
 - Reasoning under "Reasoning (billed as output)" is now shown as formatted text, like the reply. ChatGPT's summaries showed their headings wrapped in raw asterisks (Gary's test, 04/12/26). The PDF copy formats it too; the .md copy was already Markdown.
 - v0.13.0's ac-chat went live as Supabase version 21 (04/12/26). ac-chat is unchanged in this version.
