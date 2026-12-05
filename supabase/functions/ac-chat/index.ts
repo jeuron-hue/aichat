@@ -506,8 +506,11 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
 // What a reader hands back besides text (v0.10.0). Every output part the provider returns
 // reaches the page: images as images, reasoning as reasoning, anything else by name.
 type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void };
-// OpenAI-style delta keys that carry no output of their own.
-const QUIET_KEYS = new Set(['role', 'content', 'refusal', 'reasoning_content', 'reasoning', 'images', 'annotations', 'logprobs', 'obfuscation', 'function_call', 'tool_calls', 'audio']);
+// OpenAI-style delta keys that carry no output of their own. reasoning_details, phase and
+// provider_metadata come on every Vercel AI Gateway reply (v0.14.1, Gary 06/12/26):
+// reasoning_details repeats delta.reasoning (Vercel's reasoning docs, read 05/12/26), and the
+// other two carry no output. Any other unexpected key is still named.
+const QUIET_KEYS = new Set(['role', 'content', 'refusal', 'reasoning_content', 'reasoning', 'reasoning_details', 'phase', 'provider_metadata', 'images', 'annotations', 'logprobs', 'obfuscation', 'function_call', 'tool_calls', 'audio']);
 const dataUrl = (u: unknown) => { const m = /^data:([\w.+-]+\/[\w.+-]+);base64,(.+)$/s.exec(String(u ?? '')); return m ? { mime: m[1], data: m[2] } : null; };
 
 // AWS event stream (Bedrock ConverseStream): binary frames of [total length, headers length,

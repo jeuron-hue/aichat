@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.14.1, 06/12/26 0216 hrs
+- The orange notice "This reply also returned reasoning details, phase and provider metadata, which the page cannot show" no longer shows on Ergo via Vercel replies. Vercel sends those fields with every reply: the reasoning text is already shown under "Reasoning (billed as output)", and the other two carry no output. Any other unexpected part is still named and billed as before.
+- ac-chat is deployed as Supabase version 23. The v0.14.0 entry should have said version 22, which went live on 05/12/26 and is the same route.
+
 ## v0.14.0, 06/12/26 0122 hrs
 - Ergo through Vercel AI Gateway is a second route to the same model, for when AWS keeps Bedrock closed to the account. Pick "Ergo via Vercel" (amazon/ergo-1.0) on either screen, alone, as AI 1 or AI 2, or as a group member. It has its own teal tile and needs no AWS account: its key is `AC_VERCEL_API_KEY` in Supabase, and it costs US$0.9 in and US$2.7 out per million tokens, no markup, as Vercel's page says. The Bedrock route is unchanged.
 - Migration 0005 widens the provider check on the usage meter and the prices table to take `vercel`. Gary runs the SQL in README.md, Ergo via Vercel, once, before the first reply.
