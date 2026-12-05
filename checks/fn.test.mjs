@@ -92,6 +92,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (mdl === 'd-think') return sse([{ choices: [{ delta: { content: 'A' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 500, completion_tokens_details: { reasoning_tokens: 400 } } }, '[DONE]']);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
   if (mdl === 'v-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
+  if (mdl === 'v-meta') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan', reasoning_details: [{ type: 'reasoning.text', text: 'Plan' }], phase: 'final', provider_metadata: { gateway: { routing: {} } } } }] }, { choices: [{ delta: { weird_part: 'x' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
   if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
   if (url.includes('anthropic.com')) {
@@ -313,6 +314,9 @@ assert.equal(calls[0].body.reasoning_effort, undefined, 'Off sends nothing');
 out = await lines(await post({ provider: 'vercel', model: 'v-think', messages: msgs, thinking: 'high' }));
 assert.deepEqual(out, [{ think: 'Plan' }, { t: 'Done' }, { done: true, usage: {} }]);
 assert.equal(usageRows().at(-1).body.p_estimated, true, 'no usage object from Vercel: counted as an estimate');
+// v0.14.1: Vercel's routine fields on every reply are not named; an unknown field still is.
+out = await lines(await post({ provider: 'vercel', model: 'v-meta', messages: msgs, thinking: 'medium' }));
+assert.deepEqual(out, [{ think: 'Plan' }, { other: 'weird part' }, { t: 'Done' }, { done: true, usage: {} }]);
 let noVk = (delete env.AC_VERCEL_API_KEY, await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs }));
 assert.equal(noVk.status, 500); assert.match((await noVk.json()).message, /AC_VERCEL_API_KEY/);
 env.AC_VERCEL_API_KEY = 'k-v';
