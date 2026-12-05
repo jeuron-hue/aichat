@@ -25,7 +25,7 @@ function run(dir, found, extra = []) {
 }
 const html = (dir) => fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const ver = (h) => h.match(/const APP_VERSION = '([^']+)'/)[1];
-const PROVS = ['anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon'];
+const PROVS = ['anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel'];
 const base = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const picks = Object.fromEntries(PROVS.map((p) => [p, [...base.match(new RegExp(`\\n\\s*${p}: \\{[^\\n]*?models: \\[([^\\]]*)\\]`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1])]));
 const curPrice = (h, id) => { const m = h.match(new RegExp(`'${id.replace(/\./g, '\\.')}': \\[([\\d.]+), ([\\d.]+)`)); return m ? { in: Number(m[1]), out: Number(m[2]) } : null; };

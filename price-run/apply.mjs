@@ -47,7 +47,7 @@ if (!pricesBlock) fail('PRICES not found in index.html');
 const PRICES = {};
 for (const m of pricesBlock[1].matchAll(/'([^']+)': \[([\d.]+), ([\d.]+)(?:, '(\d{4}-\d{2}-\d{2})')?\]/g)) PRICES[m[1]] = [Number(m[2]), Number(m[3]), m[4] || null];
 const provOf = (id) => Object.keys(PROVS).find((p) => PROVS[p].models.includes(id))
-  || (/^claude/.test(id) ? 'anthropic' : /^(gpt|o\d|chatgpt)/.test(id) ? 'openai' : /^gemini/.test(id) ? 'gemini' : /^deepseek/.test(id) ? 'deepseek' : /^qwen/.test(id) ? 'qwen' : /^([a-z]+\.)?amazon\.ergo/.test(id) ? 'amazon' : null);
+  || (/^claude/.test(id) ? 'anthropic' : /^(gpt|o\d|chatgpt)/.test(id) ? 'openai' : /^gemini/.test(id) ? 'gemini' : /^deepseek/.test(id) ? 'deepseek' : /^qwen/.test(id) ? 'qwen' : /^([a-z]+\.)?amazon\.ergo/.test(id) ? 'amazon' : /^amazon\/ergo/.test(id) ? 'vercel' : null);
 
 const lines = []; // CHANGELOG change lines
 const report = []; // summary lines

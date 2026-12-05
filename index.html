@@ -667,7 +667,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener">Gemini</a>,
       <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
       <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>,
-      <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>.
+      <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>,
+      <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Ergo via Vercel</a>.
       Only token counts are kept, never what you or the AIs wrote.</p>
     <div class="prices" id="prices">
       <div class="prices-head">
@@ -774,7 +775,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.13.1';
+const APP_VERSION = '0.14.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -794,6 +795,8 @@ const PROVIDERS = {
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
   qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'], group: 'qwen3.8-flash' },
   amazon: { name: 'Ergo', tile: 'E', models: ['global.amazon.ergo-1.0'], group: 'global.amazon.ergo-1.0' },
+  // Ergo through Vercel AI Gateway (v0.14.0, 05/12/26): the same model, no AWS account needed.
+  vercel: { name: 'Ergo via Vercel', tile: 'E', models: ['amazon/ergo-1.0'], group: 'amazon/ergo-1.0' },
 };
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
@@ -817,6 +820,8 @@ const PRICES = {
   'qwen3.7-plus': [0.4, 1.6], 'qwen3.6-plus': [0.5, 3], 'qwen3.5-plus': [0.4, 2.4],
   'qwen3.8-flash': [0.15, 0.47], 'qwen3.6-flash': [0.25, 1.5], 'qwen3.5-flash': [0.10, 0.40],
   'global.amazon.ergo-1.0': [1, 3, '2026-12-03'], 'us.amazon.ergo-1.0': [1.10, 3.30, '2026-12-03'],
+  // Ergo via Vercel AI Gateway (vercel.com/ai-gateway/models/amazon/ergo-1.0, read 05/12/26): no markup.
+  'amazon/ergo-1.0': [0.9, 2.7, '2026-12-05'],
   'gemini-4-carbon': [4, 20, '2026-12-03'],
   'gemini-4-neon': [3, 15, '2026-12-03'],
   'gemini-3.1-flash-image': [0.50, 60, '2026-12-03'],
@@ -840,6 +845,7 @@ const PRICE_PAGES = {
   deepseek: 'https://api-docs.deepseek.com/quick_start/pricing/',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/model-pricing',
   amazon: 'https://aws.amazon.com/products/ergo/pricing/',
+  vercel: 'https://vercel.com/ai-gateway/models/amazon/ergo-1.0',
 };
 // Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
 const saved = new Map();
@@ -877,6 +883,7 @@ function provOfId(model) {
   if (m.startsWith('deepseek')) return 'deepseek';
   if (m.startsWith('qwen')) return 'qwen';
   if (/^([a-z]+\.)?amazon\.ergo/.test(m)) return 'amazon';
+  if (/^amazon\/ergo/.test(m)) return 'vercel';
   return null;
 }
 function costOf(model, tin, tout) {
@@ -899,6 +906,7 @@ const PROVIDER_COLOURS = {
   deepseek: { dark: ['#E58FB8', '#3A0F24'], light: ['#B84D80', '#FFFFFF'] },
   qwen: { dark: ['#D4B44E', '#2A2205'], light: ['#8A7414', '#FFFFFF'] },
   amazon: { dark: ['#7CC48A', '#0D2A14'], light: ['#2F7A3E', '#FFFFFF'] },
+  vercel: { dark: ['#5CC9C2', '#062421'], light: ['#17756E', '#FFFFFF'] },
 };
 (function providerCss() {
   const vars = (t) => Object.entries(PROVIDER_COLOURS).map(([k, c]) => `--c-${k}:${c[t][0]};--on-${k}:${c[t][1]};`).join('');
@@ -912,7 +920,7 @@ const pv = (prov) => (PROVIDER_COLOURS[prov] ? 'pv-' + prov : '');
 // from the same provider (G1, G2).
 const sameProv = () => two && $('prov1').value === $('prov2').value;
 const slotTile = (prov, n, same) => tileOf(prov) + (same ? String(n) : '');
-const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY' };
+const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY', vercel: 'AC_VERCEL_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
 // Thinking (v0.13.0, Gary 03/12/26): the levels each model takes, from each provider's docs of
@@ -958,6 +966,7 @@ function explain(kind, prov, model) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
     case 'key_format': return `The Supabase secret ${sec} is not in a form aichat can use. For Ergo it should hold the IAM user's Access key ID, a colon, then the Secret access key, as one line (README.md, Ergo). The details below say what it holds, without showing the key.`;
     case 'key_rejected':
+      if (prov === 'vercel') return `Vercel did not accept the key in the Supabase secret ${sec}. Make a new AI Gateway API key (Vercel dashboard, AI Gateway, API Keys), copy it straight away, and save it as that secret (README.md, Ergo via Vercel). The details below give Vercel's reason.`;
       if (prov === 'amazon') return `AWS did not accept the key in the Supabase secret ${sec}. It should be the IAM user's Access key ID, a colon, then its Secret access key, both still active (IAM, Users, aichat-ergo, Security credentials). A key from Bedrock's own API keys page does not work on the AWS free plan.`;
       return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
     case 'account_blocked': return `AWS accepted the key but would not run ${model || 'Ergo'}. The AWS account needs "Activate advanced features" (AWS console, Settings, Projects) for Bedrock cross-Region models such as Ergo, which runs only through a global. or us. inference profile. The Free plan does not allow these at all. Activating cannot be undone and removes the project spend limit, so check with AWS first. Nothing was charged.`;
@@ -1387,7 +1396,7 @@ const hasChat = () => log.length > 0;
 // guides/vision, read 03/12/26), no PDFs. Text files go to every AI as text.
 const TAKES = {
   anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
-  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false },
+  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false }, vercel: { image: false, pdf: false },
 };
 const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false } : (TAKES[prov] || {});
 
