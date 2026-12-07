@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.15.0, 07/12/26 1927 hrs
+- New: paste a screenshot or a copied picture straight into the message box with Ctrl+V, on both screens. It joins the tray as a photo named pasted-HHMMSS.png (time of the paste), goes through the same rules as Photo (shrunk if large, a warning when a chosen AI cannot see pictures) and is sent with the message. Like every attachment it stays in page memory only.
+- Pasting text works as before. When the clipboard holds text as well as a picture (Word and Excel put both there), only the text is pasted.
+- The Photo button's tooltip mentions Ctrl+V. ac-chat is unchanged.
+
 ## v0.14.1, 06/12/26 0216 hrs
 - The orange notice "This reply also returned reasoning details, phase and provider metadata, which the page cannot show" no longer shows on Ergo via Vercel replies. Vercel sends those fields with every reply: the reasoning text is already shown under "Reasoning (billed as output)", and the other two carry no output. Any other unexpected part is still named and billed as before.
 - ac-chat is deployed as Supabase version 23. The v0.14.0 entry should have said version 22, which went live on 05/12/26 and is the same route.
