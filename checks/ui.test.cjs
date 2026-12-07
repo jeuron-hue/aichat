@@ -542,6 +542,24 @@ const server = http.createServer((req, res) => {
   await page.click('#att-cam');
   await page.waitForFunction(() => /No camera found/.test(document.getElementById('attach-note').textContent));
   ok('Camera with no webcam says so plainly');
+  // paste a screenshot into the message box (v0.15.0, Gary 07/12/26)
+  const paste = (png, text) => page.$eval('#input', (el, [png, text]) => {
+    const dt = new DataTransfer();
+    if (text) dt.setData('text/plain', text);
+    if (png) dt.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(ev); return ev.defaultPrevented;
+  }, [png, text]);
+  assert.equal(await paste(PNG, ''), true);
+  await page.waitForFunction(() => document.querySelectorAll('#tray .att').length === 1);
+  assert.match(await page.textContent('#tray .att .nm'), /^pasted-\d{6}\.png$/);
+  assert.equal(await paste(PNG, 'copied cells'), false);
+  assert.equal(await paste(null, 'plain text'), false);
+  assert.equal(await page.locator('#tray .att').count(), 1);
+  ok('Ctrl+V of a screenshot attaches it as a photo; a paste that holds text is left to paste the text');
+  await say('pasted shot');
+  assert.deepEqual(seen.filter((b) => b.messages).at(-1).messages.at(-1).content.at(-1), { type: 'image', mime: 'image/png', data: PNG });
+  ok('the pasted screenshot is sent as a picture');
   await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
 
   // context: typed and from a .md file, sent before the chat to every AI (Gary, 03/12/26)
