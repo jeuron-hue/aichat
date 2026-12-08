@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.16.0, 08/12/26 1925 hrs
+- New: carry a chat on across sessions in one file. Attach an earlier AI chat download (.md) to a message, or load it whole as Instructions, and Download chat now gives one file: the earlier file's text first, exactly as it was, then this chat's messages. The title line takes today's date and there is only one "## Chat" heading, so the file keeps growing as one running transcript each time.
+- Only files that are aichat downloads are folded in (they start "# AI chat, dd/mm/yy hhmm hrs" and have a "## Chat" heading). Other attachments are named as before. Several downloads in one chat go in the order they were attached; the same file attached twice, or an older file whose chat a newer one already holds, goes in once.
+- Download chat as PDF shows the earlier chat first under "Earlier chat, from <file name>", then "This chat".
+- Group chat downloads are unchanged. The earlier file is read from the attachment already in page memory; nothing new is stored. ac-chat is unchanged.
+
 ## v0.15.0, 07/12/26 1927 hrs
 - New: paste a screenshot or a copied picture straight into the message box with Ctrl+V, on both screens. It joins the tray as a photo named pasted-HHMMSS.png (time of the paste), goes through the same rules as Photo (shrunk if large, a warning when a chosen AI cannot see pictures) and is sent with the message. Like every attachment it stays in page memory only.
 - Pasting text works as before. When the clipboard holds text as well as a picture (Word and Excel put both there), only the text is pasted.

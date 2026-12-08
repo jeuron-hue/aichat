@@ -691,6 +691,31 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.$$eval('.reply', (e) => e.length), 0);
   ok('New chat clears the screen');
 
+  // carry on from an earlier download (v0.16.0): an aichat .md attached to a message is folded into Download chat
+  await page.evaluate(() => { document.getElementById('ctx-text').value = ''; document.getElementById('ctx-text').dispatchEvent(new Event('input')); });
+  const EARLIER = '# AI chat, 08/12/26 1645 hrs\n\n## Chat\n\n### Gary · 08/12/26 1619 hrs\n\nhow do I marinate pork\n\n### ChatGPT (gpt-6.2-sol) · 08/12/26 1619 hrs\n\nSoy, *sugar* and cornstarch.\n';
+  await page.setInputFiles('#pick-file', [
+    { name: 'aichat-2026-12-08-1645.md', mimeType: 'text/markdown', buffer: Buffer.from(EARLIER) },
+    { name: 'plain.md', mimeType: 'text/markdown', buffer: Buffer.from('# Not a chat\n\n## Chat\n\nnot folded') },
+  ]);
+  await say('context is attached. add rice?');
+  const [cdl] = await Promise.all([page.waitForEvent('download'), page.click('#save').then(() => page.click('#save-md'))]);
+  const cont = fs.readFileSync(await cdl.path(), 'utf8');
+  assert.match(cont, /^# AI chat, \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n## Chat\n\n### Gary · 08\/12\/26 1619 hrs\n\nhow do I marinate pork\n\n### ChatGPT \(gpt-6\.2-sol\) · 08\/12\/26 1619 hrs\n\nSoy, \*sugar\* and cornstarch\.\n\n### Gary · \d{2}\/\d{2}\/\d{2} \d{4} hrs\n\n_Attached: aichat-2026-12-08-1645\.md, plain\.md_\n\ncontext is attached\. add rice\?\n/);
+  assert.equal(cont.match(/^# AI chat/gm).length, 1, 'one title'); assert.equal(cont.match(/^## Chat/gm).length, 1, 'one Chat heading');
+  assert.ok(!cont.includes('not folded'), 'a .md that is not an aichat download is only named');
+  assert.ok(!cont.includes('08/12/26 1645 hrs'), 'the earlier title line is replaced');
+  // the same file attached again later adds nothing twice
+  await page.setInputFiles('#pick-file', { name: 'again.md', mimeType: 'text/markdown', buffer: Buffer.from(EARLIER) });
+  await say('again');
+  const [cdl2] = await Promise.all([page.waitForEvent('download'), page.click('#save').then(() => page.click('#save-md'))]);
+  assert.equal(fs.readFileSync(await cdl2.path(), 'utf8').match(/how do I marinate pork/g).length, 1);
+  // the PDF carries the earlier chat too
+  const pdfHtml = await page.evaluate(() => chatPdfHtml());
+  assert.match(pdfHtml, /Earlier chat, from aichat-2026-12-08-1645\.md[\s\S]*<em>sugar<\/em>[\s\S]*This chat[\s\S]*add rice\?/);
+  ok('an attached aichat download is folded into Download chat (.md and PDF): earlier text first, one title, then this chat');
+  await page.click('#newchat');
+
   // switching AI mid chat: the new AI is told which earlier replies another AI wrote (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
   await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
