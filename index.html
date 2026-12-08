@@ -775,7 +775,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.15.0';
+const APP_VERSION = '0.16.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2540,11 +2540,38 @@ $('ctx-clear').addEventListener('click', () => { $('ctx-text').value = ''; rende
 const p2 = (x) => String(x).padStart(2, '0');
 const hhmm = (t) => { const d = new Date(t); return `${p2(d.getHours())}${p2(d.getMinutes())} hrs`; };
 const when = (t) => { const d = new Date(t); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${p2(d.getHours())}${p2(d.getMinutes())} hrs`; };
+// Carry on from an earlier download (v0.16.0, Gary 08/12/26). An aichat .md download that was
+// attached to a message here, or loaded whole as Instructions, is folded into Download chat:
+// the earlier file's text first, as it was, then this chat's entries, so one file keeps growing
+// across sessions. Only its first line (the "# AI chat, date" title) is replaced by today's.
+// The earlier text is read from the attachment already in page memory; nothing new is kept.
+const AICHAT_HEAD = /^\uFEFF?# AI chat, \d\d\/\d\d\/\d\d \d{4} hrs[^\n]*(\r?\n|$)/;
+const isAichatMd = (t) => typeof t === 'string' && AICHAT_HEAD.test(t) && /^## Chat[ \t]*\r?$/m.test(t);
+function earlierChats() {
+  const found = [];
+  const ctx = contextText();
+  if (isAichatMd(ctx)) found.push({ name: 'Instructions', text: ctx, ctx: true });
+  for (const e of log) if (e.kind === 'user') for (const a of e.atts || []) {
+    if (a.kind === 'text' && isAichatMd(a.text)) found.push({ name: a.name, text: a.text });
+  }
+  // The same file attached twice, or an older file whose chat a newer one already holds, adds nothing.
+  const body = (f) => f.text.replace(AICHAT_HEAD, '').replace(/\r\n/g, '\n').trim();
+  return found.filter((f, i) => !found.some((g, j) => {
+    const a = body(f), b = body(g);
+    return (j < i && a === b) || (a !== b && b.includes(a));
+  }));
+}
 function chatMarkdown() {
+  const earlier = earlierChats();
   const out = [`# AI chat, ${when(Date.now())}`, ''];
   const ctx = contextText();
-  if (ctx) out.push('## Instructions', '', ctx, '');
-  out.push('## Chat', '');
+  if (earlier.length) {
+    earlier.forEach((f) => out.push(f.text.replace(AICHAT_HEAD, '').replace(/\r\n/g, '\n').trim(), ''));
+    if (ctx && !earlier.some((f) => f.ctx)) out.push(`### Instructions · ${when(log.length ? log[0].at : Date.now())}`, '', ctx, '');
+  } else {
+    if (ctx) out.push('## Instructions', '', ctx, '');
+    out.push('## Chat', '');
+  }
   for (const e of log) {
     if (e.kind === 'user') {
       out.push(`### Gary · ${when(e.at)}`, '');
@@ -2640,8 +2667,11 @@ function printPdf(name, inner) {
 }
 function chatPdfHtml() {
   const out = [`<h1>AI chat</h1><p class="sub">Saved ${escHtml(when(Date.now()))}</p>`];
+  const earlier = earlierChats();
   const ctx = contextText();
-  if (ctx) out.push(`<div class="box"><b>Instructions</b>${escHtml(ctx)}</div>`);
+  if (ctx && !earlier.some((f) => f.ctx)) out.push(`<div class="box"><b>Instructions</b>${escHtml(ctx)}</div>`);
+  for (const f of earlier) out.push(`<div class="earlier"><div class="round">Earlier chat, from ${escHtml(f.name)}</div>` +
+    `<div class="text">${md(f.text.replace(AICHAT_HEAD, '').replace(/^\s*## Chat[ \t]*$/m, ''))}</div><div class="round">This chat</div></div>`);
   for (const e of log) {
     if (e.kind === 'user') {
       const atts = e.atts || [];
