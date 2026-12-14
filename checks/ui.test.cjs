@@ -858,8 +858,8 @@ const server = http.createServer((req, res) => {
   // setup panel: live changes
   await page.click('#gsetup-btn');
   assert.ok(await page.isVisible('#gsetup'));
-  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 3 OF 3');
-  assert.match(await page.textContent('#g-members-note'), /Remove one to add another\. Up to 3 AIs\./);
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 3 OF 8');
+  assert.equal(await page.textContent('#g-members-note'), '');
   await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
   await page.fill('#g-max', '50'); await page.press('#g-max', 'Tab');
   await page.fill('#g-name', 'Solvent club');
@@ -946,10 +946,24 @@ const server = http.createServer((req, res) => {
   await page.click('#tab-group');
   await page.click('#gsetup-btn');
   for (let i = 0; i < 3; i++) { await page.click('#g-members .gs-mem >> nth=0'); await page.click('#g-members .gs-remove'); }
-  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 0 OF 3');
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 0 OF 8');
   await page.click('#g-members .gs-add'); await page.click('#g-members .gs-add');
   assert.deepEqual(await page.$$eval('#gchips .gchip .chip-model', (e) => e.map((x) => x.textContent)), ['claude-haiku-5-5', 'gpt-6-luna']);
   ok('members can be removed and added, with the group defaults');
+  for (let i = 0; i < 6; i++) await page.click('#g-members .gs-add');
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 8 OF 8');
+  assert.equal(await page.$$eval('#g-members .gs-add', (e) => e.length), 0);
+  assert.match(await page.textContent('#g-members-note'), /Remove one to add another\. Up to 8 AIs\./);
+  assert.equal(await page.$$eval('#gchips .gchip', (e) => e.length), 8);
+  assert.equal(await page.textContent('#gcount'), '8 of 8 AIs');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  await page.click('#gsetup-close');
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-eight.png') });
+  assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('ac-group'))).members.length, 8);
+  await page.click('#gsetup-btn');
+  for (let i = 0; i < 6; i++) { await page.click('#g-members .gs-mem >> nth=2'); await page.click('#g-members .gs-remove'); }
+  assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 2 OF 8');
+  ok('Group chat takes up to 8 AIs; the eighth hides + Add member');
   await page.click('#g-members .gs-mem >> nth=0');
   await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'gpaint'); await page.press('#g-members .f-custom', 'Tab');
   await page.click('#gsetup-close');

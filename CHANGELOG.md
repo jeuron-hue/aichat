@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.18.0, 14/12/26 1710 hrs
+- Group chat now takes up to 8 AIs (was 3), so a critic has more opinions to weigh. Add them with + Add member in Set up as before; each one is another call per round, so a round costs more.
+- With more than 4 AIs the member chips drop the model id to fit, and show it when you hover. ac-chat is unchanged.
+
 ## v0.17.0, 14/12/26 1554 hrs
 - New on Group chat: Critic mode (Gary's Group chat modes brief, 14/12/26). A Mode picker next to the members switches between Open (as before) and Critic. In Critic mode one AI holds the critic seat and reads the critic instructions every turn: by default the brief's text (name the weakest claim so far, the fact or test that would settle it, agree only when adding something new, otherwise PASS). Set up has the seat (Rotate each new topic, or a named AI) and the instructions, which you can edit or put back to the starting text.
 - Rotate moves the seat to the next AI when the group notice changes or you start a New chat.

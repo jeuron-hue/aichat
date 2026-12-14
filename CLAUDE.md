@@ -5,7 +5,7 @@
 Gary's multi-model API chat: one web page, opened in Chrome from any PC, with two screens behind an "AI chat | Group chat" toggle in the header. Both stay alive when he switches.
 
 - **AI chat:** he chats with an AI he picks (Claude, ChatGPT, Gemini, DeepSeek, Qwen, Ergo) through their APIs. He can call in a second AI (two at most), in one of two modes: side by side (both answer each message on their own) or relay (AI 2 answers after AI 1 and responds to it; "Another round" lets them go on).
-- **Group chat** (v0.8.0, Gary's merge decision of 03/12/26): up to 3 AIs take turns in rounds about a group notice, and Gary can jump in. It runs in the page through `ac-chat`, like AI chat. The local group chat server it replaces (E:\claude creations\ai-group-chat) stays on Gary's PC as a backup until he retires it: never delete it from here.
+- **Group chat** (v0.8.0, Gary's merge decision of 03/12/26): up to 8 AIs (Gary raised the cap from 3 on 14/12/26, v0.18.0, so a critic has enough opinions to weigh) take turns in rounds about a group notice, and Gary can jump in. It runs in the page through `ac-chat`, like AI chat. The local group chat server it replaces (E:\claude creations\ai-group-chat) stays on Gary's PC as a backup until he retires it: never delete it from here.
 
 ## Hard rules
 
