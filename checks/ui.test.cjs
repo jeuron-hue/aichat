@@ -852,7 +852,7 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(await page.$$eval('#gchips .gchip .tile', (ts) => ts.map((t) => getComputedStyle(t).backgroundColor)), ['rgb(169, 87, 47)', 'rgb(58, 111, 208)', 'rgb(107, 92, 201)']);
   assert.deepEqual(await page.evaluate(() => [gLetter({ name: 'Claude', prov: 'anthropic' }), gLetter({ name: 'Prof Wu', prov: 'anthropic' }), pv('anthropic')]), ['C', 'P', 'pv-anthropic']);
   ok('group members wear their provider colour; a custom name changes the letter only');
-  assert.equal(await page.textContent('#gread'), '10 rounds · 200 characters max');
+  assert.equal(await page.textContent('#gread'), '10 rounds · about 25 words · 40 calls max');
   assert.match(await page.textContent('.hint'), /Your message goes in before the next speaker\..*The AIs do not know you are watching\./s);
   ok('the toggle opens Group chat: its own row 2, status bar, Group notice and composer');
   // setup panel: live changes
@@ -871,7 +871,7 @@ const server = http.createServer((req, res) => {
   await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'credit'); await page.press('#g-members .f-custom', 'Tab');
   await page.click('#g-members .gs-mem >> nth=1'); // ChatGPT (Gemini now open, so ChatGPT is the second closed row)
   await page.selectOption('#g-members .f-model', '__other__'); await page.fill('#g-members .f-custom', 'passer'); await page.press('#g-members .f-custom', 'Tab');
-  assert.equal(await page.textContent('#gread'), '2 rounds · 50 characters max');
+  assert.equal(await page.textContent('#gread'), '2 rounds · about 6 words · 40 calls max');
   assert.equal(await page.textContent('#gname-show'), 'Solvent club');
   ok('Set up: name, rounds, max characters and member models change live');
   await page.click('#gsetup-close'); assert.equal(await page.isVisible('#gsetup'), false);
@@ -889,7 +889,8 @@ const server = http.createServer((req, res) => {
   // Thinking (v0.13.0): a member with known levels sends its default, with more reply room;
   // one with none sends nothing and keeps 4,000.
   assert.deepEqual(gcalls.map((b) => [b.thinking, b.max_tokens]), [['medium', 12000], [undefined, 4000], [undefined, 4000], ['medium', 12000], [undefined, 4000]]);
-  assert.match(gcalls[0].messages[0].content, /This is a group chat called "Solvent club"\.[\s\S]*Group notice: Topic: drying THF\. Argue\.[\s\S]*at most 50 characters/);
+  assert.match(gcalls[0].messages[0].content, /This is a group chat called "Solvent club"\.[\s\S]*Group notice: Topic: drying THF\. Argue\.[\s\S]*about 6 words at most \(much longer messages are cut off\)/);
+  assert.doesNotMatch(JSON.stringify(gcalls.map((b) => b.messages)), /characters/);
   assert.deepEqual(gcalls[3].messages.map((m) => m.role), ['user', 'assistant', 'user']);
   const gt = await page.$$eval('#glog > *', (els) => els.filter((e) => !e.hidden).map((e) => e.className + ':' + e.textContent.replace(/\s+/g, ' ').trim()));
   assert.match(gt[1], /^gdiv:ROUND 1 · 240 tokens · US\$0\.0000$/);
@@ -1026,7 +1027,7 @@ const server = http.createServer((req, res) => {
   const ccalls = seen.slice(c0).filter((x) => x.system && /group chat/.test(x.system));
   assert.deepEqual(ccalls.map((x) => x.model), ['aa', 'bb']);
   assert.doesNotMatch(JSON.stringify(ccalls[0].messages), /Your role in this group/);
-  assert.match(ccalls[1].messages.at(-1).content, /Mode: Critic\. ChatGPT is the standing critic[\s\S]*Your role in this group: You are the standing critic in this group\.[\s\S]*It is your turn to speak\./);
+  assert.match(ccalls[1].messages.at(-1).content, /Mode: Critic\. ChatGPT is the standing critic[\s\S]*Your role in this group: You are the critic for this turn\.[\s\S]*It is your turn to speak\./);
   const ct = await page.$$eval('#glog .gmsg, #glog .gpill', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   assert.equal(ct[0], 'Mode: Critic. ChatGPT is the standing critic from here on.');
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-critic.png') });
@@ -1034,7 +1035,7 @@ const server = http.createServer((req, res) => {
   await page.click('#save');
   const [crdl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
   const cmd = fs.readFileSync(await crdl.path(), 'utf8');
-  assert.match(cmd, /- \*\*Mode now:\*\* Critic, ChatGPT in the critic seat\n- \*\*Critic instructions:\*\* You are the standing critic/);
+  assert.match(cmd, /- \*\*Mode now:\*\* Critic, ChatGPT in the critic seat\n- \*\*Critic instructions:\*\* You are the critic for this turn/);
   assert.match(cmd, /\*\d{2}:\d{2} \[System\] Mode: Critic\. ChatGPT is the standing critic from here on\.\*/);
   assert.match(cmd, /\*\*\d{2}:\d{2} ChatGPT \(critic\):\*\* bb says ok/);
   ok('Critic mode: the chosen seat gets the critic instructions each turn, wears CRITIC, and the switch is in the transcript and download');
@@ -1066,11 +1067,40 @@ const server = http.createServer((req, res) => {
   const r0 = seen.length;
   await page.click('#gbar-btn'); await gWaitDone();
   const rcalls = seen.slice(r0).filter((x) => x.system && /group chat/.test(x.system));
-  assert.deepEqual(rcalls.map((x) => [x.model, /Your role in this group/.test(JSON.stringify(x.messages.at(-1)))]), [['aa', false], ['bb', true], ['aa', true], ['bb', false], ['aa', false], ['bb', true]]);
+  assert.deepEqual(rcalls.map((x) => [x.model, /Your role in this group/.test(JSON.stringify(x.messages.at(-1)))]), [['aa', false], ['bb', true], ['bb', false], ['aa', true], ['aa', false], ['bb', true]]);
   assert.deepEqual(await page.$$eval('#glog .gpill.sys', (els) => els.map((e) => e.textContent).filter((t) => /critic/i.test(t))),
-    ['Mode: Critic, the seat moves each round. ChatGPT is the critic for round 1.', 'Critic for round 2: Claude.', 'Critic for round 3: ChatGPT.']);
+    ['Mode: Critic. The speaking order turns each round and the last speaker is the critic. Round 1: Claude, then ChatGPT as critic.', 'Round 2: ChatGPT, then Claude as critic.', 'Round 3: Claude, then ChatGPT as critic.']);
   assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('ac-group'))).critic, 'round');
-  ok('Critic mode: Rotate each round starts with the last AI and moves one seat a round, with a short line each round');
+  ok('Critic mode: Rotate each round turns the speaking order each round; the last speaker is the critic, named in a line each round');
+  // the critic is told to pass when nothing new was said since the previous critic turn
+  assert.match(await page.evaluate(() => gRoleLines(gs.members[gIdx(gCriticId())]).join('\n')), /Nobody has made a new claim since the previous critic turn, so reply \[pass\]\./);
+  assert.equal(await page.evaluate(() => gSanitize({ criticText: G_CRITIC_V17 }).criticText === G_CRITIC), true);
+  ok('Critic: passes when there is nothing new since the previous critic; the old default text moves to the new one');
+  // call cap per send, Step, session spend
+  await page.click('#gsetup-btn'); await page.fill('#g-cap', '5'); await page.press('#g-cap', 'Tab'); await page.click('#gsetup-close');
+  assert.match(await page.textContent('#gbar'), /Next: up to 6 calls/);
+  const k0 = seen.length, kcalls = () => seen.slice(k0).filter((x) => x.system && /group chat/.test(x.system)).length;
+  await page.click('#gbar-btn');
+  assert.match(await page.textContent('#gbar-what'), /Not sent: This could make up to 6 calls, over your cap of 5\./);
+  await page.locator('.dock').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-capped.png') });
+  assert.equal(kcalls(), 0);
+  await page.check('#gstep');
+  assert.match(await page.textContent('#gbar'), /Next: up to 1 call\b/);
+  await page.click('#gbar-btn');
+  await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  assert.equal(kcalls(), 1);
+  assert.match(await page.textContent('#gbar-what'), /after ChatGPT's reply · Resume: up to 1 call/);
+  await page.click('#gbar-btn');
+  await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  assert.equal(kcalls(), 2);
+  assert.equal(await page.isChecked('#gstep'), true);
+  await page.uncheck('#gstep');
+  assert.match(await page.textContent('#gbar'), /Resume: up to 4 calls/);
+  await page.click('#gbar-btn'); await gWaitDone();
+  assert.equal(kcalls(), 6);
+  assert.match(await page.textContent('#gbar-what'), /Session \d+ calls · US\$\d+\.\d{4}/);
+  await page.click('#gsetup-btn'); await page.fill('#g-cap', '40'); await page.press('#g-cap', 'Tab'); await page.click('#gsetup-close');
+  ok('call cap: a send that could pass the cap is stopped before any call; Pause after every reply steps one reply at a time and stays ticked; the bar shows session spend');
   // a reply cut at Max characters says so, on screen and in the download
   await page.selectOption('#gmode', 'open');
   await page.click('#newchat');
