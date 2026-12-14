@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.17.0, 14/12/26 1554 hrs
+- New on Group chat: Critic mode (Gary's Group chat modes brief, 14/12/26). A Mode picker next to the members switches between Open (as before) and Critic. In Critic mode one AI holds the critic seat and reads the critic instructions every turn: by default the brief's text (name the weakest claim so far, the fact or test that would settle it, agree only when adding something new, otherwise PASS). Set up has the seat (Rotate each new topic, or a named AI) and the instructions, which you can edit or put back to the starting text.
+- Rotate moves the seat to the next AI when the group notice changes or you start a New chat.
+- The critic wears a CRITIC tag on its chip and on its messages. Each switch of mode or critic is a line in the chat ("Mode: Critic. ChatGPT is the standing critic from here on."), which the AIs see too, and you can switch partway through a chat. Download chat (.md and PDF) carries those lines, marks the critic's messages and names the mode and the critic instructions at the top.
+- New: the run stops by itself when every AI passes in the same round (and you did not speak in it), and says how many rounds it did not spend.
+- New: typing pauses the run. While there is a draft in the message box, the next AI waits; the reply already on its way still lands. Send or clear the box and the run goes on. Pause and Resume work as before.
+- The mode, critic seat and instructions sit with the rest of the group setup in this tab only, gone when the tab closes. ac-chat is unchanged.
+
 ## v0.16.0, 08/12/26 1925 hrs
 - New: carry a chat on across sessions in one file. Attach an earlier AI chat download (.md) to a message, or load it whole as Instructions, and Download chat now gives one file: the earlier file's text first, exactly as it was, then this chat's messages. The title line takes today's date and there is only one "## Chat" heading, so the file keeps growing as one running transcript each time.
 - Only files that are aichat downloads are folded in (they start "# AI chat, dd/mm/yy hhmm hrs" and have a "## Chat" heading). Other attachments are named as before. Several downloads in one chat go in the order they were attached; the same file attached twice, or an older file whose chat a newer one already holds, goes in once.

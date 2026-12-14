@@ -987,6 +987,84 @@ const server = http.createServer((req, res) => {
   await gpdfPage.close();
   ok('Group chat Download chat gives .md with the images named, and a PDF with rounds, colours and images');
   await page.click('#newchat');
+
+  // v0.17.0: Critic mode, the all-PASS stop and the typing pause
+  const gModels = (a, b) => page.evaluate(([x, y]) => { gs.members[0].model = x; gs.members[1].model = y; gSave(); gRender(); }, [a, b]);
+  const gWaitDone = () => page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent));
+  await gModels('aa', 'bb');
+  await page.selectOption('#gmode', 'critic');
+  await page.click('#gsetup-btn');
+  await page.fill('#g-rounds', '1'); await page.press('#g-rounds', 'Tab');
+  assert.equal(await page.inputValue('#g-critic-text'), await page.evaluate(() => G_CRITIC));
+  assert.equal(await page.isDisabled('#g-critic-reset'), true);
+  const bId = await page.evaluate(() => gs.members[1].id);
+  await page.selectOption('#g-critic', bId);
+  await page.click('#gsetup-close');
+  assert.match(await page.textContent('#gchips .gchip >> nth=1'), /CRITIC/);
+  assert.doesNotMatch(await page.textContent('#gchips .gchip >> nth=0'), /CRITIC/);
+  assert.match(await page.textContent('#gbar'), /Critic mode/);
+  const c0 = seen.length;
+  await page.click('#gbar-btn'); await gWaitDone();
+  const ccalls = seen.slice(c0).filter((x) => x.system && /group chat/.test(x.system));
+  assert.deepEqual(ccalls.map((x) => x.model), ['aa', 'bb']);
+  assert.doesNotMatch(JSON.stringify(ccalls[0].messages), /Your role in this group/);
+  assert.match(ccalls[1].messages.at(-1).content, /Mode: Critic\. ChatGPT is the standing critic[\s\S]*Your role in this group: You are the standing critic in this group\.[\s\S]*It is your turn to speak\./);
+  const ct = await page.$$eval('#glog .gmsg, #glog .gpill', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+  assert.equal(ct[0], 'Mode: Critic. ChatGPT is the standing critic from here on.');
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-critic.png') });
+  assert.doesNotMatch(ct[1], /CRITIC/); assert.match(ct[2], /^GChatGPTCRITICbb/);
+  await page.click('#save');
+  const [crdl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  const cmd = fs.readFileSync(await crdl.path(), 'utf8');
+  assert.match(cmd, /- \*\*Mode now:\*\* Critic, ChatGPT in the critic seat\n- \*\*Critic instructions:\*\* You are the standing critic/);
+  assert.match(cmd, /\*\d{2}:\d{2} \[System\] Mode: Critic\. ChatGPT is the standing critic from here on\.\*/);
+  assert.match(cmd, /\*\*\d{2}:\d{2} ChatGPT \(critic\):\*\* bb says ok/);
+  ok('Critic mode: the chosen seat gets the critic instructions each turn, wears CRITIC, and the switch is in the transcript and download');
+  // Rotate: the seat goes to the next AI with each new topic (a changed group notice)
+  await page.click('#gsetup-btn'); await page.locator('#gsetup').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-critic-setup.png') }); await page.selectOption('#g-critic', 'rotate'); await page.click('#gsetup-close');
+  await page.click('#gbar-btn'); await gWaitDone();
+  await page.click('#ctx-btn'); await page.fill('#gnote-text', 'A new topic.'); await page.click('#ctx-btn');
+  await page.click('#gbar-btn'); await gWaitDone();
+  await page.selectOption('#gmode', 'open');
+  await page.click('#gbar-btn'); await gWaitDone();
+  const modeLines = await page.$$eval('#glog .gpill.sys', (els) => els.map((e) => e.textContent).filter((t) => /^Mode/.test(t)));
+  assert.deepEqual(modeLines, ['Mode: Critic. ChatGPT is the standing critic from here on.', 'Mode: Critic. Claude is the standing critic from here on.',
+    'Mode: Critic. ChatGPT is the standing critic from here on.', 'Mode: Open. Nobody holds the critic seat now.']);
+  assert.equal(await page.$$eval('#gchips .crit-tag', (e) => e.length), 0);
+  const gst2 = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')));
+  assert.equal(gst2.mode, 'open'); assert.equal(gst2.critic, 'rotate');
+  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  ok('Critic mode: Rotate moves the seat on a new topic; switching back to Open is marked; the mode sits in the tab only');
+  await page.click('#ctx-btn'); await page.fill('#gnote-text', ''); await page.click('#ctx-btn');
+  await page.click('#newchat');
+  // all-PASS stop
+  await gModels('passer', 'passer');
+  await page.fill('#g-rounds', '5').catch(async () => { await page.click('#gsetup-btn'); await page.fill('#g-rounds', '5'); });
+  await page.press('#g-rounds', 'Tab'); if (await page.isVisible('#gsetup')) await page.click('#gsetup-close');
+  const ap0 = seen.length;
+  await page.click('#gbar-btn'); await gWaitDone();
+  assert.equal(seen.slice(ap0).filter((x) => x.system && /group chat/.test(x.system)).length, 2);
+  assert.match(await page.textContent('#gbar'), /Finished · 1 round.*Every AI passed in round 1.*5 more rounds/s);
+  assert.match(await page.textContent('#glog'), /Every AI passed in round 1, so the run stopped there\. 4 rounds not spent\./);
+  ok('all-PASS stop: a round where every AI passes ends the run and says how many rounds were not spent');
+  await page.click('#newchat');
+  // typing pause: a draft in the box holds the next turn; clearing it lets the run go on
+  await gModels('slowg', 'slowg');
+  const t0 = seen.length, tcalls = () => seen.slice(t0).filter((x) => x.system && /group chat/.test(x.system)).length;
+  await page.click('#gbar-btn');
+  await page.waitForSelector('#glog .gtype');
+  await page.fill('#input', 'wait, let me think');
+  await page.waitForFunction(() => gc.held && !document.querySelector('#glog .gtype'));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(tcalls(), 1);
+  assert.match(await page.textContent('#gbar'), /Waiting while you type\. Send or clear the box to go on\./);
+  await page.fill('#input', '');
+  await page.waitForFunction(() => !gc.held && document.querySelector('#glog .gtype'));
+  assert.equal(tcalls(), 2);
+  await page.click('#gbar-btn'); // Pause
+  await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  ok('typing pause: a draft holds the next turn (the reply in flight still lands); clearing it goes on');
+  await page.click('#newchat');
   await page.click('#tab-ai');
 
   // v0.9.0: usage by person, Change password, Eric's read-only prices, tab-only settings
@@ -1089,6 +1167,13 @@ const server = http.createServer((req, res) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflow, false); ok('no sideways scroll at phone width');
+  await page.click('#tab-group');
+  assert.ok(await page.isVisible('#gmode'));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  await page.mouse.move(380, 780); await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-phone-mode.png') });
+  await page.click('#tab-ai');
+  ok('phone: Group chat keeps the Mode picker in its bar with no sideways scroll');
   assert.ok(await page.isVisible('#aibar')); assert.equal(await page.isVisible('#chip1-btn'), false);
   assert.ok(await page.isVisible('#more')); assert.equal(await page.isVisible('#save'), false);
   await page.click('#more'); assert.ok(await page.isVisible('#m-save')); await page.click('#more');
