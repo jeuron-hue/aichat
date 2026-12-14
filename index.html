@@ -376,6 +376,7 @@ body:not(.in) .modes{display:none}
 .gcount{font-size:11px;color:var(--ink-muted);margin-left:4px}
 .gread{margin-left:auto;font-size:11.5px;color:var(--ink-muted)}
 .gsetup-btn{gap:6px}
+.grow2.many .gchip .chip-model{display:none}
 .gmode-wrap{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--ink-2)}
 .gmode-wrap select{height:32px;min-height:32px;padding:0 6px}
 .gmode-wrap + .gread{margin-left:10px}
@@ -757,7 +758,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <p class="gs-note" id="g-critic-note">Used when Mode is Critic. The critic reads these every turn and keeps to Max characters like everyone else, so raise that if critiques get cut. Rotate moves the seat to the next AI when the group notice changes or you start a New chat.</p>
     <p class="gs-note">Changes apply from the next speaker. Each AI is told what changed.</p>
   </aside>
-  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 3 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">Nothing is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
+  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">Nothing is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
   <template id="empty-tpl"><div class="empty-tiles" aria-hidden="true"></div><p class="lead">Start a chat</p><p class="sub"></p><p class="fine">Nothing you or the AIs write is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
 </main>
 
@@ -789,7 +790,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.17.0';
+const APP_VERSION = '0.18.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2704,14 +2705,14 @@ function chatPdfHtml() {
 }
 
 // ---------- Group chat (v0.8.0, Gary's merge brief of 03/12/26) ----------
-// Up to 3 AIs take turns in a group, and Gary can jump in. This moved here from the local
+// Up to 8 AIs take turns in a group, and Gary can jump in. This moved here from the local
 // group chat server (server.js of 03/12/26): the turn loop, rounds, max characters, [pass],
 // the prompts (buildPrompt, visibleFor) and each member's own history, trimmed to fit. Every
 // call goes through ac-chat like AI chat, so replies count in the same usage meter. Nothing is
 // saved: the chat lives in page memory only and ends with the tab. The setup (group name,
 // members, rounds, max characters, My name) is kept in the browser like the AI picks; the
 // group notice, like Instructions, stays in this tab only.
-const G_MAX = 3;            // Gary, 03/12/26: up to 3 members
+const G_MAX = 8;            // Gary, 14/12/26: up to 8 members (was 3), so a critic has enough opinions to weigh
 const G_TOKENS = 4000;      // room for thinking models; the message itself is capped by Max characters
 const G_SYSTEM = 'You are a member of a group chat. Every message you receive is the latest activity in the group. ' +
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
@@ -3224,9 +3225,10 @@ function gChipWarn(m) {
 }
 function gRenderRow2() {
   $('gname-show').textContent = gs.groupName; $('gname-show').title = gs.groupName;
-  $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1} ${pv(m.prov)}" data-id="${escHtml(m.id)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
+  $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1} ${pv(m.prov)}" data-id="${escHtml(m.id)}" title="${escHtml(m.name + ', ' + m.model)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
     `${gTileHtml(m)}<span class="chip-name">${escHtml(m.name)}</span>${m.id === gCriticId() ? '<span class="crit-tag" title="Holds the critic seat">CRITIC</span>' : ''}<span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
   $('gcount').textContent = `${gs.members.length} of ${G_MAX} AIs`;
+  $('grow2').classList.toggle('many', gs.members.length > 4); // more than 4 AIs: chips drop the model id (it shows on hover)
   $('gread').textContent = `${gs.rounds} rounds · ${gs.maxChars} characters max`;
   if (document.activeElement !== $('gmode')) $('gmode').value = gs.mode;
   $('gtiles').innerHTML = gs.members.map((m) => gTileHtml(m)).join('') + CHEVRON;
