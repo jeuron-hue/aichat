@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.20.0, 14/12/26 1952 hrs
+- From Gary's review of his first Critic run (14/12/26). Critic, Rotate each round: the speaking order now turns by one each round and the last speaker is the critic (round 1: A B C D E, E criticises; round 2: B C D E A, A criticises). So a different AI opens each round and two critic turns never come back to back. Each round's line in the chat gives the order and the critic.
+- New critic instructions: the critic looks only at claims made since the previous critic turn and passes when there are none or none is weak, so the all-PASS stop can fire. Its new point now comes first, before the weakest claim and the test, so a cut does not eat it. When nothing new has been said, the critic is told so. A tab still holding the old default text gets the new one; edited text is kept.
+- The AIs are asked for about a number of words (Max characters divided by 8, so 1,200 characters asks for about 150 words), not a character count, so no paid reasoning goes on counting characters. Max characters stays as the hard cut, marked as before.
+- New: Call cap per send in Set up (default 40). Start, Resume, more rounds, or a message that starts a round, is one send. A send that could make more calls than the cap is stopped before any call, with the reason in the bar. The bar shows how many calls the next send could make, and this tab's Group chat spend so far (Session n calls · US$).
+- New: Pause after every reply, a tick box on the run bar (Step on a phone). Each reply pauses the run and Resume brings the next one; it stays ticked until you untick it.
+- ac-chat is unchanged.
+
 ## v0.19.0, 14/12/26 1930 hrs
 - New critic seat choice, Rotate each round, now the default: the seat starts with the last AI in round 1 (it has everyone's opening to criticise) and moves one seat each round. A short line in the chat names each round's critic ("Critic for round 2: Claude."). Rotate each new topic and a named AI are still there.
 - Rotate each new topic also starts with the last AI now, not the first. The first speaker has nothing to criticise yet, which caused a false start in Gary's first Critic run.
