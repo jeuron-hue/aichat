@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.19.0, 14/12/26 1930 hrs
+- New critic seat choice, Rotate each round, now the default: the seat starts with the last AI in round 1 (it has everyone's opening to criticise) and moves one seat each round. A short line in the chat names each round's critic ("Critic for round 2: Claude."). Rotate each new topic and a named AI are still there.
+- Rotate each new topic also starts with the last AI now, not the first. The first speaker has nothing to criticise yet, which caused a false start in Gary's first Critic run.
+- A reply that ran past Max characters now shows CUT AT n CHARACTERS next to its name, and Download chat (.md and PDF) says so too. Before, the only sign was the "…" at the end. In Gary's first run (900 characters) the critic was cut on every turn; the cut is the page's Max characters, not the reply's token limit. Each AI is now also told that anything longer is cut off.
+- A tab that already chose Rotate each new topic keeps it: pick Rotate each round in Set up once. ac-chat is unchanged.
+
 ## v0.18.1, 14/12/26 1841 hrs
 - Group chat's Max characters now goes up to 2,000 a message (was 500), so the critic has room for its three-part reply. The default stays 200; set it in Set up. Longer messages cost more output tokens. ac-chat is unchanged.
 

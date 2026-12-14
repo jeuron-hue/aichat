@@ -1046,13 +1046,43 @@ const server = http.createServer((req, res) => {
   await page.selectOption('#gmode', 'open');
   await page.click('#gbar-btn'); await gWaitDone();
   const modeLines = await page.$$eval('#glog .gpill.sys', (els) => els.map((e) => e.textContent).filter((t) => /^Mode/.test(t)));
+  // topic rotation starts at the last AI (ChatGPT, unchanged so no line), then moves on with the new notice
   assert.deepEqual(modeLines, ['Mode: Critic. ChatGPT is the standing critic from here on.', 'Mode: Critic. Claude is the standing critic from here on.',
-    'Mode: Critic. ChatGPT is the standing critic from here on.', 'Mode: Open. Nobody holds the critic seat now.']);
+    'Mode: Open. Nobody holds the critic seat now.']);
   assert.equal(await page.$$eval('#gchips .crit-tag', (e) => e.length), 0);
   const gst2 = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')));
   assert.equal(gst2.mode, 'open'); assert.equal(gst2.critic, 'rotate');
   assert.equal(await page.evaluate(() => localStorage.length), 0);
   ok('Critic mode: Rotate moves the seat on a new topic; switching back to Open is marked; the mode sits in the tab only');
+  // v0.19.0: Rotate each round, the default, starts with the last AI
+  await page.click('#newchat');
+  await page.evaluate(() => { gs.critic = 'round'; gSave(); });
+  await page.selectOption('#gmode', 'critic');
+  await page.click('#gsetup-btn');
+  assert.equal(await page.inputValue('#g-critic'), 'round');
+  assert.deepEqual(await page.$$eval('#g-critic option', (os) => os.map((o) => o.value).slice(0, 2)), ['round', 'rotate']);
+  await page.fill('#g-rounds', '3'); await page.press('#g-rounds', 'Tab');
+  await page.click('#gsetup-close');
+  const r0 = seen.length;
+  await page.click('#gbar-btn'); await gWaitDone();
+  const rcalls = seen.slice(r0).filter((x) => x.system && /group chat/.test(x.system));
+  assert.deepEqual(rcalls.map((x) => [x.model, /Your role in this group/.test(JSON.stringify(x.messages.at(-1)))]), [['aa', false], ['bb', true], ['aa', true], ['bb', false], ['aa', false], ['bb', true]]);
+  assert.deepEqual(await page.$$eval('#glog .gpill.sys', (els) => els.map((e) => e.textContent).filter((t) => /critic/i.test(t))),
+    ['Mode: Critic, the seat moves each round. ChatGPT is the critic for round 1.', 'Critic for round 2: Claude.', 'Critic for round 3: ChatGPT.']);
+  assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('ac-group'))).critic, 'round');
+  ok('Critic mode: Rotate each round starts with the last AI and moves one seat a round, with a short line each round');
+  // a reply cut at Max characters says so, on screen and in the download
+  await page.selectOption('#gmode', 'open');
+  await page.click('#newchat');
+  await page.click('#gsetup-btn'); await page.fill('#g-max', '5'); await page.press('#g-max', 'Tab'); await page.fill('#g-rounds', '1'); await page.press('#g-rounds', 'Tab'); await page.click('#gsetup-close');
+  await page.click('#gbar-btn'); await gWaitDone();
+  assert.equal(await page.textContent('#glog .gmsg .gbub'), 'aa sa…');
+  assert.equal(await page.textContent('#glog .gmsg .cut-tag'), 'CUT AT 5 CHARACTERS');
+  await page.click('#save');
+  const [cutdl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  assert.match(fs.readFileSync(await cutdl.path(), 'utf8'), /\*\*\d{2}:\d{2} Claude:\*\* aa sa… _\(cut at 5 characters\)_/);
+  await page.click('#gsetup-btn'); await page.fill('#g-max', '200'); await page.press('#g-max', 'Tab'); await page.click('#gsetup-close');
+  ok('a reply cut at Max characters is marked CUT AT n CHARACTERS, and the download says so');
   await page.click('#ctx-btn'); await page.fill('#gnote-text', ''); await page.click('#ctx-btn');
   await page.click('#newchat');
   // all-PASS stop
