@@ -2,6 +2,9 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.18.1, 14/12/26 1841 hrs
+- Group chat's Max characters now goes up to 2,000 a message (was 500), so the critic has room for its three-part reply. The default stays 200; set it in Set up. Longer messages cost more output tokens. ac-chat is unchanged.
+
 ## v0.18.0, 14/12/26 1710 hrs
 - Group chat now takes up to 8 AIs (was 3), so a critic has more opinions to weigh. Add them with + Add member in Set up as before; each one is another call per round, so a round costs more.
 - With more than 4 AIs the member chips drop the model id to fit, and show it when you hover. ac-chat is unchanged.

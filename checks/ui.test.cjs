@@ -861,6 +861,10 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.textContent('#g-members-head'), 'MEMBERS · 3 OF 8');
   assert.equal(await page.textContent('#g-members-note'), '');
   await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
+  await page.fill('#g-max', '2500'); await page.press('#g-max', 'Tab');
+  assert.equal(await page.inputValue('#g-max'), '2000');
+  await page.fill('#g-max', '1800'); await page.press('#g-max', 'Tab');
+  assert.equal(await page.inputValue('#g-max'), '1800');
   await page.fill('#g-max', '50'); await page.press('#g-max', 'Tab');
   await page.fill('#g-name', 'Solvent club');
   await page.click('#g-members .gs-mem >> nth=1'); // Gemini

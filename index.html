@@ -748,7 +748,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div class="gs-sec">EACH ROUND</div>
     <div class="gs-grid">
       <label class="gs-field">Rounds<input type="number" id="g-rounds" min="1" max="100" inputmode="numeric" class="mono"></label>
-      <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="500" inputmode="numeric" class="mono"></label>
+      <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="2000" inputmode="numeric" class="mono"></label>
     </div>
     <label class="gs-field">My name<input type="text" id="g-human" maxlength="20"></label>
     <div class="gs-sec">CRITIC MODE</div>
@@ -790,7 +790,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.18.0';
+const APP_VERSION = '0.18.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2712,6 +2712,7 @@ function chatPdfHtml() {
 // saved: the chat lives in page memory only and ends with the tab. The setup (group name,
 // members, rounds, max characters, My name) is kept in the browser like the AI picks; the
 // group notice, like Instructions, stays in this tab only.
+const G_MAX_CHARS = 2000;   // Gary, 14/12/26: Max characters up to 2,000 (was 500), room for the critic's three-part reply
 const G_MAX = 8;            // Gary, 14/12/26: up to 8 members (was 3), so a critic has enough opinions to weigh
 const G_TOKENS = 4000;      // room for thinking models; the message itself is capped by Max characters
 const G_SYSTEM = 'You are a member of a group chat. Every message you receive is the latest activity in the group. ' +
@@ -2745,7 +2746,7 @@ function gSanitize(s) {
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
       think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null };
   });
-  return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, 500), rounds: num(s.rounds, 10, 1, 100),
+  return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
     humanName: str(s.humanName, '', 20) || 'Host', members,
     mode: s.mode in G_MODES ? s.mode : 'open', critic: typeof s.critic === 'string' && /^[\w-]{1,40}$/.test(s.critic) ? s.critic : 'rotate',
     criticText: str(s.criticText, '', 1000) || G_CRITIC };
@@ -3393,7 +3394,7 @@ function renderSetup() {
 $('g-name').addEventListener('input', () => { gs.groupName = $('g-name').value.trim().slice(0, 40) || 'Group chat'; gSave(); gRenderRow2(); });
 $('g-human').addEventListener('input', () => { gs.humanName = $('g-human').value.trim().slice(0, 20) || 'Host'; gSave(); });
 $('g-rounds').addEventListener('change', () => { gs.rounds = Math.min(100, Math.max(1, parseInt($('g-rounds').value, 10) || gs.rounds)); $('g-rounds').value = gs.rounds; gSave(); gRender(); });
-$('g-max').addEventListener('change', () => { gs.maxChars = Math.min(500, Math.max(5, parseInt($('g-max').value, 10) || gs.maxChars)); $('g-max').value = gs.maxChars; gSave(); gRender(); });
+$('g-max').addEventListener('change', () => { gs.maxChars = Math.min(G_MAX_CHARS, Math.max(5, parseInt($('g-max').value, 10) || gs.maxChars)); $('g-max').value = gs.maxChars; gSave(); gRender(); });
 
 // Critic mode: the mode itself sits in row 2; the seat and its instructions in Set up.
 function gRenderCritic() {
