@@ -800,7 +800,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.20.0';
+const APP_VERSION = '0.20.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -815,10 +815,10 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 // inference profiles, and the global one is the cheapest (Ergo's model card, 03/12/26).
 const PROVIDERS = {
   anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
-  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], group: 'gpt-6-luna' },
+  openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.3-astra'], group: 'gpt-6-luna' },
   gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'], group: 'gemini-4-hydrogen' },
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
-  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max'], group: 'qwen3.8-flash' },
+  qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max', 'qwen4-35b-a3b'], group: 'qwen3.8-flash' },
   amazon: { name: 'Ergo', tile: 'E', models: ['global.amazon.ergo-1.0'], group: 'global.amazon.ergo-1.0' },
   // Ergo through Vercel AI Gateway (v0.14.0, 05/12/26): the same model, no AWS account needed.
   vercel: { name: 'Ergo via Vercel', tile: 'E', models: ['amazon/ergo-1.0'], group: 'amazon/ergo-1.0' },
@@ -852,6 +852,8 @@ const PRICES = {
   'gemini-3.1-flash-image': [0.50, 60, '2026-12-03'],
   'gemini-3-pro-image': [2, 120, '2026-12-03'],
   'gemini-2.5-flash-image': [0.30, 30, '2026-12-03'],
+  'gpt-6.3-astra': [8, 40, '2026-12-15'],
+  'qwen4-35b-a3b': [0.06, 0.36, '2026-12-15'],
 };
 // Ergo (v0.12.0, aws.amazon.com/products/ergo/pricing on 03/12/26): Standard tier, global
 // cross-Region inference; the US-only profile costs 10% more. Cached input is US$0.03.
@@ -861,7 +863,7 @@ const PRICES = {
 const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
 // The day the built-in prices of Gary's picks (PROVIDERS) were last checked against the
 // providers' pricing pages. The price run sets it; a picked model's age counts from here.
-const PRICES_CHECKED = '2026-12-03';
+const PRICES_CHECKED = '2026-12-15';
 const STALE_DAYS = 45; // older prices show in the warning colour
 const PRICE_PAGES = {
   anthropic: 'https://platform.claude.com/docs/en/about-claude/pricing',
