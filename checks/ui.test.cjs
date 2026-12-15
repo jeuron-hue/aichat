@@ -196,6 +196,8 @@ const server = http.createServer((req, res) => {
   ok("each reply's head carries a faint wash of its AI's colour");
 
   // usage meter (Gary, 03/12/26)
+  // the price run moves PRICES_CHECKED, so the expected date is read from the page (15/12/26)
+  const checkedDmy = await page.evaluate(() => { const [y, m, d] = PRICES_CHECKED.split('-'); return `${d}/${m}/${y.slice(2)}`; });
   r = await page.$$eval('.reply .reply-foot .meta', (els) => els.map((e) => e.textContent));
   assert.match(r[0], /10 in \/ 5 out tokens · US\$0\.0001/); ok('each reply shows its tokens and estimated US$');
   await page.waitForFunction(() => /US\$6\.00/.test(document.getElementById('usage-btn').textContent), null, { timeout: 5000 });
@@ -208,7 +210,7 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('#usage-note'), /1 model has no price on file/);
   assert.match(await page.textContent('#usage'), /Only token counts are kept/);
   ok('usage table: per model, this chat and month, estimates and unpriced models marked');
-  assert.equal(await page.textContent('#prices-asof'), 'Prices as of 03/12/26.');
+  assert.equal(await page.textContent('#prices-asof'), `Prices as of ${checkedDmy}.`);
   ok('the usage panel says how old its prices are');
 
   // Prices editor (v0.7.0): rows for every model, no-price first, Save stamps the date
@@ -218,7 +220,7 @@ const server = http.createServer((req, res) => {
   const models = await page.$$eval('#plist .prow[data-model]', (rs) => rs.map((r) => r.dataset.model));
   for (const m of ['claude-opus-5-5', 'claude-fable-5-2', 'gpt-6-luna', 'deepseek-flash', 'qwen-plus']) assert.ok(models.includes(m), m);
   assert.equal(await page.getAttribute('#plist .prow[data-model="claude-opus-5-5"] .ppage', 'href'), 'https://platform.claude.com/docs/en/about-claude/pricing');
-  assert.equal(await page.textContent('#plist .prow[data-model="claude-opus-5-5"] .pset'), '03/12/26 built in');
+  assert.equal(await page.textContent('#plist .prow[data-model="claude-opus-5-5"] .pset'), `${checkedDmy} built in`);
   ok('Prices lists every model, unpriced first, with the built-in date and the pricing page');
   assert.equal(await page.$eval('#plist > .prow[data-model="claude-opus-5-5"]', () => true), true);
   assert.equal(await page.$eval('#plist .pmore .prow[data-model="claude-opus-4-6"]', () => true), true);
@@ -259,7 +261,7 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => /built-in/.test((document.querySelector('#plist .prow[data-model="claude-opus-5-5"] .pmsg') || {}).textContent || ''));
   assert.deepEqual(priceCalls.at(-1), ['reset', { p_model: 'claude-opus-5-5' }]);
   assert.equal(await page.locator('#usage-btn .wdot').count(), 0);
-  assert.equal(await page.textContent('#prices-asof'), 'Prices as of 03/12/26.');
+  assert.equal(await page.textContent('#prices-asof'), `Prices as of ${checkedDmy}.`);
   staleNext = false;
   ok('Reset to default brings the built-in price back');
   // the newer price wins: a built-in price the price run changed after Gary saved his beats it
@@ -1291,6 +1293,8 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(gvid.bad.parts, []); assert.match(gvid.bad.extra[0], /which Gemini could not watch/);
   ok('Group chat: a Gemini member gets a shared YouTube link as a video, the others as text; one it could not watch is not sent again');
 
+  assert.deepEqual(await page.evaluate(() => [roomFor('', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', G_TOKENS, 'mystery-1'), roomFor('low', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', MAX_TOKENS, 'gemini-4-hydrogen')]), [16000, 4000, 8000, 16000]);
+  ok('a model that thinks, left at Model default, gets the High reply room; one with no picker keeps the screen\'s room');
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();
   console.log(`\n${n} checks passed`);
