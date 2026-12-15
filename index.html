@@ -979,7 +979,9 @@ const thinkLevel = (model, picked) => { const o = thinkOpts(model); if (!o) retu
 // A higher level thinks for longer, and thinking counts against the reply room, so the room grows
 // with the level. Off and no picker keep the room the screen had before.
 const THINK_ROOM = { off: 0, minimal: 0, low: 8000, medium: 12000, high: 16000, xhigh: 24000, max: 32000 };
-const roomFor = (lvl, base) => Math.max(base, THINK_ROOM[lvl] || 0);
+// "Model default" on a model that thinks (Gemini 4: dynamic thinking) gets the High room: the
+// blind test of 14/12/26 had gemini-4-hydrogen spend all 4,000 tokens thinking and return no text.
+const roomFor = (lvl, base, model) => Math.max(base, (lvl === '' && thinkOpts(model) ? THINK_ROOM.high : THINK_ROOM[lvl]) || 0);
 // OpenAI shows reasoning summaries only to verified organisations. After it says so once, this
 // tab stops asking (page memory only), and each ChatGPT reply names the reasoning it hid.
 let oaiNoSummary = false;
@@ -2010,7 +2012,7 @@ async function runReply(e, upto, who) {
       msgs.left.big.length ? `Left out to keep the request under 10 MB: ${msgs.left.big.join(', ')}.` : '',
       msgs.left.novideo ? `${n} cannot watch videos, so it had the link only. Only Gemini watches YouTube videos.` : '',
     ].filter(Boolean).join(' ');
-    const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: roomFor(e.lvl, MAX_TOKENS) };
+    const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: roomFor(e.lvl, MAX_TOKENS, e.model) };
     if (e.lvl) body.thinking = e.lvl;
     if (e.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
     if (hasVid(msgs)) { body.video_detail = videoDetail; e.video = videoDetail; } else e.video = null;
@@ -2958,7 +2960,7 @@ async function gCall(member, messages) {
   const imgs = [], others = [];
   try {
     const lvl = thinkLevel(member.model, member.think);
-    const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: roomFor(lvl, G_TOKENS), messages };
+    const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: roomFor(lvl, G_TOKENS, member.model), messages };
     if (lvl) body.thinking = lvl;
     if (member.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
     if (hasVid(messages)) body.video_detail = videoDetail;

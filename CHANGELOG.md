@@ -2,10 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
-## v0.20.1, 15/12/26 0950 hrs
+## v0.20.1, 15/12/26 1720 hrs
 - Prices of the picked models checked against the five providers' pricing pages on 15/12/26 (fortnightly scheduled run).
 - New model in the ChatGPT list: gpt-6.3-astra (US$8 in, US$40 out per million tokens). The default stays as it was.
 - New model in the Qwen list: qwen4-35b-a3b (US$0.06 in, US$0.36 out per million tokens). The default stays as it was.
+- Gemini 4 left at Thinking "Model default" now gets the High reply room (16,000 tokens) on both screens, not 4,000 on Group chat. In Gary's blind test of 14/12/26, gemini-4-hydrogen spent all 4,000 tokens thinking and returned no text (billed, nothing to show). Any model with a Thinking picker left at Model default gets the same room; a model with no picker keeps the room it had.
+- The page checks read the prices date from the page, so a price run no longer breaks them. ac-chat is unchanged.
 
 ## v0.20.0, 14/12/26 1952 hrs
 - From Gary's review of his first Critic run (14/12/26). Critic, Rotate each round: the speaking order now turns by one each round and the last speaker is the critic (round 1: A B C D E, E criticises; round 2: B C D E A, A criticises). So a different AI opens each round and two critic turns never come back to back. Each round's line in the chat gives the order and the critic.
