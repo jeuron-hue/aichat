@@ -28,6 +28,7 @@ const FAILS = {
   'g-404': { status: 404, body: '{"error":{"code":404,"message":"models/x is not found for API version v1beta","status":"NOT_FOUND"}}', want: 'model_not_found' },
   'a-529': { status: 529, body: '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', want: 'provider_down' },
   'x-html': { status: 503, body: '<html>Service Unavailable</html>', want: 'provider_down' },
+  'g-imgcfg': { status: 400, body: '{"error":{"code":400,"message":"Invalid value at \'generation_config.image_config.aspect_ratio\'","status":"INVALID_ARGUMENT"}}', want: 'bad_image' },
   'g-modelturn': { status: 400, body: '{"error":{"code":400,"message":"Requests ending with a model turn are not supported.","status":"INVALID_ARGUMENT"}}', want: 'provider_error' },
   // Amazon Bedrock (Ergo, v0.12.0): a refused model, a bad key, a throttle and a wrong id.
   'e-noaccess': { status: 403, body: '{"message":"You don\'t have access to the model with the specified model ID."}', want: 'no_access' },
@@ -344,7 +345,21 @@ assert.match(calls[0].url, /models\/gemini-nano-banana-3:streamGenerateContent/)
 assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
 assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { includeThoughts: true, thinkingLevel: 'minimal' });
 assert.equal(calls[0].body.generationConfig.maxOutputTokens, undefined);
-ok('Gemini images reach the page; draft images and code parts are named, once each; image models (Nano Banana 3 too) are asked for images');
+assert.equal(calls[0].body.generationConfig.imageConfig, undefined, 'no image options, no imageConfig');
+// image options (v0.22.0): size, shape and transparent background, Nano Banana only
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-nano-banana-3', image: { size: '4K', aspect: '16:9', transparent: true }, messages: msgs }));
+assert.deepEqual(calls[0].body.generationConfig.imageConfig, { imageSize: '4K', aspectRatio: '16:9', background: 'TRANSPARENT' });
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-nano-banana-3', image: { aspect: '1:1' }, messages: msgs }));
+assert.deepEqual(calls[0].body.generationConfig.imageConfig, { aspectRatio: '1:1' });
+for (const [bad, why] of [[{ size: '4k' }, /1K, 2K, 4K or 8K/], [{ aspect: '7:3' }, /bad image shape/], [{ transparent: 'yes' }, /transparent/], [[1], /bad image options/]]) {
+  const r = await post({ provider: 'gemini', model: 'gemini-nano-banana-3', image: bad, messages: msgs });
+  assert.equal(r.status, 400); assert.match((await r.json()).message, why);
+}
+const notNb = await post({ provider: 'gemini', model: 'gemini-4-hydrogen', image: { size: '2K' }, messages: msgs });
+assert.equal(notNb.status, 400); assert.match((await notNb.json()).message, /Nano Banana only/);
+ok('Gemini images reach the page; draft images and code parts are named, once each; image models (Nano Banana 3 too) are asked for images; its size, shape and transparent background go in imageConfig and are checked');
 out = await lines(await post({ provider: 'openai', model: 'o-paint', messages: msgs }));
 assert.deepEqual(out, [{ think: 'hmm' }, { think: '\n\n' }, { think: 'ok' }, { t: 'Pic' }, { other: 'image generation call' }, { other: 'output audio' }, { done: true, usage: { in: 3, out: 900 } }]);
 ok('ChatGPT (Responses): reasoning summary parts, text, and unknown items are passed on, never dropped');

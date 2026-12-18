@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.22.0, 18/12/26 2141 hrs
+- Nano Banana 3 image options: with gemini-nano-banana-3 picked (in AI chat or as a group member), a line above the message box sets Size (1K, 2K, 4K, 8K), Shape (Auto or a ratio from 1:1 to 21:9) and Transparent background, and says about what one image costs at that size (1K about US$0.034, 8K about US$0.34). They last for this tab only.
+- Left at 1K, Auto and unticked, nothing extra is sent. ac-chat passes the others to Gemini as imageConfig (imageSize, aspectRatio, background TRANSPARENT) and checks them; if Gemini refuses one, the reply says which options were set and how to reset them.
+- ac-chat for v0.21.0 was deployed as Supabase version 25 (that entry did not say).
+
 ## v0.21.0, 18/12/26 2120 hrs
 - Nano Banana 3 (gemini-nano-banana-3, Google's image model of 08/12/26) is in the Gemini list. It answers with images and text; its Thinking picker offers Minimal, Medium and High.
 - Its price is built in: US$1.50 in, US$30 out per million tokens (the image output rate; text and thinking cost US$7.50). A 1K image comes to about US$0.034. It has no free tier, so it answers only on a Gemini key with billing on.

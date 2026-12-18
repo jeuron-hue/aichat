@@ -738,6 +738,29 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
 
 
+  // ---------- Nano Banana 3 image options (v0.22.0): size, shape, transparent background ----------
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  assert.equal(await page.isVisible('#imgbar'), false, 'no image options for a chat model');
+  await pk(1); await page.selectOption('#model1', 'gemini-nano-banana-3');
+  await page.waitForSelector('#imgbar:not([hidden])');
+  assert.match(await page.textContent('#img-text'), /^Images from Gemini: 1K is about 1,120 tokens an image \(~US\$0\.0336\)\.$/);
+  assert.deepEqual(await page.$$eval('#img-size option', (os) => os.map((o) => o.textContent)), ['1K', '2K', '4K', '8K']);
+  assert.equal(await page.$eval('#img-aspect option', (o) => o.textContent), 'Auto');
+  let ib0 = seen.length;
+  await say('a flask');
+  assert.equal(seen.slice(ib0).filter((b) => b.messages).at(-1).image, undefined, 'defaults send nothing');
+  await page.selectOption('#img-size', '4K'); await page.selectOption('#img-aspect', '16:9'); await page.check('#img-clear');
+  assert.match(await page.textContent('#img-text'), /4K is about 3,780 tokens an image \(~US\$0\.1134\)/);
+  ib0 = seen.length;
+  await say('a flask, wide');
+  assert.deepEqual(seen.slice(ib0).filter((b) => b.messages).at(-1).image, { size: '4K', aspect: '16:9', transparent: true });
+  await page.locator('#app').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-image-options.png') });
+  await pk(1); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  assert.equal(await page.isVisible('#imgbar'), false);
+  await page.click('#newchat');
+  ok('Nano Banana 3 shows Size, Shape and Transparent background with the cost of an image; only changed options are sent');
+
   // ---------- YouTube videos (v0.11.0): Gemini watches them, the others get the link only ----------
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
   await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
