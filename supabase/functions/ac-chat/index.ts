@@ -32,7 +32,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, needs_verification,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, bad_image, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -184,6 +184,23 @@ const MODEL_LISTS: Record<Provider, string> = {
 const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
 const IMAGE_MODEL = /image|nano-banana/i;
 const NANO_BANANA = /nano-banana/i; // takes no maxOutputTokens (Nano Banana 3 guide, 18/12/26)
+// Image options (v0.22.0, Gary 18/12/26), Nano Banana only: the page sends image: { size?,
+// aspect?, transparent? } with only what Gary changed from the defaults (1K, the model's own
+// shape, an opaque background). They go in generationConfig.imageConfig as imageSize,
+// aspectRatio and background "TRANSPARENT". Google's model page for gemini-nano-banana-3 (read
+// 18/12/26) names imageConfig.background for generateContent and sizes 1K, 2K, 4K and 8K
+// (uppercase K); imageSize and aspectRatio are the imageConfig fields of the earlier Gemini
+// image models. A refusal of them comes back as bad_image.
+const IMG_SIZES = new Set(['1K', '2K', '4K', '8K']);
+const IMG_ASPECTS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']);
+function imageConfig(model: string, o: any): Record<string, unknown> {
+  if (!NANO_BANANA.test(model) || !o) return {};
+  const c: Record<string, string> = {};
+  if (o.size) c.imageSize = o.size;
+  if (o.aspect) c.aspectRatio = o.aspect;
+  if (o.transparent) c.background = 'TRANSPARENT';
+  return Object.keys(c).length ? { imageConfig: c } : {};
+}
 
 // Thinking (v0.13.0, Gary 03/12/26): the page sends thinking = off | minimal | low | medium |
 // high | xhigh | max for a model whose picker offers it (the page knows which levels each model
@@ -308,6 +325,14 @@ function validate(b: any): string | null {
   let total = 0, data = 0, videos = 0;
   if (b.video_detail != null && !(b.video_detail in VIDEO_DETAIL)) return 'bad video detail';
   if (b.thinking != null && !LEVELS.has(b.thinking)) return 'bad thinking level';
+  if (b.image != null) {
+    const o = b.image;
+    if (typeof o !== 'object' || Array.isArray(o)) return 'bad image options';
+    if (b.provider !== 'gemini' || !NANO_BANANA.test(b.model)) return 'image options are for Nano Banana only';
+    if (o.size != null && !IMG_SIZES.has(o.size)) return 'image size must be 1K, 2K, 4K or 8K';
+    if (o.aspect != null && !IMG_ASPECTS.has(o.aspect)) return 'bad image shape';
+    if (o.transparent != null && typeof o.transparent !== 'boolean') return 'bad transparent background';
+  }
   const takes = b.provider === 'deepseek' && /flash/i.test(b.model) ? { image: true, pdf: false } : TAKES[b.provider as Provider];
   for (const m of b.messages) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'bad message';
@@ -346,6 +371,8 @@ function failKind(status: number, text: string, video = false, p?: Provider): st
   // Thinking (v0.13.0): OpenAI gives reasoning summaries only to verified organisations; a
   // model that does not take the chosen thinking level or the off switch says so in a 400.
   if (p === 'openai' && status === 400 && /verif/.test(t) && /summar|reasoning/.test(t)) return 'needs_verification';
+  // Nano Banana image options (v0.22.0): a 400 that names one of the imageConfig fields.
+  if (p === 'gemini' && status === 400 && /image_?config|image_?size|aspect_?ratio|background/.test(t)) return 'bad_image';
   if (status === 400 && /effort|thinking|reasoning|enable_thinking|between_tools/.test(t) &&
       /not support|unsupported|invalid|not allowed|not available|does not support|must be|only (supported|available)|is not one of/.test(t)) return 'bad_level';
   // Amazon Bedrock: a quota or throttle is a wait, not a lack of credit; a refusal that is not
@@ -469,7 +496,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
           contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content, vd.fps) })),
           // An image model answers with text and images when asked for both.
-          generationConfig: { ...(NANO_BANANA.test(b.model) ? {} : { maxOutputTokens: maxTokens }), ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+          generationConfig: { ...(NANO_BANANA.test(b.model) ? {} : { maxOutputTokens: maxTokens }), ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...imageConfig(b.model, b.image), ...(vd.res ? { mediaResolution: vd.res } : {}) },
         }),
       },
     };
