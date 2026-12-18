@@ -180,8 +180,10 @@ const MODEL_LISTS: Record<Provider, string> = {
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
 // Gemini's image models (Nano Banana, ids ending -image) answer through generateContent like
 // chat models, so they stay in from v0.10.0; other makers' image models use separate APIs.
+// Nano Banana 3 (gemini-nano-banana-3, v0.21.0) has no -image in its id but is one of them.
 const NOT_CHAT = /embed|imagen|veo|tts|audio|speech|realtime|transcri|whisper|dall|moderation|search|computer-use|robotics|aqa|ocr|rerank|omni|davinci|babbage|sora|lyria|native-audio|live/i;
-const IMAGE_MODEL = /image/i;
+const IMAGE_MODEL = /image|nano-banana/i;
+const NANO_BANANA = /nano-banana/i; // takes no maxOutputTokens (Nano Banana 3 guide, 18/12/26)
 
 // Thinking (v0.13.0, Gary 03/12/26): the page sends thinking = off | minimal | low | medium |
 // high | xhigh | max for a model whose picker offers it (the page knows which levels each model
@@ -205,7 +207,8 @@ const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
 const CLAUDE_ADAPTIVE = /^claude-(opus-(4-[678]|5)|sonnet-(4-6|5)|haiku-5|fable|mythos)/;
 const CLAUDE_THINKS = /^claude-(opus-5|sonnet-5|haiku-5|fable|mythos)/; // thinking on by default
 const OAI_REASONS = /^(gpt-[5-9]|o[1-9])/;
-const GEMINI_THINKS = /^gemini-(2\.5|[3-9])/, GEMINI_LEVELS = /^gemini-[3-9]/;
+// Nano Banana 3 thinks at minimal, medium (its default) or high (aistudio.google.com model page, 18/12/26).
+const GEMINI_THINKS = /^gemini-(2\.5|[3-9]|nano-banana-[3-9])/, GEMINI_LEVELS = /^gemini-([3-9]|nano-banana-[3-9])/;
 const QWEN_BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 8192 };
 function claudeThinking(model: string, lvl?: string): Record<string, unknown> {
   if (!CLAUDE_ADAPTIVE.test(model)) return {};
@@ -466,7 +469,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
           contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content, vd.fps) })),
           // An image model answers with text and images when asked for both.
-          generationConfig: { maxOutputTokens: maxTokens, ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+          generationConfig: { ...(NANO_BANANA.test(b.model) ? {} : { maxOutputTokens: maxTokens }), ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...(vd.res ? { mediaResolution: vd.res } : {}) },
         }),
       },
     };

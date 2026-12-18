@@ -58,10 +58,11 @@ for (const [p, why] of Object.entries(unread)) report.push(`- ${PROVS[p] ? PROVS
 // ---------- new models ----------
 // Not candidates: dated snapshots and aliases, and anything that is not a general chat model.
 const dated = /-(\d{4}-?\d{2}-?\d{2}|\d{4})$|latest$/;
-const NOT_CHAT = /embed|tts|image|imagen|veo|lyria|video|audio|speech|live|realtime|transcri|whisper|robotics|computer-use|search|cyber|research|moderation|omni|-vl|coder|codex|math|character|-mt|ocr|customtools|instruct/i;
+const NOT_CHAT = /embed|tts|image|imagen|veo|lyria|video|audio|speech|live|realtime|transcri|whisper|robotics|computer-use|search|cyber|research|moderation|omni|-vl|coder|codex|math|character|-mt|ocr|customtools|instruct|nano-banana/i;
 // Gemini's image models (ids ending -image) answer in the chat from v0.10.0. They are not added to
 // Gary's picks (they show under More models), but their prices are kept like the picks' prices.
-const IMAGE_MODEL = /^gemini-[\w.-]*-image(-preview)?$/;
+// Nano Banana 3 (gemini-nano-banana-3) is one too; Gary picked it himself on 18/12/26 (v0.21.0).
+const IMAGE_MODEL = /^gemini-([\w.-]*-image(-preview)?|nano-banana-[\w.-]+)$/;
 const complete = found.complete || {};
 const added = {}; // prov -> [ids]
 const images = {}; // prov -> [new image model ids to price]

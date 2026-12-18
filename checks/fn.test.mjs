@@ -336,7 +336,15 @@ assert.equal(calls[0].body.generationConfig.responseModalities, undefined, 'only
 calls.length = 0;
 await lines(await post({ provider: 'gemini', model: 'gemini-4-argon-image', messages: msgs }));
 assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
-ok('Gemini images reach the page; draft images and code parts are named, once each; image models are asked for images');
+assert.ok(calls[0].body.generationConfig.maxOutputTokens > 0);
+// Nano Banana 3 (v0.21.0): an image model without -image in its id; thinking levels; no maxOutputTokens
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-nano-banana-3', thinking: 'minimal', messages: msgs }));
+assert.match(calls[0].url, /models\/gemini-nano-banana-3:streamGenerateContent/);
+assert.deepEqual(calls[0].body.generationConfig.responseModalities, ['TEXT', 'IMAGE']);
+assert.deepEqual(calls[0].body.generationConfig.thinkingConfig, { includeThoughts: true, thinkingLevel: 'minimal' });
+assert.equal(calls[0].body.generationConfig.maxOutputTokens, undefined);
+ok('Gemini images reach the page; draft images and code parts are named, once each; image models (Nano Banana 3 too) are asked for images');
 out = await lines(await post({ provider: 'openai', model: 'o-paint', messages: msgs }));
 assert.deepEqual(out, [{ think: 'hmm' }, { think: '\n\n' }, { think: 'ok' }, { t: 'Pic' }, { other: 'image generation call' }, { other: 'output audio' }, { done: true, usage: { in: 3, out: 900 } }]);
 ok('ChatGPT (Responses): reasoning summary parts, text, and unknown items are passed on, never dropped');

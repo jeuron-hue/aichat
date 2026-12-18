@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.21.0, 18/12/26 2120 hrs
+- Nano Banana 3 (gemini-nano-banana-3, Google's image model of 08/12/26) is in the Gemini list. It answers with images and text; its Thinking picker offers Minimal, Medium and High.
+- Its price is built in: US$1.50 in, US$30 out per million tokens (the image output rate; text and thinking cost US$7.50). A 1K image comes to about US$0.034. It has no free tier, so it answers only on a Gemini key with billing on.
+- ac-chat asks it for images as well as text and leaves out the output token cap, which Nano Banana models do not take. Deployed with this release.
+- The price run keeps its price at the image rate and does not add later Nano Banana models to the picks.
+
 ## v0.20.1, 15/12/26 1720 hrs
 - Prices of the picked models checked against the five providers' pricing pages on 15/12/26 (fortnightly scheduled run).
 - New model in the ChatGPT list: gpt-6.3-astra (US$8 in, US$40 out per million tokens). The default stays as it was.
