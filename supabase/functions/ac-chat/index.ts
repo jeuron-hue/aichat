@@ -231,7 +231,9 @@ const CLAUDE_ADAPTIVE = /^claude-(opus-(4-[678]|5)|sonnet-(4-6|5)|haiku-5|fable|
 const CLAUDE_THINKS = /^claude-(opus-5|sonnet-5|haiku-5|fable|mythos)/; // thinking on by default
 const OAI_REASONS = /^(gpt-[5-9]|o[1-9])/;
 // Nano Banana 3 thinks at minimal, medium (its default) or high (aistudio.google.com model page, 18/12/26).
-const GEMINI_THINKS = /^gemini-(2\.5|[3-9]|nano-banana-[3-9])/, GEMINI_LEVELS = /^gemini-([3-9]|nano-banana-[3-9])/;
+// Gemini Helium (gemini-helium, 18/12/26) has no number in its id: minimal, low, medium, high (its
+// default) and xhigh (aistudio.google.com/docs/whats-new-gemini-helium, read 19/12/26).
+const GEMINI_THINKS = /^gemini-(2\.5|[3-9]|helium|nano-banana-[3-9])/, GEMINI_LEVELS = /^gemini-([3-9]|helium|nano-banana-[3-9])/;
 const QWEN_BUDGET: Record<string, number> = { minimal: 1024, low: 2048, medium: 8192 };
 function claudeThinking(model: string, lvl?: string): Record<string, unknown> {
   if (!CLAUDE_ADAPTIVE.test(model)) return {};
