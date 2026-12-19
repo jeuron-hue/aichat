@@ -809,7 +809,17 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.isVisible('#vidbar'), false);
   await page.fill('#input', 'walk me through https://youtu.be/9hE5-98ZeCg?t=10');
   await page.waitForSelector('#vidbar:not([hidden])');
-  assert.match(await page.textContent('#vid-text'), /^Gemini will watch this video\. Standard: about 5,700 tokens a minute of video \(~US\$0\.00\d\d a minute on gemini-4-hydrogen\)\. It watches each video once: later messages send only the chat text, not the video\./);
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch this video\. Standard, every frame: about 5,700 tokens a minute of video \(~US\$0\.00\d\d a minute on gemini-4-hydrogen\)\. It watches each video once: later messages send only the chat text, not the video\./);
+  // Auto (v0.27.1): offered only when Helium watches, and its default; Standard there watches every frame.
+  assert.deepEqual(await page.evaluate(() => [$('vid-detail').value, $('vid-detail').querySelector('option[value="auto"]').hidden]), ['standard', true]);
+  await page.selectOption('#model1', 'gemini-helium');
+  assert.deepEqual(await page.evaluate(() => [$('vid-detail').value, $('vid-detail').querySelector('option[value="auto"]').hidden]), ['auto', false]);
+  assert.match(await page.textContent('#vid-text'), /Auto: Helium skims a long video, looking only at the parts it needs, so it usually costs well under the every-frame rate of about 5,700 tokens a minute/);
+  await page.selectOption('#vid-detail', 'standard');
+  assert.match(await page.textContent('#vid-text'), /Standard, every frame: about 5,700 tokens a minute of video \(~US\$\d\.\d+ a minute on gemini-helium\)\./);
+  await page.selectOption('#vid-detail', 'auto');
+  await page.selectOption('#model1', 'gemini-4-hydrogen');
+  ok('Video detail offers Auto (skims, the default) only for Helium, and Standard watches every frame');
   await page.selectOption('#vid-detail', 'light');
   assert.match(await page.textContent('#vid-text'), /Light: about 2,340 tokens a minute/);
   ok('a YouTube link in the box shows who will watch it, the detail and tokens a minute');

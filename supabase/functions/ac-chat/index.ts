@@ -10,8 +10,9 @@
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
 // provider in its own format and are not kept (Gary, 03/12/26). Gemini also takes
 // { type: "video", url } with a public YouTube link (v0.11.0): Gemini fetches and watches the
-// video itself, nothing is downloaded here; video_detail "standard" (the default), "light"
-// (low resolution, one frame every 5 s) or "high" sets how many tokens it costs. Then the
+// video itself, nothing is downloaded here; video_detail "auto" (the default; Helium skims),
+// "standard" (every frame), "light" (low resolution, one frame every 5 s) or "high" sets how
+// many tokens it costs. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -69,7 +70,9 @@ const MAX_VIDEOS = 10;
 // Detail per Gemini's media resolution guide (13/10/26): on Gemini 3 and 4 a video frame is 70
 // tokens by default and at low, 280 at high, plus 25 audio tokens a second; frames at 1 a second.
 // light = low resolution and one frame every 5 s, for long videos.
+// auto (v0.27.1): Helium's auto mode, below; on any other model it watches like standard.
 const VIDEO_DETAIL: Record<string, { res?: string; fps?: number }> = {
+  auto: {},
   standard: {},
   light: { res: 'MEDIA_RESOLUTION_LOW', fps: 0.2 },
   high: { res: 'MEDIA_RESOLUTION_HIGH' },
@@ -80,9 +83,10 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 // and long ones agentic (the model reads the transcript and loads only the parts it needs, up to
 // 88% fewer tokens). Only the Interactions API takes "processing": "auto" on a video part; the
 // generateContent call used for every other Gemini reply stays static. So a Helium turn that
-// carries a YouTube link at Standard detail goes to POST /v1beta/interactions, streamed, with
-// store: false (nothing kept at Google). Light and High keep the static generateContent route,
-// since auto takes no frame rate or resolution of its own.
+// carries a YouTube link at Auto detail (v0.27.1; Standard before that) goes to POST
+// /v1beta/interactions, streamed, with store: false (nothing kept at Google). A call with no
+// video_detail counts as auto. Standard (every frame, Gary 19/12/26), Light and High keep the
+// static generateContent route, since auto takes no frame rate or resolution of its own.
 const AUTO_VIDEO = /^gemini-helium/;
 const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 // Amazon Ergo (v0.12.0, Gary 03/12/26) runs on Amazon Bedrock. Its model card
@@ -517,7 +521,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
       },
     };
   }
-  if (p === 'gemini' && AUTO_VIDEO.test(b.model) && hasVideo(msgs) && (b.video_detail ?? 'standard') === 'standard') {
+  if (p === 'gemini' && AUTO_VIDEO.test(b.model) && hasVideo(msgs) && (b.video_detail ?? 'auto') === 'auto') {
     return {
       url: IA_URL,
       ia: true,
