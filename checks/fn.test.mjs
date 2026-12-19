@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb', AC_VERCEL_API_KEY: 'k-v' };
+globalThis.acOmniTiming = { poll: 1, hand: 60000 };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -60,14 +61,38 @@ const awsEv = (type, payload) => frame({ ':event-type': type, ':content-type': '
 const awsExc = (type, message) => frame({ ':exception-type': type, ':content-type': 'application/json', ':message-type': 'exception' }, { message });
 const awsStream = (frames) => new Response(new ReadableStream({ start(c) { const all = Buffer.concat(frames); for (let i = 0; i < all.length; i += 7) c.enqueue(new Uint8Array(all.subarray(i, i + 7))); c.close(); } }), { status: 200, headers: { 'content-type': 'application/vnd.amazon.eventstream' } });
 const sse = (events) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const ev of events) c.enqueue(e.encode('data: ' + (typeof ev === 'string' ? ev : JSON.stringify(ev)) + '\n\n')); c.close(); } }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+// Gemini Omni video jobs (v0.23.0): job id -> the statuses its GETs return, in order.
+const OMNI_JOBS = {};
+const omniDone = (id) => ({ id, status: 'completed', model: 'gemini-omni-1.2-flash', object: 'interaction', steps: [
+  { type: 'user_input', content: [{ type: 'text', text: 'a cat' }] },
+  { type: 'thought', content: [{ type: 'thought', text: 'Plan the shot' }] },
+  { type: 'model_output', content: [{ type: 'video', mime_type: 'video/mp4', data: 'AAAAIGZ0eXA=' }, { type: 'hologram' }] }],
+  usage: { total_input_tokens: 12, total_output_tokens: 46336, total_thought_tokens: 300, total_tokens: 46648 } });
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+  if (url.endsWith('/v1beta/interactions')) {
+    const b = calls.at(-1).body;
+    if (b.input.some((x) => x.text === 'refuse')) return new Response('{"error":{"code":400,"message":"The prompt was blocked by safety filters.","status":"INVALID_ARGUMENT"}}', { status: 400 });
+    const id = 'v1_' + (Object.keys(OMNI_JOBS).length + 1);
+    OMNI_JOBS[id] = b.input.some((x) => x.text === 'fail') ? ['in_progress', 'failed'] : b.input.some((x) => x.text === 'slow') ? Array(500).fill('in_progress') : ['in_progress', 'in_progress', 'completed'];
+    return Response.json({ id, status: 'in_progress' });
+  }
+  const oj = /\/v1beta\/interactions\/([^/]+?)(\/cancel)?$/.exec(url);
+  if (oj) {
+    if (oj[2]) return Response.json({ id: oj[1], status: 'cancelled' });
+    const q = OMNI_JOBS[oj[1]];
+    if (!q) return new Response('{"error":{"code":404,"message":"Interaction not found","status":"NOT_FOUND"}}', { status: 404 });
+    const st = q.length > 1 ? q.shift() : q[0];
+    if (st === 'completed') return Response.json(omniDone(oj[1]));
+    if (st === 'failed') return Response.json({ id: oj[1], status: 'failed', errors: [{ message: 'Generated video was blocked by safety filters.' }] });
+    return Response.json({ id: oj[1], status: st });
+  }
   if (url.includes('ai-gateway.vercel.sh/v1/models')) return Response.json({ object: 'list', data: [{ id: 'amazon/ergo-1.0' }, { id: 'openai/gpt-5.5' }, { id: 'amazon/ergo-1.0-embed' }] });
   if (url.includes('/inference-profiles?')) return Response.json({ inferenceProfileSummaries: [{ inferenceProfileId: 'global.amazon.ergo-1.0', inferenceProfileName: 'GLOBAL Amazon Ergo 1.0' }, { inferenceProfileId: 'global.anthropic.claude-opus-5-5', inferenceProfileName: 'GLOBAL Claude' }] });
   if (/\/models(\?|$)/.test(url)) {
     if (url.includes('anthropic')) return Response.json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] });
-    if (url.includes('googleapis')) return Response.json({ models: [{ name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] }, { name: 'models/text-embedding-9', supportedGenerationMethods: ['embedContent'] }, { name: 'models/gemini-4-argon-image', supportedGenerationMethods: ['generateContent'] }] });
+    if (url.includes('googleapis')) return Response.json({ models: [{ name: 'models/gemini-omni-1.2-flash', supportedGenerationMethods: [] }, { name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] }, { name: 'models/text-embedding-9', supportedGenerationMethods: ['embedContent'] }, { name: 'models/gemini-4-argon-image', supportedGenerationMethods: ['generateContent'] }] });
     if (url.includes('openai')) return Response.json({ data: [{ id: 'gpt-6.2-sol' }, { id: 'gpt-6-realtime' }, { id: 'text-embedding-4' }, { id: 'tts-2' }] });
     return Response.json({ data: [{ id: 'qwen-max' }, { id: 'deepseek-flash' }] });
   }
@@ -513,7 +538,7 @@ assert.equal(mlist.status, 200);
 let ml = await (await post({ action: 'models', provider: 'openai' })).json();
 assert.deepEqual(ml.models.map((m) => m.id), ['gpt-6.2-sol']); ok('OpenAI list keeps chat models only');
 ml = await (await post({ action: 'models', provider: 'gemini' })).json();
-assert.deepEqual(ml.models.map((m) => m.id), ['gemini-4-argon', 'gemini-4-argon-image']); ok('Gemini list keeps generateContent models, image models included');
+assert.deepEqual(ml.models.map((m) => m.id), ['gemini-omni-1.2-flash', 'gemini-4-argon', 'gemini-4-argon-image']); ok('Gemini list keeps generateContent models, image models included');
 ml = await (await post({ action: 'models', provider: 'amazon' })).json();
 assert.deepEqual(ml.models, [{ id: 'global.amazon.ergo-1.0', name: 'GLOBAL Amazon Ergo 1.0' }]);
 assert.equal(calls.at(-1).url, 'https://bedrock.us-east-1.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000');
@@ -523,4 +548,55 @@ assert.equal((await post({ action: 'models', provider: 'gemini' }, ERIC)).status
 // no key ever in a reply
 for (const p of ['anthropic', 'openai', 'gemini']) { const t = await (await post({ provider: p, model: 'm', messages: msgs })).text(); assert.ok(!/k-[aog]/.test(t)); }
 ok('keys never echoed');
+// Gemini Omni video (v0.23.0)
+const OMNI_VID = { secs: 8, res: '720p', aspect: '16:9' };
+const omniCall = (extra) => post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', messages: [{ role: 'user', content: [{ type: 'text', text: 'a cat' }, { type: 'image', mime: 'image/png', data: 'iVBORw0K' }] }], vid: OMNI_VID, ...extra });
+calls.length = 0;
+out = await lines(await omniCall({ prev: 'v1_0' }));
+const start = calls.find((c) => c.url.endsWith('/v1beta/interactions'));
+assert.deepEqual(start.body, { model: 'gemini-omni-1.2-flash', input: [{ type: 'text', text: 'a cat' }, { type: 'image', data: 'iVBORw0K', mime_type: 'image/png' }], background: true, store: true, response_format: { type: 'video', duration: '8s', resolution: '720p', aspect_ratio: '16:9' }, previous_interaction_id: 'v1_0' });
+assert.equal(start.init.headers['x-goog-api-key'], 'k-g');
+assert.deepEqual(out[0], { job: out[0].job, started: true });
+assert.ok(out.some((x) => x.wait != null));
+assert.deepEqual(out.filter((x) => x.think || x.vid || x.other), [{ think: 'Plan the shot' }, { vid: { mime: 'video/mp4', data: 'AAAAIGZ0eXA=' } }, { other: 'hologram' }]);
+assert.deepEqual(out.at(-1), { done: true, usage: { in: 12, out: 46636, img: 46336 }, iid: out[0].job });
+ok('Omni: background job started with the options, polled, video and thinking passed on, other parts named');
+assert.deepEqual(usageRows().map((r) => r.body), [
+  { p_provider: 'gemini', p_model: 'gemini-omni-1.2-flash', p_in: 12, p_out: 46336, p_estimated: false },
+  { p_provider: 'gemini', p_model: 'gemini-omni-1.2-flash:text', p_in: 0, p_out: 300, p_estimated: false }]);
+ok('Omni: video tokens recorded under the model, thinking under :text');
+for (const [vid, why] of [[undefined, 'no options'], [{ ...OMNI_VID, secs: 16 }, 'too long'], [{ ...OMNI_VID, secs: 2 }, 'too short'], [{ ...OMNI_VID, res: '480p' }, 'resolution'], [{ ...OMNI_VID, aspect: '1:1' }, 'shape']]) {
+  const r = await post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', messages: msgs, vid });
+  assert.equal(r.status, 400, why);
+}
+assert.equal((await post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }, { type: 'pdf', name: 'a.pdf', data: 'QUJD' }] }], vid: OMNI_VID })).status, 400);
+ok('Omni: no options (group chat), bad length, resolution, shape or a PDF is 400');
+let r = await omniCall({ messages: [{ role: 'user', content: 'refuse' }] });
+assert.equal(r.status, 502); assert.equal((await r.json()).error, 'blocked');
+out = await lines(await omniCall({ messages: [{ role: 'user', content: 'fail' }] }));
+assert.deepEqual(out.at(-1), { error: 'blocked', message: 'Generated video was blocked by safety filters.' });
+ok('Omni: a refused prompt and a failed job come back as blocked');
+globalThis.acOmniTiming.hand = 0;
+calls.length = 0;
+out = await lines(await omniCall({ messages: [{ role: 'user', content: 'slow' }] }));
+const slowId = out[0].job;
+assert.deepEqual(out.at(-1), { job: slowId, hand: true });
+assert.equal(usageRows().length, 0);
+ok('Omni: near the time limit the job is handed to the page, with nothing recorded yet');
+globalThis.acOmniTiming.hand = 60000;
+OMNI_JOBS[slowId] = ['completed'];
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', job: slowId, vid: OMNI_VID }));
+assert.equal(calls.filter((c) => c.url.endsWith('/v1beta/interactions')).length, 0);
+assert.ok(out.some((x) => x.vid)); assert.equal(out.at(-1).iid, slowId);
+ok('Omni: a call with job keeps waiting on that job without starting another');
+calls.length = 0;
+r = await post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', job: 'v1_9', vid: OMNI_VID, cancel: true });
+assert.deepEqual(await r.json(), { cancelled: true });
+assert.ok(calls.some((c) => c.url.endsWith('/interactions/v1_9/cancel') && c.init.method === 'POST'));
+out = await lines(await post({ provider: 'gemini', model: 'gemini-omni-1.2-flash', job: 'v1_gone', vid: OMNI_VID }));
+assert.equal(out.at(-1).error, 'provider_error');
+ok('Omni: cancel stops the job at Google; a lost job is not a missing model');
+ml = await (await post({ action: 'models', provider: 'gemini' })).json();
+assert.ok(ml.models.some((m) => m.id === 'gemini-omni-1.2-flash')); ok('Omni stays in the Gemini model list');
 console.log(`\n${n} checks passed`);

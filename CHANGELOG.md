@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.23.0, 19/12/26 1300 hrs
+- Videos: Gemini Omni 1.2 Flash (gemini-omni-1.2-flash) is a new Gemini pick in AI chat (Gary chose it 19/12/26; Google's Veo models were shut down on the Gemini API on 22/10/26). Each message makes a video with sound from the text and any photos; a follow-up message edits the last video it made in this chat.
+- A line above the message box sets Length (3 to 15 s), Resolution (360p, 720p, 1080p or 4K, the last two upscaled by Google) and Shape (16:9 or 9:16), and says about what the video costs: 8 s at 720p is about 46,000 tokens, about US$0.56. The options last for this tab only.
+- The video shows as a card with a player and Download, held in page memory like images and gone with New chat or the tab. Download chat names it. Any reasoning is folded under the reply, and any other part is named as billed.
+- How it runs: Google makes the video as a background job. ac-chat starts it, checks every 5 s and shows "Making the video" with the seconds; when a job runs past ac-chat's time limit, the page calls again and keeps waiting (up to 15 minutes). Stop, a failure or the 15-minute limit cancels the job at Google. Keep the tab open until the video arrives: a job left running when the tab closes is still billed.
+- Usage: the video tokens are recorded under gemini-omni-1.2-flash at US$12 per million and the thinking under gemini-omni-1.2-flash:text at US$9; input is US$1.50. No free tier.
+- Omni is not offered in Group chat: ac-chat refuses a call without the video options, so a group member set to Omni fails with that reason and costs nothing.
+- ac-chat: new Omni path (Interactions API, background job, hand-off, cancel); Gemini's model list keeps the Omni models. Deployed with this release.
+
 ## v0.22.1, 19/12/26 1238 hrs
 - Gemini image models: the thinking and text in a reply are now priced at the model's text rate, not the image rate. For Nano Banana 3 that is US$7.50 per million tokens instead of US$30, so Gary's 2K test image of 19/12/26 costs about US$0.055, not US$0.0675. ac-chat records those tokens as a second usage row, '<model>:text' (for example gemini-nano-banana-3:text), which shows in the usage table and Prices. Rows from before this release stay at the image rate.
 - The image cost line above the message box now says the image price is plus any thinking and text, at the lower text rate.

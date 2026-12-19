@@ -15,6 +15,11 @@
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
+// Gemini Omni (v0.23.0) makes videos: POST { provider: "gemini", model: "gemini-omni-...",
+// messages, vid: { secs, res, aspect }, prev? } starts a job, { ..., job } goes on waiting for
+// one; the stream adds {"job":id}, {"wait":s}, {"vid":{"mime","data"}} and iid on done (see
+// "Gemini Omni video" below).
+//
 // Or POST { action: "models", provider } to list the provider's live model ids, so the page
 // never depends on a hand-kept list: reply { models: [{ id, name? }] }.
 //
@@ -266,7 +271,8 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
       .filter((m: { id: string }) => /amazon\.ergo/i.test(m.id));
   } else if (p === 'gemini') {
     list = (j.models ?? [])
-      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+      // Gemini Omni (v0.23.0) answers through the Interactions API only, so it may not name generateContent.
+      .filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent') || /^models\/gemini-omni/.test(String(m.name)))
       .map((m: any) => ({ id: String(m.name).replace(/^models\//, ''), name: m.displayName }));
   } else {
     list = (j.data ?? []).map((m: any) => ({ id: String(m.id), name: m.display_name }));
@@ -274,7 +280,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
   if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
   if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
   if (p === 'vercel') list = list.filter((m) => /^amazon\/ergo/i.test(m.id));
-  return list.filter((m) => !NOT_CHAT.test(m.id) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
+  return list.filter((m) => (!NOT_CHAT.test(m.id) || (p === 'gemini' && OMNI.test(m.id))) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
 }
 
 function cors(req: Request): Record<string, string> {
@@ -711,6 +717,170 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   if (!shown && hiddenTokens > 0) out.other(`reasoning it did not show (${hiddenTokens.toLocaleString('en-US')} tokens)`);
 }
 
+// ---------- Gemini Omni video (v0.23.0, Gary chose it 19/12/26) ----------
+// Veo was shut down on the Gemini API on 22/10/26 (ai.google.dev/gemini-api/docs/veo); Google's
+// video model there is Gemini Omni Flash. Facts from aistudio.google.com/docs/omni and the
+// Interactions API reference (read 19/12/26): model gemini-omni-1.2-flash (1.1 routes to it),
+// called only through the Interactions API, POST /v1beta/interactions with model, input (text,
+// or a list of { type: "text" | "image", ... }), response_format { type: "video", duration
+// "3s" to "15s" (default 10s), resolution 360p | 720p | 1080p | 4k (720p default; 1080p and 4k
+// upscaled), aspect_ratio 16:9 | 9:16 }, previous_interaction_id to edit the last video, and
+// background: true to run it as a job (GET /v1beta/interactions/{id}, which returns the video
+// as base64 in steps[].content[] { type: "video", mime_type, data }; POST .../cancel stops it).
+// No system instruction, no YouTube links, no documents. Usage comes as total_input_tokens,
+// total_output_tokens and total_thought_tokens. Price (aistudio.google.com/docs/pricing):
+// US$1.50 in, 12 video out, 9 text and thinking out; no free tier.
+// A video takes from about half a minute to a few minutes, longer than a Supabase function may
+// run, so the job runs in the background at Google: this function starts it, checks it every
+// 5 s and streams { wait: seconds } meanwhile; near its own time limit it hands the job
+// to the page as { job: id }, and the page calls again with { job } to keep waiting. The call that
+// sees the video sends { vid: { mime, data } } and { done, usage, iid } and records the usage, so
+// a video is counted once. Stop pressed in the page cancels the job at Google.
+const OMNI = /^gemini-omni/;
+const OMNI_BASE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const OMNI_RES = new Set(['360p', '720p', '1080p', '4k']);
+const OMNI_ASPECT = new Set(['16:9', '9:16']);
+// Check every 5 s; hand the job to the page after 115 s. checks/fn.test.mjs shortens both
+// through globalThis.acOmniTiming, which nothing sets when deployed.
+const omniPollMs = () => (globalThis as any).acOmniTiming?.poll ?? 5_000;
+const omniHandMs = () => (globalThis as any).acOmniTiming?.hand ?? 115_000;
+const OMNI_ID = /^[A-Za-z0-9_\-]{1,400}$/;
+const OMNI_DONE = new Set(['completed']);
+const OMNI_FAILED = new Set(['failed', 'cancelled', 'canceled', 'incomplete', 'expired', 'requires_action']);
+
+function omniValidate(b: any): string | null {
+  const v = b.vid;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Gemini Omni makes videos in AI chat only (it needs the video options)';
+  if (!Number.isInteger(v.secs) || v.secs < 3 || v.secs > 15) return 'video length must be 3 to 15 seconds';
+  if (!OMNI_RES.has(v.res)) return 'video resolution must be 360p, 720p, 1080p or 4k';
+  if (!OMNI_ASPECT.has(v.aspect)) return 'video shape must be 16:9 or 9:16';
+  if (b.prev != null && (typeof b.prev !== 'string' || !OMNI_ID.test(b.prev))) return 'bad previous video id';
+  if (b.job != null && (typeof b.job !== 'string' || !OMNI_ID.test(b.job))) return 'bad job id';
+  if (b.job == null && hasVideo(b.messages)) return 'Gemini Omni cannot use YouTube links';
+  if (b.job == null && tidy(b.messages).slice(-1).some((m) => parts(m.content).some((x) => x.type === 'pdf'))) return 'Gemini Omni does not take PDFs';
+  return null;
+}
+
+// The newest user turn becomes the prompt: its text and photos. Earlier turns reach Omni through
+// previous_interaction_id (the last video it made in this chat), not as text.
+function omniInput(msgs: Msg[]): unknown[] {
+  const last = [...tidy(msgs)].reverse().find((m) => m.role === 'user');
+  const out: unknown[] = [];
+  for (const x of parts(last?.content ?? '')) {
+    if (x.type === 'image') out.push({ type: 'image', data: x.data, mime_type: x.mime });
+    else if (x.type === 'text' && x.text.trim()) out.push({ type: 'text', text: x.text });
+  }
+  return out;
+}
+
+async function omniRun(req: Request, key: string, b: any, h: Record<string, string>, json: (s: number, o: unknown) => Response): Promise<Response> {
+  const headers = { 'x-goog-api-key': key, 'content-type': 'application/json' };
+  let id: string = b.job ?? '';
+  const t0 = Date.now();
+  // Stop pressed while the page held the job between two calls: cancel it at Google.
+  if (id && b.cancel === true) {
+    const r = await fetch(`${OMNI_BASE}/${id}/cancel`, { method: 'POST', headers, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    return json(200, { cancelled: !!r?.ok });
+  }
+  if (!id) {
+    const input = omniInput(b.messages);
+    if (!input.some((x: any) => x.type === 'text')) return json(400, { error: 'bad_request', message: 'a video needs a text prompt' });
+    const body = {
+      model: b.model, input, background: true, store: true,
+      response_format: { type: 'video', duration: `${b.vid.secs}s`, resolution: b.vid.res, aspect_ratio: b.vid.aspect },
+      ...(b.prev ? { previous_interaction_id: b.prev } : {}),
+    };
+    let res: Response;
+    try { res = await fetch(OMNI_BASE, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) }); }
+    catch (e) { return json(502, { error: 'network', message: `Could not reach gemini: ${(e as Error).message}` }); }
+    const text = await res.text().catch(() => '');
+    if (!res.ok) return json(502, { error: failKind(res.status, text, false, 'gemini'), status: res.status, message: `gemini answered ${res.status}: ${providerMessage(text)}` });
+    try { id = JSON.parse(text).id; } catch { /* checked below */ }
+    if (typeof id !== 'string' || !id) return json(502, { error: 'provider_error', message: 'gemini started no video job' });
+  }
+  const enc = new TextEncoder();
+  let finished = false; // the video, a failure, or a hand-off: no cancel after any of them
+  const cancel = () => {
+    if (finished) return;
+    finished = true;
+    const job = fetch(`${OMNI_BASE}/${id}/cancel`, { method: 'POST', headers, signal: AbortSignal.timeout(10_000) }).catch(() => {});
+    (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+  };
+  req.signal.addEventListener('abort', cancel);
+  const out = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
+      try {
+        send({ job: id, started: true });
+        for (;;) {
+          if (req.signal.aborted) return;
+          const r = await fetch(`${OMNI_BASE}/${id}`, { headers, signal: AbortSignal.timeout(30_000) });
+          const text = await r.text();
+          if (!r.ok) {
+            finished = true;
+            // A job Google no longer knows is not a missing model (which would mark Omni unavailable).
+            send({ error: r.status === 404 ? 'provider_error' : failKind(r.status, text, false, 'gemini'), message: `gemini answered ${r.status} for video job ${id}: ${providerMessage(text)}` });
+            return;
+          }
+          const j = JSON.parse(text);
+          const st = String(j.status ?? '').toLowerCase();
+          if (OMNI_DONE.has(st)) { finished = true; await omniFinish(req, b, j, send); return; }
+          if (OMNI_FAILED.has(st)) {
+            finished = true;
+            const why = (j.errors ?? []).map((x: any) => x?.message ?? '').filter(Boolean).join(' ') || `the video job ended as ${st}`;
+            send({ error: failKind(400, why, false, 'gemini'), message: why });
+            return;
+          }
+          if (Date.now() - t0 >= omniHandMs()) { finished = true; send({ job: id, hand: true }); return; }
+          send({ wait: Math.round((Date.now() - t0) / 1000), status: st });
+          await new Promise((ok) => setTimeout(ok, omniPollMs()));
+        }
+      } catch (e) {
+        if (!req.signal.aborted) { finished = true; send({ job: id, hand: true, note: (e as Error).message }); }
+      } finally {
+        try { c.close(); } catch { /* already closed */ }
+      }
+    },
+    cancel() { cancel(); },
+  });
+  return new Response(out, { headers: { ...h, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
+}
+
+// Pass on every part of a finished video job (nothing paid for is dropped) and record its usage:
+// the video tokens under the model, thinking and any text under '<model>:text' (text rate).
+async function omniFinish(req: Request, b: any, j: any, send: (o: unknown) => void) {
+  let vids = 0;
+  const told = new Set<string>();
+  const other = (k: string) => { if (!told.has(k)) { told.add(k); send({ other: k }); } };
+  for (const s of j.steps ?? []) {
+    if (s?.type === 'user_input') continue;
+    for (const x of s?.content ?? []) {
+      if (s.type === 'thought' || x?.type === 'thought') { if (x?.text) send({ think: x.text }); continue; }
+      if (x?.type === 'video' && typeof x.data === 'string' && x.data) { vids++; send({ vid: { mime: x.mime_type || 'video/mp4', data: x.data } }); }
+      else if (x?.type === 'video' && x.uri) other('a video Google kept as a file (not fetched)');
+      else if (x?.type === 'text' && x.text) send({ t: x.text });
+      else if (x?.type === 'image' && x.data) send({ img: { mime: x.mime_type || 'image/png', data: x.data } });
+      else if (x?.type) other(String(x.type));
+    }
+    if (s?.type && s.type !== 'model_output' && s.type !== 'thought') other(String(s.type).replace(/_/g, ' '));
+  }
+  const u = j.usage ?? {};
+  const tin = u.total_input_tokens, vout = u.total_output_tokens, th = u.total_thought_tokens ?? 0;
+  const exact = Number.isFinite(tin) && Number.isFinite(vout);
+  const usage = exact ? { in: tin, out: vout + th, img: vout } : {};
+  if (exact) {
+    const job = Promise.all([recordUsage(req, 'gemini', b.model, tin, vout, false), ...(th ? [recordUsage(req, 'gemini', b.model + ':text', 0, th, false)] : [])]);
+    (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+    await job;
+  } else if (vids) {
+    // No count from Google: an 8 s clip at 720p is about 46,000 video tokens (5,792 a second).
+    const est = Math.round((b.vid?.secs ?? 8) * ({ '360p': 1931, '720p': 5792, '1080p': 8688, '4k': 17376 } as Record<string, number>)[b.vid?.res ?? '720p']);
+    await recordUsage(req, 'gemini', b.model, 0, est, true);
+    Object.assign(usage, { in: 0, out: est, img: est, est: true });
+  }
+  send({ done: true, usage, iid: j.id, ...(vids ? {} : { stop: 'novideo' }) });
+}
+
 // Write one usage row as the caller, through public.ac_usage_add (migration 0001). The
 // function holds no service key: it forwards the caller's own JWT and the page's apikey.
 async function recordUsage(req: Request, p: Provider, model: string, tin: number, tout: number, estimated: boolean) {
@@ -764,12 +934,15 @@ Deno.serve(async (req) => {
       return json(502, { error: (e as any).kind ?? 'network', message: (e as Error).message });
     }
   }
-  const bad = validate(b);
+  const omni = b?.provider === 'gemini' && typeof b.model === 'string' && OMNI.test(b.model);
+  if (omni && b.job != null && !Array.isArray(b.messages)) b.messages = [{ role: 'user', content: '(video job)' }];
+  const bad = validate(b) ?? (omni ? omniValidate(b) : null);
   if (bad) return json(400, { error: 'bad_request', message: bad });
 
   const p = b.provider as Provider;
   const key = Deno.env.get(SECRET[p])?.trim();
   if (!key) return json(500, { error: 'no_key', message: `The ${SECRET[p]} secret is not set in Supabase.` });
+  if (omni) return omniRun(req, key, b, h, json);
   const keyBad = p === 'amazon' ? bedrockKeyProblem(key) : null;
   if (keyBad) return json(500, { error: 'key_format', message: keyBad });
 
