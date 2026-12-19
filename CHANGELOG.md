@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.27.1, 19/12/26 1655 hrs
+- Video detail has a new first choice, Auto, for Helium (Gary, 19/12/26: he wanted the full watch back). Auto is the default and skims a long video, as v0.26.0 did at Standard. Standard now means every frame again, the way it works on every other Gemini model. Light and High are unchanged.
+- Auto appears only when Helium is the watcher; with any other Gemini model the list starts at Standard. The line above the message box says which one you picked and what a minute of video costs at every frame.
+- ac-chat: video_detail "auto" (or none) sends Helium to the auto route; "standard" now watches every frame. Deployed as Supabase version 33.
+
 ## v0.27.0, 19/12/26 1618 hrs
 - Group chat: a "Pause after every round" tick box next to "Pause after every reply" (Gary, 19/12/26). Once every AI has had its turn, the run pauses and the bar says which round is done. Resume runs the next round; a new Stop button ends the run there, and more rounds can follow later. It stays ticked until unticked, and the call count shown is one round.
 - Set up: the Rounds field is now "Stop after (rounds)", under a new RUN LENGTH heading with Call cap per send; Max characters sits under EACH REPLY (the old EACH ROUND heading over Rounds was confusing).

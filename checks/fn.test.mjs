@@ -507,10 +507,21 @@ assert.deepEqual([calls[0].body.stream, calls[0].body.store, calls[0].body.syste
 assert.deepEqual(calls[0].body.input.map((x) => x.type), ['user_input', 'model_output', 'user_input']);
 assert.deepEqual(calls[0].body.input[2].content, [{ type: 'video', uri: YT, processing: 'auto' }, { type: 'text', text: 'sum up' }]);
 assert.deepEqual(out, [{ think: 'Reading the transcript' }, { t: 'Three points' }, { done: true, usage: { in: 6400, out: 950, video: 5000, looks: 2 } }]);
-ok('Helium with a YouTube link at Standard uses the Interactions API, video set to auto, store off; look count in usage, tool-use tokens counted as input');
+ok('Helium with a YouTube link at Auto (or no detail) uses the Interactions API, video set to auto, store off; look count in usage, tool-use tokens counted as input');
 calls.length = 0;
 await lines(await post({ provider: 'gemini', model: 'gemini-helium', video_detail: 'light', messages: [{ role: 'user', content: [VID] }] }));
 assert.match(calls[0].url, /streamGenerateContent/);
+// Standard on Helium watches every frame (v0.27.1); auto on another model watches like standard.
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-helium', video_detail: 'standard', messages: [{ role: 'user', content: [VID] }] }));
+assert.match(calls[0].url, /streamGenerateContent/); assert.equal(calls[0].body.generationConfig.mediaResolution, undefined);
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-helium', video_detail: 'auto', messages: [{ role: 'user', content: [VID] }] }));
+assert.match(calls[0].url, /\/v1beta\/interactions$/);
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', video_detail: 'auto', messages: [{ role: 'user', content: [VID] }] }));
+assert.match(calls[0].url, /streamGenerateContent/); assert.equal(calls[0].body.generationConfig.mediaResolution, undefined); assert.equal(calls[0].body.contents[0].parts[0].videoMetadata, undefined);
+ok('Standard on Helium watches every frame through generateContent; Auto on another model watches like Standard');
 calls.length = 0;
 await lines(await post({ provider: 'gemini', model: 'gemini-helium', messages: [{ role: 'user', content: 'no video' }] }));
 assert.match(calls[0].url, /streamGenerateContent/);

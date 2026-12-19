@@ -728,7 +728,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
           <span class="vid-text" id="vid-text" role="status"></span>
           <label class="vid-detail" id="vid-detail-wrap">Video detail
             <select id="vid-detail" aria-label="Video detail">
-              <option value="standard">Standard</option>
+              <option value="auto">Auto: skims long videos</option>
+              <option value="standard">Standard: every frame</option>
               <option value="light">Light: 1 frame every 5 s</option>
               <option value="high">High: sharper frames</option>
             </select>
@@ -835,7 +836,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.27.0';
+const APP_VERSION = '0.27.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1517,8 +1518,12 @@ const MAX_VIDEOS = 10;
 // resolution guide (13/10/26): Gemini 3 and 4 take 70 tokens a frame by default and at low,
 // 280 at high, and 25 audio tokens a second; Gemini 2.x 256 (low 64) and 32. Frames at 1 a
 // second; Light samples one frame every 5 s.
-let videoDetail = 'standard';
-const VIDEO_DETAILS = { standard: 'Standard', light: 'Light', high: 'High' };
+// Auto (v0.27.1, Gary 19/12/26): Helium's auto mode, which skims a long video; Standard watches
+// every frame. Auto shows only when Helium watches; for any other model it means Standard.
+let videoDetail = 'auto';
+const VIDEO_DETAILS = { auto: 'Auto', standard: 'Standard', light: 'Light', high: 'High' };
+const AUTO_WATCHER = /^gemini-helium/;
+const detailFor = (model) => (videoDetail === 'auto' && !AUTO_WATCHER.test(model || '') ? 'standard' : videoDetail);
 function videoPerMin(model, detail) {
   const old = /gemini-(1|2)\b|gemini-(1|2)\./.test(model || '');
   const frame = old ? (detail === 'light' ? 64 : 256) : (detail === 'high' ? 280 : 70);
@@ -1641,11 +1646,11 @@ function renderVidbar() {
   const out = [];
   const fresh = w.length && (k || unwatched || screen === 'group');
   if (fresh) {
-    const rate = videoPerMin(w[0].model, videoDetail), c = costOf(w[0].model, rate, 0);
-    out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[videoDetail]}: about ${rate.toLocaleString('en-GB')} tokens a minute of video` +
-      (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '') + '.');
-    // Helium at Standard goes through Google's auto video mode (v0.26.0): long videos are skimmed.
-    if (videoDetail === 'standard' && /^gemini-helium/.test(w[0].model)) out.push('Helium skims long videos (auto mode), so a long one usually costs well under this; the line under the reply says how many looks it took.');
+    const d = detailFor(w[0].model), rate = videoPerMin(w[0].model, d), c = costOf(w[0].model, rate, 0);
+    const cost = `${rate.toLocaleString('en-GB')} tokens a minute of video` + (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '');
+    // Auto (v0.27.1): Helium skims a long video, so the full-watch rate is only the ceiling.
+    if (d === 'auto') out.push(`${list(w)} will watch ${what}. Auto: Helium skims a long video, looking only at the parts it needs, so it usually costs well under the every-frame rate of about ${cost}. A short video is watched in full. The line under the reply says how many looks it took.`);
+    else out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[d]}${d === 'standard' ? ', every frame' : ''}: about ${cost}.`);
     out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'It watches each video once: later messages send only the chat text, not the video.');
     if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
   } else if (w.length) {
@@ -1654,10 +1659,13 @@ function renderVidbar() {
   } else out.push(`Only Gemini can watch YouTube videos. ${list(o)} get${o.length === 1 ? 's' : ''} the link only.`);
   $('vid-text').textContent = out.join(' ');
   $('vid-detail-wrap').hidden = !fresh;
-  $('vid-detail').value = videoDetail;
+  // The Auto choice shows only when Helium is the watcher (v0.27.1).
+  const auto = w.some((a) => AUTO_WATCHER.test(a.model));
+  $('vid-detail').querySelector('option[value="auto"]').hidden = !auto;
+  $('vid-detail').value = !auto && videoDetail === 'auto' ? 'standard' : videoDetail;
   bar.hidden = false;
 }
-$('vid-detail').addEventListener('change', () => { videoDetail = $('vid-detail').value in VIDEO_DETAILS ? $('vid-detail').value : 'standard'; renderVidbar(); });
+$('vid-detail').addEventListener('change', () => { videoDetail = $('vid-detail').value in VIDEO_DETAILS ? $('vid-detail').value : 'auto'; renderVidbar(); });
 // Image options for Nano Banana 3 (v0.22.0, Gary 18/12/26), for this tab only (page memory, like
 // Video detail): size, shape and a transparent background. Left at 1K, Auto and unticked, nothing
 // is sent and the model uses its own defaults. Tokens an image, from Google's model page for
