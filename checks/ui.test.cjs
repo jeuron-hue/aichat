@@ -78,6 +78,12 @@ function mockFn(body, res) {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
     return res.end(line({ think: '**Sketching** a round-bottom flask.' }) + line({ t: 'Here is your flask.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 12, out: 1400 } }));
   }
+  // Gemini Omni video (v0.23.0): a job that outlives the first call, then the video.
+  if (body.model === 'gemini-omni-1.2-flash') {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    if (!body.job) return res.end(line({ job: 'v1_7', started: true }) + line({ wait: 5, status: 'in_progress' }) + line({ job: 'v1_7', hand: true }));
+    return res.end(line({ wait: 3, status: 'in_progress' }) + line({ think: 'Plan the shot' }) + line({ vid: { mime: 'video/mp4', data: Buffer.from('not really an mp4').toString('base64') } }) + line({ done: true, usage: { in: 12, out: 46636, img: 46336 }, iid: body.job }));
+  }
   if (body.model === 'painter0') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ img: { mime: 'image/jpeg', data: PAINT.toString('base64') } }) + line({ done: true, usage: { in: 5, out: 1290 } })); }
   if (body.model === 'boom') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'provider', message: 'openai answered 404: no such model' })); }
   res.writeHead(200, { 'content-type': 'application/x-ndjson' });
@@ -763,6 +769,34 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.evaluate(() => usd(costU('gemini-nano-banana-3', { in: 110, out: 2244 }))), '0.0675');
   ok('an image reply that names its image tokens prices its thinking and text at the text rate');
   ok('Nano Banana 3 shows Size, Shape and Transparent background with the cost of an image; only changed options are sent');
+
+  // ---------- Gemini Omni videos (v0.23.0) ----------
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  assert.equal(await page.isVisible('#vgenbar'), false, 'no video options for a chat model');
+  await pk(1); await page.selectOption('#model1', 'gemini-omni-1.2-flash');
+  await page.waitForSelector('#vgenbar:not([hidden])');
+  assert.match(await page.textContent('#vgen-text'), /^Videos from Gemini: 8 s at 720p is about 46,336 tokens \(~US\$0\.5560\) a video, with sound\./);
+  await page.selectOption('#vgen-secs', '5'); await page.selectOption('#vgen-res', '360p'); await page.selectOption('#vgen-aspect', '9:16');
+  assert.match(await page.textContent('#vgen-text'), /5 s at 360p is about 9,655 tokens \(~US\$0\.1159\)/);
+  let vb0 = seen.length;
+  await say('a cat on a windowsill');
+  await page.waitForSelector('.vidcard video');
+  const vcalls = seen.slice(vb0).filter((b) => b.model === 'gemini-omni-1.2-flash');
+  assert.deepEqual(vcalls[0].vid, { secs: 5, res: '360p', aspect: '9:16' });
+  assert.equal(vcalls[0].system, undefined); assert.equal(vcalls[0].prev, undefined);
+  assert.deepEqual(vcalls[1], { provider: 'gemini', model: 'gemini-omni-1.2-flash', job: 'v1_7', vid: { secs: 5, res: '360p', aspect: '9:16' } });
+  assert.match(await page.locator('.vidcard .file-name').last().textContent(), /-video-\d+\.mp4$/);
+  assert.ok(await page.locator('#log details.think').count() > 0, 'the thinking is shown, folded');
+  vb0 = seen.length;
+  await say('make it night');
+  assert.equal(seen.slice(vb0).find((b) => b.messages).prev, 'v1_7', 'a follow-up edits the last video');
+  await page.locator('#app').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-omni-video.png') });
+  assert.equal(await page.evaluate(() => usd(costU('gemini-omni-1.2-flash', { in: 12, out: 46636, img: 46336 }))), '0.5588');
+  await pk(1); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  assert.equal(await page.isVisible('#vgenbar'), false);
+  await page.click('#newchat');
+  ok('Gemini Omni: video options with the cost, a job handed back is called again, the video shows with Download, a follow-up edits it');
 
   // ---------- YouTube videos (v0.11.0): Gemini watches them, the others get the link only ----------
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
