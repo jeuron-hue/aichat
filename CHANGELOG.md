@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.24.0, 19/12/26 1302 hrs
+- Gemini Helium (gemini-helium, Google's release of 18/12/26 that succeeds Hydrogen as the fast Gemini 4 tier) is in the Gemini list, for AI chat and as a Group chat member. Hydrogen stays the default.
+- Its price is built in: US$1.50 in, US$7.50 out per million tokens, the same as Hydrogen (Google's pricing page, read 19/12/26). It has a free tier as well.
+- Its Thinking picker offers Minimal, Low, Medium, High and XHigh; Model default is High. ac-chat now passes Helium's thinking level to Gemini and asks for its reasoning, as for the other Gemini 4 models. Deployed with this release.
+- The price run now knows gemini-helium.
+
 ## v0.23.0, 19/12/26 1300 hrs
 - Videos: Gemini Omni 1.2 Flash (gemini-omni-1.2-flash) is a new Gemini pick in AI chat (Gary chose it 19/12/26; Google's Veo models were shut down on the Gemini API on 22/10/26). Each message makes a video with sound from the text and any photos; a follow-up message edits the last video it made in this chat.
 - A line above the message box sets Length (3 to 15 s), Resolution (360p, 720p, 1080p or 4K, the last two upscaled by Google) and Shape (16:9 or 9:16), and says about what the video costs: 8 s at 720p is about 46,000 tokens, about US$0.56. The options last for this tab only.

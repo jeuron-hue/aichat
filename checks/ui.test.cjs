@@ -1355,6 +1355,9 @@ const server = http.createServer((req, res) => {
 
   assert.deepEqual(await page.evaluate(() => [roomFor('', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', G_TOKENS, 'mystery-1'), roomFor('low', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', MAX_TOKENS, 'gemini-4-hydrogen')]), [16000, 4000, 8000, 16000]);
   ok('a model that thinks, left at Model default, gets the High reply room; one with no picker keeps the screen\'s room');
+  assert.deepEqual(await page.evaluate(() => [PROVIDERS.gemini.models.includes('gemini-helium'), PROVIDERS.gemini.models[0], PROVIDERS.gemini.group, thinkChoices(thinkOpts('gemini-helium')), roomFor('xhigh', G_TOKENS, 'gemini-helium'), usd(costU('gemini-helium', { in: 1e6, out: 1e6 }))]),
+    [true, 'gemini-4-hydrogen', 'gemini-4-hydrogen', ['', 'minimal', 'low', 'medium', 'high', 'xhigh'], 24000, '9.00']);
+  ok('Gemini Helium is a Gemini pick with five thinking levels and Hydrogen\'s price; Hydrogen stays the default');
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();
   console.log(`\n${n} checks passed`);

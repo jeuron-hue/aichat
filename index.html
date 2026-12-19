@@ -829,7 +829,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.23.0';
+const APP_VERSION = '0.24.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -845,7 +845,7 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 const PROVIDERS = {
   anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
   openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.3-astra'], group: 'gpt-6-luna' },
-  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-nano-banana-3', 'gemini-omni-1.2-flash'], group: 'gemini-4-hydrogen' },
+  gemini: { name: 'Gemini', tile: 'G', models: ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-nano-banana-3', 'gemini-omni-1.2-flash', 'gemini-helium'], group: 'gemini-4-hydrogen' },
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
   qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max', 'qwen4-35b-a3b'], group: 'qwen3.8-flash' },
   amazon: { name: 'Ergo', tile: 'E', models: ['global.amazon.ergo-1.0'], group: 'global.amazon.ergo-1.0' },
@@ -878,6 +878,8 @@ const PRICES = {
   'amazon/ergo-1.0': [0.9, 2.7, '2026-12-05'],
   'gemini-4-carbon': [4, 20, '2026-12-03'],
   'gemini-4-neon': [3, 15, '2026-12-03'],
+  // Gemini Helium (aistudio.google.com/docs/pricing, read 19/12/26): Hydrogen's successor at Hydrogen's price; free tier too.
+  'gemini-helium': [1.5, 7.5, '2026-12-19'],
   'gemini-3.1-flash-image': [0.50, 60, '2026-12-03'],
   'gemini-3-pro-image': [2, 120, '2026-12-03'],
   'gemini-2.5-flash-image': [0.30, 30, '2026-12-03'],
@@ -1023,6 +1025,8 @@ const THINK = [
   [/^gpt-6/, { levels: ['low', 'medium', 'high', 'xhigh'], off: false, dflt: 'medium' }],
   [/^(gpt-5|o[1-9])/, { levels: ['low', 'medium', 'high'], off: false, dflt: 'medium' }],
   [/^gemini-nano-banana/, { levels: ['minimal', 'medium', 'high'], off: false, dflt: '' }],
+  // Gemini Helium (aistudio.google.com/docs/whats-new-gemini-helium, read 19/12/26): five levels, high by default.
+  [/^gemini-helium/, { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], off: false, dflt: '' }],
   [/^gemini-[4-9]/, { levels: ['low', 'medium', 'high'], off: false, dflt: '' }],
   [/^gemini-3/, { levels: ['low', 'high'], off: false, dflt: '' }],
   [/^deepseek/, { levels: ['low', 'high', 'max'], off: true, dflt: 'high' }],
