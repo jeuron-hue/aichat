@@ -73,6 +73,16 @@ const VIDEO_DETAIL: Record<string, { res?: string; fps?: number }> = {
   high: { res: 'MEDIA_RESOLUTION_HIGH' },
 };
 const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string' && m.content.some((x) => x.type === 'video'));
+// Auto video (v0.26.0, Gary 19/12/26). Google's video guide (aistudio.google.com/docs/video-understanding,
+// read 19/12/26): Gemini Helium routes each video by length, short ones static (1 frame a second)
+// and long ones agentic (the model reads the transcript and loads only the parts it needs, up to
+// 88% fewer tokens). Only the Interactions API takes "processing": "auto" on a video part; the
+// generateContent call used for every other Gemini reply stays static. So a Helium turn that
+// carries a YouTube link at Standard detail goes to POST /v1beta/interactions, streamed, with
+// store: false (nothing kept at Google). Light and High keep the static generateContent route,
+// since auto takes no frame rate or resolution of its own.
+const AUTO_VIDEO = /^gemini-helium/;
+const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 // Amazon Ergo (v0.12.0, Gary 03/12/26) runs on Amazon Bedrock. Its model card
 // (docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html, read 03/12/26):
 // text in and out only, always reasons, called through a cross-Region inference profile
@@ -454,6 +464,17 @@ function geminiParts(c: string | Part[], fps?: number) {
     : x.type === 'video' ? { fileData: { fileUri: x.url }, ...(fps ? { videoMetadata: { fps } } : {}) }
     : { inlineData: { mimeType: x.type === 'image' ? x.mime : 'application/pdf', data: x.data } });
 }
+// The Interactions API's own content blocks (auto video, v0.26.0): videos first, each set to auto.
+function iaContent(c: string | Part[]) {
+  const ps = parts(c);
+  const out = [...ps.filter((x) => x.type === 'video'), ...ps.filter((x) => x.type !== 'video')]
+    .filter((x) => x.type !== 'text' || x.text.trim())
+    .map((x) => x.type === 'text' ? { type: 'text', text: x.text }
+      : x.type === 'video' ? { type: 'video', uri: x.url, processing: 'auto' }
+      : x.type === 'image' ? { type: 'image', data: x.data, mime_type: x.mime }
+      : { type: 'document', data: x.data, mime_type: 'application/pdf' });
+  return out.length ? out : [{ type: 'text', text: '(empty)' }];
+}
 // The Responses API's own part names (ChatGPT, v0.13.0).
 function responsesContent(c: string | Part[]) {
   if (typeof c === 'string') return c;
@@ -468,7 +489,7 @@ function openaiContent(c: string | Part[]) {
     : { type: 'file', file: { filename: x.name || 'document.pdf', file_data: `data:application/pdf;base64,${x.data}` } });
 }
 
-async function request(p: Provider, key: string, b: any): Promise<{ url: string; init: RequestInit; aws?: boolean }> {
+async function request(p: Provider, key: string, b: any): Promise<{ url: string; init: RequestInit; aws?: boolean; ia?: boolean }> {
   const msgs = tidy(b.messages as Msg[]);
   const maxTokens = Math.min(Math.max(Number(b.max_tokens) || 8000, 256), 32_000);
   const cred = p === 'amazon' ? awsCred(key) : null;
@@ -491,6 +512,22 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
         method: 'POST',
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...claudeThinking(b.model, b.thinking), ...(b.system ? { system: b.system } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
+      },
+    };
+  }
+  if (p === 'gemini' && AUTO_VIDEO.test(b.model) && hasVideo(msgs) && (b.video_detail ?? 'standard') === 'standard') {
+    return {
+      url: IA_URL,
+      ia: true,
+      init: {
+        method: 'POST',
+        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: b.model, stream: true, store: false,
+          input: msgs.map((m) => ({ type: m.role === 'assistant' ? 'model_output' : 'user_input', content: iaContent(m.content) })),
+          ...(b.system ? { system_instruction: b.system } : {}),
+          generation_config: { max_output_tokens: maxTokens, thinking_summaries: 'auto', ...(b.thinking && b.thinking !== 'off' ? { thinking_level: b.thinking } : {}) },
+        }),
       },
     };
   }
@@ -587,7 +624,7 @@ async function* awsEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ ty
 }
 const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().trim();
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false) {
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false) {
   if (aws) {
     for await (const ev of awsEvents(body)) {
       const d = ev.data ?? {};
@@ -615,13 +652,41 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   }
   // Reasoning the provider billed but did not show (v0.13.0): a Claude thinking block that came
   // back empty, or reasoning tokens counted with no summary text. Named, never dropped.
-  let shown = false, unshown = false, hiddenTokens = 0;
+  let shown = false, unshown = false, hiddenTokens = 0, looks = 0;
   const think = (t: string) => { if (t) { out.think(t); shown = true; } };
   for await (const data of sseData(body)) {
     if (!data || data === '[DONE]') continue;
     let j: any;
     try { j = JSON.parse(data); } catch { continue; }
-    if (p === 'anthropic') {
+    if (ia) {
+      // Interactions API stream (auto video, v0.26.0): step.start names a step, step.delta carries
+      // its text or thought summary, interaction.completed brings the usage. A processing_call is
+      // one look into the video (agentic); what it loads is billed as tool-use input tokens.
+      const ev = String(j.event_type ?? '');
+      if (ev === 'step.start') {
+        const t = String(j.step?.type ?? '');
+        if (t === 'thought') { if (shown) out.think('\n\n'); }
+        else if (t === 'processing_call') looks++;
+        else if (t && t !== 'model_output' && t !== 'processing_result' && t !== 'user_input') out.other(t.replace(/_/g, ' '));
+      } else if (ev === 'step.delta') {
+        const d = j.delta ?? {};
+        if (d.type === 'text') { if (d.text) out.text(d.text); }
+        else if (d.type === 'thought_summary') think(d.content?.text ?? d.text ?? '');
+        else if (d.type === 'image' && d.data) out.img(d.mime_type || 'application/octet-stream', d.data);
+        else if (d.type && d.type !== 'thought_signature' && d.type !== 'signature' && !/^processing/.test(d.type)) out.other(String(d.type).replace(/_/g, ' '));
+      } else if (ev === 'interaction.completed') {
+        const it = j.interaction ?? {}, u = it.usage ?? {};
+        const tool = Number(u.total_tool_use_tokens) || 0, thought = Number(u.total_thought_tokens) || 0;
+        if (Number.isFinite(u.total_input_tokens) && Number.isFinite(u.total_output_tokens)) {
+          usage.in = u.total_input_tokens + tool; usage.out = u.total_output_tokens + thought;
+        }
+        hiddenTokens = thought;
+        const media = [...(u.input_tokens_by_modality ?? []), ...(u.tool_use_tokens_by_modality ?? [])].filter((d: any) => d?.modality === 'video' || d?.modality === 'audio');
+        if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokens) || 0), 0);
+        if (it.status === 'incomplete') usage.stop = 'length';
+        else if (it.status === 'failed') throw new Error(it.error?.message ?? 'the interaction failed');
+      } else if (ev === 'error') throw new Error(j.error?.message ?? 'provider error');
+    } else if (p === 'anthropic') {
       if (j.type === 'content_block_start') {
         const t = j.content_block?.type;
         if (t === 'redacted_thinking') out.other('hidden reasoning');
@@ -716,6 +781,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
     }
   }
   if (unshown) out.other('hidden reasoning');
+  if (looks) out.other(`video skimmed: ${looks} look${looks === 1 ? '' : 's'} into it (agentic; what it loaded is billed as input)`);
   if (!shown && hiddenTokens > 0) out.other(`reasoning it did not show (${hiddenTokens.toLocaleString('en-US')} tokens)`);
 }
 
@@ -952,7 +1018,7 @@ Deno.serve(async (req) => {
   const timer = setTimeout(() => ctl.abort(), WALL_MS);
   req.signal.addEventListener('abort', () => ctl.abort()); // Stop pressed in the page
 
-  const { url, init, aws } = await request(p, key, b);
+  const { url, init, aws, ia } = await request(p, key, b);
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: ctl.signal });
@@ -981,7 +1047,7 @@ Deno.serve(async (req) => {
           img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
           think: (t) => { outChars += t.length; send({ think: t }); },
           other: (k) => { outChars += 1; if (!told.has(k)) { told.add(k); send({ other: k }); } },
-        }, usage, aws);
+        }, usage, aws, ia);
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {

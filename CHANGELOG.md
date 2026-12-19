@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.26.0, 19/12/26 1400 hrs
+- Helium watches YouTube in Google's auto mode (Gary, 19/12/26): at Standard detail, a Helium turn with a YouTube link goes through Google's Interactions API with the video set to "auto", so on a long video it skims the transcript and looks only at the parts it needs instead of every frame. Light and High, other Gemini models and turns without a video go the old way.
+- Each look Helium takes into the video is named under the reply ("video skimmed: n looks"). What it loads is counted as input tokens, its navigation thinking as output; Google's usage gives both, so the meter is exact.
+- The video line above the message box says Helium skims long videos at Standard.
+- ac-chat changed and is deployed as Supabase version 30.
+
 ## v0.25.0, 19/12/26 1318 hrs
 - Gemini Helium is now the Gemini default, in AI chat and as the Gemini member of a new group, so it is also the default YouTube watcher (Gary, 19/12/26). Hydrogen stays in the list, second.
 - Google's video guide (read 19/12/26) lists gemini-helium for YouTube links. aichat calls Gemini directly rather than through Google's SDK, so Helium watches a video the same way Hydrogen did (one frame a second) and costs the same per minute, at the same US$1.50 per million input tokens.
