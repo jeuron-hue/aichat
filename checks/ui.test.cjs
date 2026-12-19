@@ -1189,7 +1189,7 @@ const server = http.createServer((req, res) => {
   const ap0 = seen.length;
   await page.click('#gbar-btn'); await gWaitDone();
   assert.equal(seen.slice(ap0).filter((x) => x.system && /group chat/.test(x.system)).length, 2);
-  assert.match(await page.textContent('#gbar'), /Finished · 1 round.*Every AI passed in round 1.*5 more rounds/s);
+  assert.match(await page.textContent('#gbar'), /Finished · 1 round.*Every AI passed in round 1.*4 more rounds/s);
   assert.match(await page.textContent('#glog'), /Every AI passed in round 1, so the run stopped there\. 4 rounds not spent\./);
   ok('all-PASS stop: a round where every AI passes ends the run and says how many rounds were not spent');
   await page.click('#newchat');
@@ -1224,6 +1224,34 @@ const server = http.createServer((req, res) => {
   const [hiddl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
   assert.match(fs.readFileSync(await hiddl.path(), 'utf8'), /ghid says ok _\(This reply also returned hidden reasoning, which the page cannot show\. It was billed\.\)_/);
   ok('a first message runs the set Rounds; encrypted reasoning goes in the quiet line and the download still names it');
+  await page.click('#newchat');
+  // v0.27.0: Pause after every round, then Resume or Stop; Rounds reads as "Stop after (rounds)"
+  await gModels('claude-haiku-5-5', 'claude-haiku-5-5');
+  await page.click('#gsetup-btn');
+  assert.match(await page.textContent('#gsetup'), /Stop after \(rounds\)/);
+  await page.fill('#g-rounds', '3'); await page.press('#g-rounds', 'Tab'); await page.click('#gsetup-close');
+  await page.check('#gstepr');
+  const n0 = (await page.evaluate(() => gs.members.length));
+  assert.match(await page.textContent('#gbar'), new RegExp(`up to ${n0} calls?\\b`));
+  assert.equal(await page.isHidden('#gbar-end'), true);
+  await page.click('#gbar-btn');
+  const roundPause = () => page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  await roundPause();
+  assert.match(await page.textContent('#gbar'), /Paused · 1 of 3 rounds.*round 1 done/s);
+  assert.equal(await page.locator('#glog .gdiv').count(), 1);
+  assert.equal(await page.locator('#glog .gmsg').count(), n0);
+  await page.click('#gbar-btn'); await roundPause();
+  assert.match(await page.textContent('#gbar'), /Paused · 2 of 3 rounds/);
+  assert.equal(await page.isVisible('#gbar-end'), true);
+  await page.click('#gbar-end');
+  assert.match(await page.textContent('#gbar'), /Finished · 2 rounds.*Next: up to \d+ calls?.*1 more round\s*$/s);
+  assert.equal(await page.isHidden('#gbar-end'), true);
+  assert.equal(await page.locator('#glog .gdiv').count(), 2);
+  await page.uncheck('#gstepr');
+  await page.click('#gbar-btn'); await gWaitDone();
+  assert.match(await page.textContent('#gbar'), /Finished · 3 rounds.*3 more rounds\s*$/s);
+  assert.equal(await page.locator('#glog .gdiv').count(), 3);
+  ok('Pause after every round waits once every AI has spoken; Resume runs the next round, Stop ends the run there');
   await page.click('#newchat');
   await page.click('#tab-ai');
 
