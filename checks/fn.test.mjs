@@ -73,6 +73,25 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
   if (url.endsWith('/v1beta/interactions')) {
     const b = calls.at(-1).body;
+    // Helium auto video (v0.26.0): a streamed Interactions call.
+    if (b.stream) {
+      if (JSON.stringify(b.input).includes('ia-fail')) return new Response('{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}', { status: 400 });
+      return sse([
+        { event_type: 'interaction.created', interaction: { id: 'int_h1', status: 'in_progress' } },
+        { event_type: 'step.start', index: 0, step: { type: 'thought' } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'thought_summary', content: { type: 'text', text: 'Reading the transcript' } } },
+        { event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: 'sig' } },
+        { event_type: 'step.stop', index: 0 },
+        { event_type: 'step.start', index: 1, step: { type: 'processing_call', id: 'call_01' } },
+        { event_type: 'step.start', index: 2, step: { type: 'processing_result', call_id: 'call_01' } },
+        { event_type: 'step.start', index: 3, step: { type: 'processing_call', id: 'call_02' } },
+        { event_type: 'step.start', index: 4, step: { type: 'model_output' } },
+        { event_type: 'step.delta', index: 4, delta: { type: 'text', text: 'Three points' } },
+        { event_type: 'step.stop', index: 4 },
+        { event_type: 'interaction.completed', interaction: { id: 'int_h1', status: 'completed', usage: { total_input_tokens: 400, total_output_tokens: 50, total_thought_tokens: 900, total_tool_use_tokens: 6000, input_tokens_by_modality: [{ modality: 'text', tokens: 400 }], tool_use_tokens_by_modality: [{ modality: 'video', tokens: 5000 }, { modality: 'text', tokens: 1000 }] } } },
+        '[DONE]',
+      ]);
+    }
     if (b.input.some((x) => x.text === 'refuse')) return new Response('{"error":{"code":400,"message":"The prompt was blocked by safety filters.","status":"INVALID_ARGUMENT"}}', { status: 400 });
     const id = 'v1_' + (Object.keys(OMNI_JOBS).length + 1);
     OMNI_JOBS[id] = b.input.some((x) => x.text === 'fail') ? ['in_progress', 'failed'] : b.input.some((x) => x.text === 'slow') ? Array(500).fill('in_progress') : ['in_progress', 'in_progress', 'completed'];
@@ -480,6 +499,27 @@ calls.length = 0;
 await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', video_detail: 'high', messages: msgs }));
 assert.equal(calls[0].body.generationConfig.mediaResolution, undefined, 'no video, no media setting');
 ok('Light asks for low resolution at one frame every 5 s; High for high resolution; only when a video is in the call');
+// Helium auto video (v0.26.0): a Standard YouTube turn on Helium goes to the Interactions API.
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'gemini-helium', system: 'S', thinking: 'low', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'user', content: [{ type: 'text', text: 'sum up' }, VID] }] }));
+assert.match(calls[0].url, /\/v1beta\/interactions$/);
+assert.deepEqual([calls[0].body.stream, calls[0].body.store, calls[0].body.system_instruction, calls[0].body.generation_config.thinking_level, calls[0].body.generation_config.thinking_summaries], [true, false, 'S', 'low', 'auto']);
+assert.deepEqual(calls[0].body.input.map((x) => x.type), ['user_input', 'model_output', 'user_input']);
+assert.deepEqual(calls[0].body.input[2].content, [{ type: 'video', uri: YT, processing: 'auto' }, { type: 'text', text: 'sum up' }]);
+assert.deepEqual(out, [{ think: 'Reading the transcript' }, { t: 'Three points' }, { other: 'video skimmed: 2 looks into it (agentic; what it loaded is billed as input)' }, { done: true, usage: { in: 6400, out: 950, video: 5000 } }]);
+ok('Helium with a YouTube link at Standard uses the Interactions API, video set to auto, store off; look-ups named, tool-use tokens counted as input');
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-helium', video_detail: 'light', messages: [{ role: 'user', content: [VID] }] }));
+assert.match(calls[0].url, /streamGenerateContent/);
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-helium', messages: [{ role: 'user', content: 'no video' }] }));
+assert.match(calls[0].url, /streamGenerateContent/);
+calls.length = 0;
+await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', messages: [{ role: 'user', content: [VID] }] }));
+assert.match(calls[0].url, /streamGenerateContent/);
+let iaBad = await post({ provider: 'gemini', model: 'gemini-helium', messages: [{ role: 'user', content: [VID, { type: 'text', text: 'ia-fail' }] }] });
+assert.equal((await iaBad.json()).error, 'video_unavailable');
+ok('Light, High, no video, or another model keep generateContent; an Interactions refusal of a video reads as video_unavailable');
 for (const [body, why] of [
   [{ provider: 'anthropic', model: 'claude-opus-5-5', messages: [{ role: 'user', content: [VID] }] }, /only Gemini watches videos/],
   [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ type: 'video', url: 'https://evil.example/watch?v=9hE5-98ZeCg' }] }] }, /YouTube watch links/],
