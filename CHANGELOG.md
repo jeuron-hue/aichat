@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.26.1, 19/12/26 1508 hrs
+- Helium's look count now sits in the quiet line under the reply ("skimmed the video: 7 looks"), next to the tokens and cost, instead of the orange notice about output the page cannot show (Gary's live test, 19/12/26: a 26:41 video, 7 looks, 30,147 in, US$0.0644). In group chat it sits next to the model name.
+- ac-chat sends the count as usage.looks; deployed as Supabase version 32. Correction to v0.26.0: its ac-chat is Supabase version 31, not 30 (version 30 had a one-line copy slip and was replaced the same day).
+
 ## v0.26.0, 19/12/26 1400 hrs
 - Helium watches YouTube in Google's auto mode (Gary, 19/12/26): at Standard detail, a Helium turn with a YouTube link goes through Google's Interactions API with the video set to "auto", so on a long video it skims the transcript and looks only at the parts it needs instead of every frame. Light and High, other Gemini models and turns without a video go the old way.
 - Each look Helium takes into the video is named under the reply ("video skimmed: n looks"). What it loads is counted as input tokens, its navigation thinking as output; Google's usage gives both, so the meter is exact.
