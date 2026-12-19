@@ -82,6 +82,7 @@ globalThis.fetch = async (url, init = {}) => {
     awsEv('contentBlockStop', { contentBlockIndex: 0 }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Hello ' } }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Gary' } }),
     awsEv('contentBlockStart', { contentBlockIndex: 2, start: { toolUse: { name: 'x' } } }),
     awsEv('messageStop', { stopReason: mdl === 'e-long' ? 'max_tokens' : 'end_turn' }), awsEv('metadata', { usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 }, metrics: { latencyMs: 5 } })]);
+  if (mdl === 'g-image-split') return sse([{ candidates: [{ content: { parts: [{ text: 'Done' }, { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }] } }], usageMetadata: { promptTokenCount: 110, candidatesTokenCount: 1700, thoughtsTokenCount: 544, candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 20 }, { modality: 'IMAGE', tokenCount: 1680 }] } }]);
   if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
   if (url.endsWith('/v1/responses')) {
     if (mdl === 'o-paint') return sse([{ type: 'response.created' }, { type: 'response.output_item.added', item: { type: 'reasoning' } }, { type: 'response.reasoning_summary_part.added' }, { type: 'response.reasoning_summary_text.delta', delta: 'hmm' }, { type: 'response.reasoning_summary_part.added' }, { type: 'response.reasoning_summary_text.delta', delta: 'ok' }, { type: 'response.output_item.added', item: { type: 'message' } }, { type: 'response.content_part.added', part: { type: 'output_text' } }, { type: 'response.output_text.delta', delta: 'Pic' }, { type: 'response.output_item.added', item: { type: 'image_generation_call' } }, { type: 'response.content_part.added', part: { type: 'output_audio' } }, { type: 'response.completed', response: { usage: { input_tokens: 3, output_tokens: 900, output_tokens_details: { reasoning_tokens: 800 } } } }]);
@@ -359,6 +360,11 @@ for (const [bad, why] of [[{ size: '4k' }, /1K, 2K, 4K or 8K/], [{ aspect: '7:3'
 }
 const notNb = await post({ provider: 'gemini', model: 'gemini-4-hydrogen', image: { size: '2K' }, messages: msgs });
 assert.equal(notNb.status, 400); assert.match((await notNb.json()).message, /Nano Banana only/);
+// image tokens apart (v0.22.1): usage.img, and two usage rows, the second at '<model>:text'
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'g-image-split', messages: msgs }));
+assert.deepEqual(out.at(-1), { done: true, usage: { in: 110, out: 2244, img: 1680 } });
+assert.deepEqual(usageRows().map((c) => [c.body.p_model, c.body.p_in, c.body.p_out]), [['g-image-split', 110, 1680], ['g-image-split:text', 0, 564]]);
 ok('Gemini images reach the page; draft images and code parts are named, once each; image models (Nano Banana 3 too) are asked for images; its size, shape and transparent background go in imageConfig and are checked');
 out = await lines(await post({ provider: 'openai', model: 'o-paint', messages: msgs }));
 assert.deepEqual(out, [{ think: 'hmm' }, { think: '\n\n' }, { think: 'ok' }, { t: 'Pic' }, { other: 'image generation call' }, { other: 'output audio' }, { done: true, usage: { in: 3, out: 900 } }]);

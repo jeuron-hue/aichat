@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.22.1, 19/12/26 1238 hrs
+- Gemini image models: the thinking and text in a reply are now priced at the model's text rate, not the image rate. For Nano Banana 3 that is US$7.50 per million tokens instead of US$30, so Gary's 2K test image of 19/12/26 costs about US$0.055, not US$0.0675. ac-chat records those tokens as a second usage row, '<model>:text' (for example gemini-nano-banana-3:text), which shows in the usage table and Prices. Rows from before this release stay at the image rate.
+- The image cost line above the message box now says the image price is plus any thinking and text, at the lower text rate.
+- Size and shape confirmed working: Gary's 2K 16:9 test came back 2720 x 1530. ac-chat for v0.22.0 was deployed as Supabase version 26.
+
 ## v0.22.0, 18/12/26 2141 hrs
 - Nano Banana 3 image options: with gemini-nano-banana-3 picked (in AI chat or as a group member), a line above the message box sets Size (1K, 2K, 4K, 8K), Shape (Auto or a ratio from 1:1 to 21:9) and Transparent background, and says about what one image costs at that size (1K about US$0.034, 8K about US$0.34). They last for this tab only.
 - Left at 1K, Auto and unticked, nothing extra is sent. ac-chat passes the others to Gemini as imageConfig (imageSize, aspectRatio, background TRANSPARENT) and checks them; if Gemini refuses one, the reply says which options were set and how to reset them.

@@ -28,7 +28,8 @@
 //   {"done":true,"usage":{"in":n,"out":n},"stop":"..."} at the end (usage when the provider
 //                                         gives it; stop only when the reply did not end
 //                                         normally: length, blocked; usage.video: the input
-//                                         tokens a watched video took, part of in)
+//                                         tokens a watched video took, part of in; usage.img:
+//                                         the output tokens that were images, part of out)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
@@ -361,7 +362,7 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string; video?: number };
+type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
@@ -647,6 +648,10 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         // A watched video counts as VIDEO and AUDIO input tokens (part of promptTokenCount).
         const media = (j.usageMetadata.promptTokensDetails ?? []).filter((d: any) => d?.modality === 'VIDEO' || d?.modality === 'AUDIO');
         if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
+        // Output tokens that were images (v0.22.1): the rest of out is text and thinking, billed at
+        // the lower text rate, so it is recorded apart as '<model>:text'.
+        const imgOut = (j.usageMetadata.candidatesTokensDetails ?? []).filter((d: any) => d?.modality === 'IMAGE');
+        if (imgOut.length) usage.img = imgOut.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
       }
       const fr = j.candidates?.[0]?.finishReason;
       if (fr === 'MAX_TOKENS') usage.stop = 'length';
@@ -815,7 +820,13 @@ Deno.serve(async (req) => {
         // (Stop pressed, failure mid-reply), estimate at 4 characters a token and flag it.
         const exact = usage.in != null && usage.out != null;
         if (exact || outChars > 0) {
-          const job = recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
+          // An image model's reply that names its image tokens is two rows (v0.22.1): the images
+          // under the model, its text and thinking under '<model>:text', priced at the text rate.
+          const split = exact && usage.img != null && IMAGE_MODEL.test(b.model);
+          const img = split ? Math.min(usage.img!, usage.out!) : 0;
+          const job = split
+            ? Promise.all([recordUsage(req, p, b.model, usage.in!, img, false), recordUsage(req, p, b.model + ':text', 0, usage.out! - img, false)])
+            : recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
           (globalThis as any).EdgeRuntime?.waitUntil?.(job);
           await job;
         }
