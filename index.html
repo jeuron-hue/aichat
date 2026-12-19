@@ -829,7 +829,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.26.0';
+const APP_VERSION = '0.26.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -964,6 +964,8 @@ function costOf(model, tin, tout) {
 }
 // A reply's cost from its usage. An image model's reply that says how many of its output tokens
 // were images (usage.img) has the rest (text and thinking) priced at '<model>:text' (v0.22.1).
+// Helium's auto video mode (v0.26.1): how many times it looked into the video, shown in the quiet line.
+const skimText = (n) => `skimmed the video: ${n} look${n === 1 ? '' : 's'}`;
 function useParts(model, u) {
   const tin = u.in || 0, tout = u.out || 0;
   if (u.img == null || !priceOf(model + ':text')) return [{ model, in: tin, out: tout }];
@@ -1637,7 +1639,7 @@ function renderVidbar() {
     out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[videoDetail]}: about ${rate.toLocaleString('en-GB')} tokens a minute of video` +
       (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '') + '.');
     // Helium at Standard goes through Google's auto video mode (v0.26.0): long videos are skimmed.
-    if (videoDetail === 'standard' && /^gemini-helium/.test(w[0].model)) out.push('Helium skims long videos (auto mode), so a long one usually costs well under this; each look it takes is named under the reply.');
+    if (videoDetail === 'standard' && /^gemini-helium/.test(w[0].model)) out.push('Helium skims long videos (auto mode), so a long one usually costs well under this; the line under the reply says how many looks it took.');
     out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'It watches each video once: later messages send only the chat text, not the video.');
     if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
   } else if (w.length) {
@@ -2129,6 +2131,7 @@ function paint(e) {
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) {
     meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''} / ${e.usage.out ?? '?'} out tokens`);
+    if (e.usage.looks) meta.push(skimText(e.usage.looks));
     const c = costU(e.model, e.usage);
     if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
   }
@@ -3411,7 +3414,7 @@ function gMsgEl(m) {
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
     if (m.critic) d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag" title="Spoke from the critic seat">CRITIC</span>');
-    d.querySelector('.t').textContent = `${m.model} · ${hhmm(m.ts)}`;
+    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
     if (m.imgs || m.think || (m.others && m.others.length)) {

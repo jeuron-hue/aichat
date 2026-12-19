@@ -1358,6 +1358,8 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(await page.evaluate(() => [PROVIDERS.gemini.models.includes('gemini-helium'), PROVIDERS.gemini.models[0], PROVIDERS.gemini.group, thinkChoices(thinkOpts('gemini-helium')), roomFor('xhigh', G_TOKENS, 'gemini-helium'), usd(costU('gemini-helium', { in: 1e6, out: 1e6 }))]),
     [true, 'gemini-helium', 'gemini-helium', ['', 'minimal', 'low', 'medium', 'high', 'xhigh'], 24000, '9.00']);
   ok('Gemini Helium is the Gemini default and group default, with five thinking levels and Hydrogen\'s price');
+  assert.deepEqual(await page.evaluate(() => [skimText(7), skimText(1)]), ['skimmed the video: 7 looks', 'skimmed the video: 1 look']);
+  ok('Helium\'s look count reads as a quiet line, not an output notice (v0.26.1)');
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();
   console.log(`\n${n} checks passed`);

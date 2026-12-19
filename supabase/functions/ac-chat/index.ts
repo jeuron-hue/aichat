@@ -34,7 +34,9 @@
 //                                         gives it; stop only when the reply did not end
 //                                         normally: length, blocked; usage.video: the input
 //                                         tokens a watched video took, part of in; usage.img:
-//                                         the output tokens that were images, part of out)
+//                                         the output tokens that were images, part of out;
+//                                         usage.looks: how many times Helium's auto mode
+//                                         looked into a video, v0.26.1)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
@@ -380,7 +382,7 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number };
+type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
@@ -781,7 +783,9 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
     }
   }
   if (unshown) out.other('hidden reasoning');
-  if (looks) out.other(`video skimmed: ${looks} look${looks === 1 ? '' : 's'} into it (agentic; what it loaded is billed as input)`);
+  // Each look Helium took into the video (v0.26.1): a count for the reply's quiet line, not an
+  // output part, so it rides on usage rather than {other}.
+  if (looks) usage.looks = looks;
   if (!shown && hiddenTokens > 0) out.other(`reasoning it did not show (${hiddenTokens.toLocaleString('en-US')} tokens)`);
 }
 
