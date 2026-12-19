@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.26.2, 19/12/26 1611 hrs
+- Group chat: a first message sent before Start now runs the full number of Rounds set in Set up, like Start does (Gary's run of 19/12/26 stopped after 1 of 5 rounds, because a first message started only one round). A message after a finished run still starts one more round. The call cap counts the full run for a first message.
+- Reasoning that a provider returns only in encrypted form (Ergo on Bedrock does this on every reply) now sits in the quiet line under the reply, "reasoning hidden by the provider, billed as output", instead of the orange notice. Download chat still names it. No ac-chat change.
+
 ## v0.26.1, 19/12/26 1508 hrs
 - Helium's look count now sits in the quiet line under the reply ("skimmed the video: 7 looks"), next to the tokens and cost, instead of the orange notice about output the page cannot show (Gary's live test, 19/12/26: a 26:41 video, 7 looks, 30,147 in, US$0.0644). In group chat it sits next to the model name.
 - ac-chat sends the count as usage.looks; deployed as Supabase version 32. Correction to v0.26.0: its ac-chat is Supabase version 31, not 30 (version 30 had a one-line copy slip and was replaced the same day).

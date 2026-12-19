@@ -46,6 +46,11 @@ function mockFn(body, res) {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
     return res.end(line({ think: 'A flask, I think.' }) + line({ img: { mime: 'image/png', data: PAINT.toString('base64') } }) + line({ other: 'executable code' }) + line({ done: true, usage: { in: 50, out: 1300 } }));
   }
+  // a member whose reasoning comes back only encrypted, as Ergo's does on Bedrock (v0.26.2)
+  if (/^You are a member of a group chat/.test(body.system || '') && body.model === 'ghid') {
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    return res.end(line({ other: 'hidden reasoning' }) + line({ t: 'ghid says ok' }) + line({ done: true, usage: { in: 100, out: 20 } }));
+  }
   if (/^You are a member of a group chat/.test(body.system || '') && !F[body.model]) {
     const last = body.messages[body.messages.length - 1].content;
     const text = body.model === 'passer' ? '[pass]' : `${body.model} says ok`;
@@ -1204,6 +1209,21 @@ const server = http.createServer((req, res) => {
   await page.click('#gbar-btn'); // Pause
   await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
   ok('typing pause: a draft holds the next turn (the reply in flight still lands); clearing it goes on');
+  await page.click('#newchat');
+  // v0.26.2: a first message (before Start) runs the full set of Rounds, not one round;
+  // reasoning returned only encrypted sits in the quiet line, not the orange notice
+  await gModels('ghid', 'claude-haiku-5-5');
+  await page.click('#gsetup-btn'); await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab'); await page.click('#gsetup-close');
+  await page.fill('#input', 'Over to you.'); await page.press('#input', 'Enter');
+  await gWaitDone();
+  assert.match(await page.textContent('#gbar'), /Finished · 2 rounds/);
+  assert.equal(await page.locator('#glog .gdiv').count(), 2);
+  assert.match(await page.textContent('#glog .gmsg .t'), /reasoning hidden by the provider, billed as output/);
+  assert.doesNotMatch(await page.textContent('#glog'), /which the page cannot show/);
+  await page.click('#save');
+  const [hiddl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  assert.match(fs.readFileSync(await hiddl.path(), 'utf8'), /ghid says ok _\(This reply also returned hidden reasoning, which the page cannot show\. It was billed\.\)_/);
+  ok('a first message runs the set Rounds; encrypted reasoning goes in the quiet line and the download still names it');
   await page.click('#newchat');
   await page.click('#tab-ai');
 

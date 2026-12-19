@@ -788,7 +788,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="2000" inputmode="numeric" class="mono"></label>
     </div>
     <label class="gs-field">Call cap per send<input type="number" id="g-cap" min="1" max="500" inputmode="numeric" class="mono"></label>
-    <p class="gs-note">Start, Resume, more rounds, or a message that starts a round, is one send. A send that could make more calls than this is stopped before any call, and the bar says why. The AIs are asked for about one word per 8 of Max characters; Max characters is the hard cut.</p>
+    <p class="gs-note">Start, Resume, more rounds, or a message that starts a run or a round, is one send. A send that could make more calls than this is stopped before any call, and the bar says why. The AIs are asked for about one word per 8 of Max characters; Max characters is the hard cut.</p>
     <label class="gs-field">My name<input type="text" id="g-human" maxlength="20"></label>
     <div class="gs-sec">CRITIC MODE</div>
     <label class="gs-field">Critic seat<select id="g-critic"></select></label>
@@ -829,7 +829,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.26.1';
+const APP_VERSION = '0.26.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1965,7 +1965,15 @@ const bytesOf = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixe
 const fileStamp = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
 const slugOf = (x, dflt) => String(x).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || dflt;
 const listAnd = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]);
-const otherNote = (others) => (others && others.length ? `This reply also returned ${listAnd(others)}, which the page cannot show. It was billed.` : '');
+// Reasoning a provider returns only encrypted or redacted (Ergo on Bedrock does this on every
+// reply) is routine: it goes in the reply's quiet line, not the notice (v0.26.2). Downloads
+// pass all = true and name it in the notice as before.
+const QUIET_OTHER = 'hidden reasoning';
+const quietOther = (others) => (others && others.includes(QUIET_OTHER) ? 'reasoning hidden by the provider, billed as output' : '');
+const otherNote = (others, all = false) => {
+  const xs = (others || []).filter((x) => all || x !== QUIET_OTHER);
+  return xs.length ? `This reply also returned ${listAnd(xs)}, which the page cannot show. It was billed.` : '';
+};
 let imgSeq = 0; // numbers images across the tab, so no two downloads share a name
 function outImage(img, base) {
   try {
@@ -2132,6 +2140,9 @@ function paint(e) {
   if (e.usage && e.usage.in != null) {
     meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''} / ${e.usage.out ?? '?'} out tokens`);
     if (e.usage.looks) meta.push(skimText(e.usage.looks));
+  }
+  if (quietOther(e.others)) meta.push(quietOther(e.others));
+  if (e.usage && e.usage.in != null) {
     const c = costU(e.model, e.usage);
     if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
   }
@@ -2805,7 +2816,7 @@ function chatMarkdown() {
     if (e.vids && e.vids.length) out.push(`_Videos: ${e.vids.map((i) => i.name).join(', ')} (each has its own Download button)_`, '');
     if (e.state === 'stopped') out.push('_Stopped._', '');
     if (e.state === 'error') out.push(`_Failed: ${e.error}_`, '');
-    const nt = [e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
+    const nt = [e.attNote, e.note, otherNote(e.others, true)].filter(Boolean).join(' ');
     if (nt) out.push(`_${nt}_`, '');
   }
   return out.join('\n');
@@ -2900,7 +2911,7 @@ function chatPdfHtml() {
         printFigs(atts.filter((a) => a.url)) + (e.text ? `<div class="text">${escHtml(e.text)}</div>` : '') + '</div>');
       continue;
     }
-    const nt = [e.state === 'stopped' ? 'Stopped.' : '', e.state === 'error' ? `Failed: ${e.error}` : '', e.attNote, e.note, otherNote(e.others)].filter(Boolean).join(' ');
+    const nt = [e.state === 'stopped' ? 'Stopped.' : '', e.state === 'error' ? `Failed: ${e.error}` : '', e.attNote, e.note, otherNote(e.others, true)].filter(Boolean).join(' ');
     out.push(`<div class="turn ai" style="--pc:${printColour(e.prov)[0]}"><div class="head">${printTile(e.prov, slotTile(e.prov, e.slot, / \(\d\)$/.test(e.name)))}${escHtml(e.name)} <span class="meta">${escHtml(e.model)}${e.at ? ' · ' + escHtml(when(e.at)) : ''}</span></div>` +
       printThink(e) + (e.text ? `<div class="text">${md(e.text)}</div>` : '') + printFigs(e.imgs) + ((e.vids || []).length ? `<div class="note">Videos (download them from the chat): ${escHtml(e.vids.map((v) => v.name).join(', '))}</div>` : '') + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
   }
@@ -3309,7 +3320,7 @@ function gBurst(kind) {
   const n = gs.members.length;
   if (!n) return 0;
   if ($('gstep').checked) return 1;
-  if (kind === 'send') return n;
+  if (kind === 'send') return gc.status === 'idle' ? n * gs.rounds : n; // a first message starts the full run (v0.26.2)
   if (gc.status === 'paused') return Math.max(0, gc.order.length - gc.turn) + Math.max(0, gc.endRound - gc.round) * n;
   return n * gs.rounds;
 }
@@ -3317,7 +3328,7 @@ function gBurst(kind) {
 function gCapOk(kind) {
   const c = gBurst(kind);
   if (c <= gs.callCap) { gc.burst = 0; gc.burstCap = gs.callCap; gc.blocked = ''; return true; }
-  const what = kind === 'send' ? 'Your message would start a round of' : gc.status === 'paused' ? 'Resuming could make up to' : 'This could make up to';
+  const what = kind === 'send' ? (gc.status === 'idle' ? 'Your message would start a run of up to' : 'Your message would start a round of') : gc.status === 'paused' ? 'Resuming could make up to' : 'This could make up to';
   gc.blocked = `Not sent: ${what} ${c} calls, over your cap of ${gs.callCap}. Lower Rounds, tick Pause after every reply, or raise the cap in Set up.`;
   gRender();
   return false;
@@ -3352,7 +3363,8 @@ function gNew() {
   if (screen === 'group') { pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
   gRender();
 }
-// Gary's message goes in before the next speaker. Before any run, it starts one round.
+// Gary's message goes in before the next speaker. Before any run it starts the full run of
+// Rounds, like Start (v0.26.2, Gary 19/12/26); after a finished run it starts one more round.
 function gSend() {
   const text = $('input').value.trim();
   if (!text && !pending.length) return;
@@ -3368,7 +3380,7 @@ function gSend() {
   gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: ytLinks(text) });
   renderVidbar();
   gToBottom();
-  if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round; gc.status = 'running'; gLoop(); }
+  if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gs.rounds; gc.status = 'running'; gLoop(); }
   else if (gc.status === 'finished') { gc.allPassed = 0; gc.endRound = gc.round; gc.status = 'running'; gLoop(); }
   gUnhold();
   gRender();
@@ -3414,7 +3426,7 @@ function gMsgEl(m) {
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
     if (m.critic) d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag" title="Spoke from the critic seat">CRITIC</span>');
-    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', hhmm(m.ts)].filter(Boolean).join(' · ');
+    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
     if (m.imgs || m.think || (m.others && m.others.length)) {
@@ -3426,7 +3438,7 @@ function gMsgEl(m) {
   d.className = 'gpill' + (m.kind === 'error' ? ' err' : m.kind === 'system' ? ' sys' : '');
   const p = document.createElement('span'); p.className = 'p';
   if (m.kind !== 'system') { const sq = document.createElement('span'); sq.className = 'sq ' + pv(m.prov); sq.setAttribute('aria-hidden', 'true'); p.appendChild(sq); }
-  p.append(m.kind === 'pass' ? `${m.name} read it and passed` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
+  p.append(m.kind === 'pass' ? `${m.name} read it and passed${quietOther(m.others) ? ` (${quietOther(m.others)})` : ''}` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
   if (m.detail) p.title = 'Details: ' + m.detail;
   d.appendChild(p);
   if (m.kind === 'pass' && (m.think || (m.others && m.others.length))) {
@@ -3741,7 +3753,7 @@ function gMarkdown(now = new Date()) {
   ];
   for (const m of gc.messages) {
     const t = hm(new Date(m.ts));
-    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', otherNote(m.others)].filter(Boolean).join('; ');
+    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
     if (m.kind === 'ai') lines.push(`**${t} ${m.name}${m.critic ? ' (critic)' : ''}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}`, '');
@@ -3772,7 +3784,7 @@ function gPdf() {
         (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + '</div>');
       continue;
     }
-    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', otherNote(m.others)].filter(Boolean).join(' ');
+    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
       out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${m.critic ? ' (critic)' : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
         printThink(m) + (m.text ? `<div class="text gtext">${escHtml(m.text)}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
