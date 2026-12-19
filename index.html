@@ -816,7 +816,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.22.0';
+const APP_VERSION = '0.22.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -869,6 +869,12 @@ const PRICES = {
   'gemini-3-pro-image': [2, 120, '2026-12-03'],
   'gemini-2.5-flash-image': [0.30, 30, '2026-12-03'],
   'gemini-nano-banana-3': [1.5, 30, '2026-12-18'],
+  // The text and thinking an image model writes, at its text output rate (v0.22.1, Gary 19/12/26).
+  // ac-chat records those tokens under '<model>:text', so the meter prices them apart from the images.
+  'gemini-nano-banana-3:text': [0, 7.5, '2026-12-19'],
+  'gemini-3.1-flash-image:text': [0, 3, '2026-12-19'],
+  'gemini-3-pro-image:text': [0, 12, '2026-12-19'],
+  'gemini-2.5-flash-image:text': [0, 2.5, '2026-12-19'],
   'gpt-6.3-astra': [8, 40, '2026-12-15'],
   'qwen4-35b-a3b': [0.06, 0.36, '2026-12-15'],
 };
@@ -936,6 +942,19 @@ function provOfId(model) {
 function costOf(model, tin, tout) {
   const p = priceOf(model);
   return p ? (tin * p[0] + tout * p[1]) / 1e6 : null;
+}
+// A reply's cost from its usage. An image model's reply that says how many of its output tokens
+// were images (usage.img) has the rest (text and thinking) priced at '<model>:text' (v0.22.1).
+function useParts(model, u) {
+  const tin = u.in || 0, tout = u.out || 0;
+  if (u.img == null || !priceOf(model + ':text')) return [{ model, in: tin, out: tout }];
+  const img = Math.min(u.img, tout);
+  return [{ model, in: tin, out: img }, { model: model + ':text', in: 0, out: tout - img }];
+}
+function costU(model, u) {
+  let c = 0;
+  for (const x of useParts(model, u)) { const y = costOf(x.model, x.in, x.out); if (y == null) return null; c += y; }
+  return c;
 }
 function usd(x) {
   if (x == null) return 'no price';
@@ -1634,7 +1653,7 @@ function renderImgbar() {
   if (!w.length) { bar.hidden = true; return; }
   const tok = IMG_SIZES[imgOpts.size], c = costOf(w[0].model, 0, tok);
   $('img-text').textContent = `Images from ${w.map((a) => a.name).join(' and ')}: ${imgOpts.size} is about ${tok.toLocaleString('en-GB')} tokens an image` +
-    (c != null ? ` (~US$${usd(c)})` : '') + '.';
+    (c != null ? ` (~US$${usd(c)})` : '') + ', plus any thinking and text at the lower text rate.';
   $('img-size').value = imgOpts.size; $('img-aspect').value = imgOpts.aspect; $('img-clear').checked = imgOpts.clear;
   bar.hidden = false;
 }
@@ -2033,7 +2052,7 @@ function paint(e) {
   if (e.ms != null) meta.push((e.ms / 1000).toFixed(1) + ' s');
   if (e.usage && e.usage.in != null) {
     meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''} / ${e.usage.out ?? '?'} out tokens`);
-    const c = costOf(e.model, e.usage.in, e.usage.out || 0);
+    const c = costU(e.model, e.usage);
     if (c != null) meta.push(`${e.usage.est ? '~' : ''}US$${usd(c)}`);
   }
   e.el.querySelector('.meta').textContent = meta.join(' · ');
@@ -2190,8 +2209,10 @@ function renderUsage() {
   };
   for (const e of screen === 'group' ? gc.messages : log) {
     if ((e.kind !== 'ai' && e.kind !== 'pass') || !e.usage || e.usage.in == null) continue;
-    const r = row(e.prov, e.model);
-    r.cin += e.usage.in; r.cout += e.usage.out || 0; r.cest = r.cest || !!e.usage.est;
+    for (const x of useParts(e.model, e.usage)) {
+      const r = row(e.prov, x.model);
+      r.cin += x.in; r.cout += x.out; r.cest = r.cest || !!e.usage.est;
+    }
   }
   for (const m of month || []) {
     const r = row(m.provider, m.model);
@@ -3150,7 +3171,7 @@ async function gLoop() {
         for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); else if (!others.includes('an image the page could not read')) others.push('an image the page could not read'); }
         const extra = { think: r.think, others };
         gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, cut: r.cut ? gs.maxChars : 0, usage: r.usage, imgs, ...extra });
-        if (r.usage) { loadMonth(); gSession.use.push({ model: m.model, in: r.usage.in || 0, out: r.usage.out || 0 }); }
+        if (r.usage) { loadMonth(); gSession.use.push(...useParts(m.model, r.usage)); }
       }
       renderChips();
       gc.turn++;
@@ -3311,7 +3332,7 @@ function gRoundText(n) {
   for (const m of gc.messages) {
     if (m.round !== n || !m.usage || m.usage.in == null) continue;
     tin += m.usage.in; tout += m.usage.out || 0;
-    const c = costOf(m.model, m.usage.in, m.usage.out || 0);
+    const c = costU(m.model, m.usage);
     if (c != null) { cost += c; priced = true; }
   }
   return `ROUND ${n}` + (tin + tout ? ` · ${spaced(tin + tout)} tokens` + (priced ? ` · US$${usd(cost)}` : '') : '');
@@ -3439,7 +3460,7 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && gsOpen
 window.addEventListener('resize', () => { if (gsOpen) gPlaceSetup(); });
 function gMemberCost(id) {
   let c = 0, any = false;
-  for (const m of gc.messages) if (m.senderId === id && m.usage && m.usage.in != null) { const x = costOf(m.model, m.usage.in, m.usage.out || 0); if (x != null) { c += x; any = true; } }
+  for (const m of gc.messages) if (m.senderId === id && m.usage && m.usage.in != null) { const x = costU(m.model, m.usage); if (x != null) { c += x; any = true; } }
   return any ? 'US$' + usd(c) : '';
 }
 function gRenderMembersHead() {

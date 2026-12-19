@@ -744,7 +744,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.isVisible('#imgbar'), false, 'no image options for a chat model');
   await pk(1); await page.selectOption('#model1', 'gemini-nano-banana-3');
   await page.waitForSelector('#imgbar:not([hidden])');
-  assert.match(await page.textContent('#img-text'), /^Images from Gemini: 1K is about 1,120 tokens an image \(~US\$0\.0336\)\.$/);
+  assert.match(await page.textContent('#img-text'), /^Images from Gemini: 1K is about 1,120 tokens an image \(~US\$0\.0336\), plus any thinking and text at the lower text rate\.$/);
   assert.deepEqual(await page.$$eval('#img-size option', (os) => os.map((o) => o.textContent)), ['1K', '2K', '4K', '8K']);
   assert.equal(await page.$eval('#img-aspect option', (o) => o.textContent), 'Auto');
   let ib0 = seen.length;
@@ -759,6 +759,9 @@ const server = http.createServer((req, res) => {
   await pk(1); await page.selectOption('#model1', 'gemini-4-hydrogen');
   assert.equal(await page.isVisible('#imgbar'), false);
   await page.click('#newchat');
+  assert.equal(await page.evaluate(() => usd(costU('gemini-nano-banana-3', { in: 110, out: 2244, img: 1680 }))), '0.0548');
+  assert.equal(await page.evaluate(() => usd(costU('gemini-nano-banana-3', { in: 110, out: 2244 }))), '0.0675');
+  ok('an image reply that names its image tokens prices its thinking and text at the text rate');
   ok('Nano Banana 3 shows Size, Shape and Transparent background with the cost of an image; only changed options are sent');
 
   // ---------- YouTube videos (v0.11.0): Gemini watches them, the others get the link only ----------
