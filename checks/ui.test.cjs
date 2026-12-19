@@ -910,7 +910,7 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.textContent('#ctx-btn .lbl'), 'Group notice');
   assert.match(await page.textContent('#gbar'), /Not started.*Start/s);
   assert.match(await page.textContent('#glog'), /Group chat/);
-  assert.deepEqual(await page.$$eval('#gchips .gchip', (bs) => bs.map((b) => b.textContent)), ['CClaudeclaude-haiku-5-5', 'GGeminigemini-4-hydrogen', 'GChatGPTgpt-6-luna']);
+  assert.deepEqual(await page.$$eval('#gchips .gchip', (bs) => bs.map((b) => b.textContent)), ['CClaudeclaude-haiku-5-5', 'GGeminigemini-helium', 'GChatGPTgpt-6-luna']);
   assert.deepEqual(await page.$$eval('#gchips .gchip .tile', (ts) => ts.map((t) => getComputedStyle(t).backgroundColor)), ['rgb(169, 87, 47)', 'rgb(58, 111, 208)', 'rgb(107, 92, 201)']);
   assert.deepEqual(await page.evaluate(() => [gLetter({ name: 'Claude', prov: 'anthropic' }), gLetter({ name: 'Prof Wu', prov: 'anthropic' }), pv('anthropic')]), ['C', 'P', 'pv-anthropic']);
   ok('group members wear their provider colour; a custom name changes the letter only');
@@ -1356,8 +1356,8 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(await page.evaluate(() => [roomFor('', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', G_TOKENS, 'mystery-1'), roomFor('low', G_TOKENS, 'gemini-4-hydrogen'), roomFor('', MAX_TOKENS, 'gemini-4-hydrogen')]), [16000, 4000, 8000, 16000]);
   ok('a model that thinks, left at Model default, gets the High reply room; one with no picker keeps the screen\'s room');
   assert.deepEqual(await page.evaluate(() => [PROVIDERS.gemini.models.includes('gemini-helium'), PROVIDERS.gemini.models[0], PROVIDERS.gemini.group, thinkChoices(thinkOpts('gemini-helium')), roomFor('xhigh', G_TOKENS, 'gemini-helium'), usd(costU('gemini-helium', { in: 1e6, out: 1e6 }))]),
-    [true, 'gemini-4-hydrogen', 'gemini-4-hydrogen', ['', 'minimal', 'low', 'medium', 'high', 'xhigh'], 24000, '9.00']);
-  ok('Gemini Helium is a Gemini pick with five thinking levels and Hydrogen\'s price; Hydrogen stays the default');
+    [true, 'gemini-helium', 'gemini-helium', ['', 'minimal', 'low', 'medium', 'high', 'xhigh'], 24000, '9.00']);
+  ok('Gemini Helium is the Gemini default and group default, with five thinking levels and Hydrogen\'s price');
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();
   console.log(`\n${n} checks passed`);

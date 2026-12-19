@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.25.0, 19/12/26 1318 hrs
+- Gemini Helium is now the Gemini default, in AI chat and as the Gemini member of a new group, so it is also the default YouTube watcher (Gary, 19/12/26). Hydrogen stays in the list, second.
+- Google's video guide (read 19/12/26) lists gemini-helium for YouTube links. aichat calls Gemini directly rather than through Google's SDK, so Helium watches a video the same way Hydrogen did (one frame a second) and costs the same per minute, at the same US$1.50 per million input tokens.
+- ac-chat is unchanged; v0.24.0's ac-chat was deployed as Supabase version 29.
+
 ## v0.24.0, 19/12/26 1302 hrs
 - Gemini Helium (gemini-helium, Google's release of 18/12/26 that succeeds Hydrogen as the fast Gemini 4 tier) is in the Gemini list, for AI chat and as a Group chat member. Hydrogen stays the default.
 - Its price is built in: US$1.50 in, US$7.50 out per million tokens, the same as Hydrogen (Google's pricing page, read 19/12/26). It has a free tier as well.
