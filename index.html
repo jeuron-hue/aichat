@@ -431,6 +431,8 @@ body:not(.in) .modes{display:none}
 .gstep{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);white-space:nowrap;cursor:pointer}
 .gstep input{width:16px;height:16px;min-height:16px;margin:0}
 .gstep .lbl-short{display:none}
+.gstep + .gstep{margin-left:0}
+#gbar-end[hidden]{display:none}
 .gbar.blocked{flex-wrap:wrap}
 .gbar.blocked .gbar-what{white-space:normal;color:var(--watch)}
 body.scr-group .dock-in{max-width:860px}
@@ -715,6 +717,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
         <span class="mono" id="gbar-round"></span>
         <span class="gbar-what" id="gbar-what" role="status"></span>
         <label class="gstep" title="Each reply pauses the run; Resume brings the next one. Stays ticked until you untick it."><input type="checkbox" id="gstep"><span class="lbl">Pause after every reply</span><span class="lbl-short">Step</span></label>
+        <label class="gstep" title="The run pauses each time every AI has had its turn; Resume runs the next round, Stop ends the run there. Stays ticked until you untick it."><input type="checkbox" id="gstepr"><span class="lbl">Pause after every round</span><span class="lbl-short">Round</span></label>
+        <button type="button" id="gbar-end" hidden title="End the run here. The chat stays; more rounds can follow.">Stop</button>
         <button type="button" class="solid" id="gbar-btn">Start</button>
       </div>
       <div class="composer">
@@ -782,13 +786,15 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div class="gs-sec" id="g-members-head"></div>
     <div class="gs-members" id="g-members"></div>
     <p class="gs-note" id="g-members-note"></p>
-    <div class="gs-sec">EACH ROUND</div>
+    <div class="gs-sec">RUN LENGTH</div>
     <div class="gs-grid">
-      <label class="gs-field">Rounds<input type="number" id="g-rounds" min="1" max="100" inputmode="numeric" class="mono"></label>
-      <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="2000" inputmode="numeric" class="mono"></label>
+      <label class="gs-field" title="The run stops by itself after this many rounds. A round is every AI having its turn once.">Stop after (rounds)<input type="number" id="g-rounds" min="1" max="100" inputmode="numeric" class="mono"></label>
+      <label class="gs-field">Call cap per send<input type="number" id="g-cap" min="1" max="500" inputmode="numeric" class="mono"></label>
     </div>
-    <label class="gs-field">Call cap per send<input type="number" id="g-cap" min="1" max="500" inputmode="numeric" class="mono"></label>
-    <p class="gs-note">Start, Resume, more rounds, or a message that starts a run or a round, is one send. A send that could make more calls than this is stopped before any call, and the bar says why. The AIs are asked for about one word per 8 of Max characters; Max characters is the hard cut.</p>
+    <p class="gs-note">A round is every AI having its turn once. A run that stops early (Stop, or every AI passing) can go on to this total; after that, more rounds add this many again. Start, Resume, more rounds, or a message that starts a run or a round, is one send. A send that could make more calls than the cap is stopped before any call, and the bar says why.</p>
+    <div class="gs-sec">EACH REPLY</div>
+    <label class="gs-field">Max characters<input type="number" id="g-max" min="5" max="2000" inputmode="numeric" class="mono"></label>
+    <p class="gs-note">The AIs are asked for about one word per 8 of Max characters; Max characters is the hard cut.</p>
     <label class="gs-field">My name<input type="text" id="g-human" maxlength="20"></label>
     <div class="gs-sec">CRITIC MODE</div>
     <label class="gs-field">Critic seat<select id="g-critic"></select></label>
@@ -829,7 +835,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.26.2';
+const APP_VERSION = '0.27.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2976,7 +2982,7 @@ const gNotice = () => $('gnote-text').value.trim();
 
 // The chat itself, in page memory only.
 const gc = { gen: 0, status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, ctl: null, skipped: new Map(), allOut: false,
-  modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null };
+  modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0 };
 // Rotate (Critic mode): the seat moves on with each new topic, that is each change of the group
 // notice and each New chat. The count lives in page memory only.
 let gTopic = 0;
@@ -3249,6 +3255,9 @@ async function gLoop() {
           gAdd({ kind: 'system', text: `Every AI passed in round ${gc.round - 1}, so the run stopped there. ${left} round${left === 1 ? '' : 's'} not spent.` });
           break;
         }
+        // Pause after every round (v0.27.0, Gary 19/12/26): once every AI has had its turn the run
+        // waits; Resume runs the next round, Stop ends the run there.
+        if ($('gstepr').checked && gc.round <= gc.endRound) { gc.status = 'paused'; gc.roundPaused = gc.round - 1; break; }
         continue;
       }
       // Typing pause (Gary, 14/12/26): while there is a draft in the message box, the next turn waits.
@@ -3320,16 +3329,20 @@ function gBurst(kind) {
   const n = gs.members.length;
   if (!n) return 0;
   if ($('gstep').checked) return 1;
+  if ($('gstepr').checked) return gc.status === 'paused' && gc.turn > 0 ? Math.max(0, gc.order.length - gc.turn) : n; // to the end of this round
   if (kind === 'send') return gc.status === 'idle' ? n * gs.rounds : n; // a first message starts the full run (v0.26.2)
   if (gc.status === 'paused') return Math.max(0, gc.order.length - gc.turn) + Math.max(0, gc.endRound - gc.round) * n;
-  return n * gs.rounds;
+  return n * (gc.status === 'finished' ? gMore() : gs.rounds);
 }
+// Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
+// goes on only to that total; once the total is reached, another full set.
+function gMore() { return gc.endRound > 0 && gc.endRound < gs.rounds ? gs.rounds - gc.endRound : gs.rounds; }
 // True when the action may go; otherwise the bar says why and nothing is called.
 function gCapOk(kind) {
   const c = gBurst(kind);
   if (c <= gs.callCap) { gc.burst = 0; gc.burstCap = gs.callCap; gc.blocked = ''; return true; }
   const what = kind === 'send' ? (gc.status === 'idle' ? 'Your message would start a run of up to' : 'Your message would start a round of') : gc.status === 'paused' ? 'Resuming could make up to' : 'This could make up to';
-  gc.blocked = `Not sent: ${what} ${c} calls, over your cap of ${gs.callCap}. Lower Rounds, tick Pause after every reply, or raise the cap in Set up.`;
+  gc.blocked = `Not sent: ${what} ${c} calls, over your cap of ${gs.callCap}. Lower Stop after (rounds), tick Pause after every round or every reply, or raise the cap in Set up.`;
   gRender();
   return false;
 }
@@ -3344,11 +3357,18 @@ function gSessionText() {
 function gStart() {
   if (!gs.members.length) { gOpenSetup(true); return; }
   if (!gCapOk('run')) return;
-  gc.held = false; gc.allPassed = 0; gc.stepped = null;
+  gc.held = false; gc.allPassed = 0; gc.stepped = null; gc.roundPaused = 0;
   if (gc.status === 'idle') { gc.round = 1; gc.turn = 0; gc.endRound = gs.rounds; gc.status = 'running'; }
   else if (gc.status === 'paused') { gc.skipped.clear(); gc.allOut = false; gc.status = 'running'; }
-  else if (gc.status === 'finished') { gc.skipped.clear(); gc.endRound = gc.round - 1 + gs.rounds; gc.status = 'running'; }
+  else if (gc.status === 'finished') { gc.skipped.clear(); gc.endRound = gc.round - 1 + gMore(); gc.status = 'running'; }
   gLoop(); gRender();
+}
+// Stop (v0.27.0): ends a paused run where it is, as if its Rounds ran out. More rounds can follow.
+function gEnd() {
+  if (gc.status !== 'paused' || gc.typing) return;
+  if (gc.turn > 0) { gc.round++; gc.turn = 0; } // a round cut short still counts as run
+  gc.endRound = Math.max(1, gc.round - 1); gc.status = 'finished'; gc.stepped = null; gc.roundPaused = 0; gc.allOut = false; gc.blocked = '';
+  gRender();
 }
 function gPause() { if (gc.status === 'running') { gc.status = 'paused'; gRender(); } }
 function gNew() {
@@ -3357,7 +3377,7 @@ function gNew() {
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear(); gBadVid.clear();
   if (gHas() && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++; // a New chat is a new topic
-  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null });
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0 });
   gc.skipped.clear();
   $('glog').innerHTML = '';
   if (screen === 'group') { pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
@@ -3500,16 +3520,17 @@ function gRenderBar() {
     else if (tm && gTypingHold()) what.push('The next turn waits while you type.');
   }
   else if (st === 'paused') {
-    round = `Paused · round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Resume';
+    round = gc.roundPaused ? `Paused · ${gc.roundPaused} of ${gc.endRound} rounds` : `Paused · round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Resume';
     if (gc.allOut) what.push('Every member is out of credit or failing. Fix it, then Resume.');
     else if (tm) what.push(`${tm.name} is finishing…`);
     else if (gc.stepped) what.push(`after ${gc.stepped}'s reply`);
+    else if (gc.roundPaused) what.push(`round ${gc.roundPaused} done`);
     if (!tm && !gc.allOut) what.push(`Resume: ${calls('run')}`);
   } else {
     round = `Finished · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`;
     if (gc.allPassed) what.push(`Every AI passed in round ${gc.allPassed}`);
     what.push(`Next: ${calls('run')}`);
-    btn = `${gs.rounds} more round${gs.rounds === 1 ? '' : 's'}`; }
+    const mr = gMore(); btn = `${mr} more round${mr === 1 ? '' : 's'}`; }
   if (!gc.allOut) what.push(...gSkipText());
   if (gSessionText()) what.push(gSessionText());
   if (gc.blocked) what.unshift(gc.blocked);
@@ -3518,8 +3539,10 @@ function gRenderBar() {
   $('gbar-what').textContent = what.length ? '· ' + what.join(' · ') : '';
   $('gbar-btn').textContent = btn;
   $('gbar-btn').disabled = st === 'idle' && !gs.members.length;
+  $('gbar-end').hidden = !(st === 'paused' && !tm);
 }
 $('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
+$('gbar-end').addEventListener('click', gEnd);
 function gChipWarn(m) {
   const why = gc.skipped.get(m.id);
   const credit = why === 'out of credit' || isBroke(m.prov, m.model);
@@ -3696,6 +3719,7 @@ $('g-human').addEventListener('input', () => { gs.humanName = $('g-human').value
 $('g-rounds').addEventListener('change', () => { gs.rounds = Math.min(100, Math.max(1, parseInt($('g-rounds').value, 10) || gs.rounds)); $('g-rounds').value = gs.rounds; gSave(); gRender(); });
 $('g-cap').addEventListener('change', () => { gs.callCap = Math.min(500, Math.max(1, parseInt($('g-cap').value, 10) || gs.callCap)); $('g-cap').value = gs.callCap; gc.blocked = ''; gSave(); gRender(); });
 $('gstep').addEventListener('change', () => { gc.blocked = ''; gRender(); });
+$('gstepr').addEventListener('change', () => { gc.blocked = ''; gRender(); });
 $('g-max').addEventListener('change', () => { gs.maxChars = Math.min(G_MAX_CHARS, Math.max(5, parseInt($('g-max').value, 10) || gs.maxChars)); $('g-max').value = gs.maxChars; gSave(); gRender(); });
 
 // Critic mode: the mode itself sits in row 2; the seat and its instructions in Set up.

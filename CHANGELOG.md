@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.27.0, 19/12/26 1618 hrs
+- Group chat: a "Pause after every round" tick box next to "Pause after every reply" (Gary, 19/12/26). Once every AI has had its turn, the run pauses and the bar says which round is done. Resume runs the next round; a new Stop button ends the run there, and more rounds can follow later. It stays ticked until unticked, and the call count shown is one round.
+- Set up: the Rounds field is now "Stop after (rounds)", under a new RUN LENGTH heading with Call cap per send; Max characters sits under EACH REPLY (the old EACH ROUND heading over Rounds was confusing).
+- "More rounds" after a run that stopped short of the total (Stop, every AI passing, or the one-round first message before v0.26.2) now runs only the rounds left: Gary's run did 1 + 5 = 6 rounds with the setting at 5. Once the total is reached, it adds a full set again.
+
 ## v0.26.2, 19/12/26 1611 hrs
 - Group chat: a first message sent before Start now runs the full number of Rounds set in Set up, like Start does (Gary's run of 19/12/26 stopped after 1 of 5 rounds, because a first message started only one round). A message after a finished run still starts one more round. The call cap counts the full run for a first message.
 - Reasoning that a provider returns only in encrypted form (Ergo on Bedrock does this on every reply) now sits in the quiet line under the reply, "reasoning hidden by the provider, billed as output", instead of the orange notice. Download chat still names it. No ac-chat change.
