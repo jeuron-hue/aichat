@@ -971,7 +971,12 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(gcalls[3].messages.map((m) => m.role), ['user', 'assistant', 'user']);
   const gt = await page.$$eval('#glog > *', (els) => els.filter((e) => !e.hidden).map((e) => e.className + ':' + e.textContent.replace(/\s+/g, ' ').trim()));
   assert.match(gt[1], /^gdiv:ROUND 1 · 240 tokens · US\$0\.0000$/);
-  assert.match(gt[2], /^gmsg pv-anthropic:CClaudeclaude-haiku-5-5 · \d{4} hrsclaude-haiku-5-5 says ok$/);
+  assert.match(gt[2], /^gmsg pv-anthropic:CClaudeclaude-haiku-5-5 · \d{4} hrsCopyclaude-haiku-5-5 says ok$/);
+  // v0.28.0: Copy on a group reply puts the whole reply on the clipboard.
+  await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  await page.click('#glog .gmsg .gcopy');
+  assert.equal(await page.evaluate(() => window.__copied), 'claude-haiku-5-5 says ok');
+  assert.equal(await page.textContent('#glog .gmsg .gcopy'), 'Copied');
   assert.match(gt[3], /^gpill err:Gemini couldn't reply: Gemini says the account is out of credit/);
   assert.equal(gt[4], 'gpill:ChatGPT read it and passed');
   assert.match(gt[5], /^gdiv:ROUND 2 · 240 tokens/);

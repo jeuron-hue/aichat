@@ -2,6 +2,9 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.28.0, 20/12/26 2037 hrs
+- Group chat: each AI reply has a Copy button next to its name and time (Gary, 20/12/26). It copies the whole reply as plain text, ready to paste anywhere; the button reads Copied for a moment. AI chat replies already had Copy under each reply. No ac-chat change.
+
 ## v0.27.1, 19/12/26 1655 hrs
 - Video detail has a new first choice, Auto, for Helium (Gary, 19/12/26: he wanted the full watch back). Auto is the default and skims a long video, as v0.26.0 did at Standard. Standard now means every frame again, the way it works on every other Gemini model. Light and High are unchanged.
 - Auto appears only when Helium is the watcher; with any other Gemini model the list starts at Standard. The line above the message box says which one you picked and what a minute of video costs at every frame.
