@@ -53,7 +53,7 @@ function mockFn(body, res) {
   }
   if (/^You are a member of a group chat/.test(body.system || '') && !F[body.model]) {
     const last = body.messages[body.messages.length - 1].content;
-    const text = body.model === 'passer' ? '[pass]' : `${body.model} says ok`;
+    const text = body.model === 'passer' ? '[pass]' : body.model === 'rw' && /^Final rewrite\./m.test(typeof last === 'string' ? last : '') ? 'New passage.\n\nSecond para.' : `${body.model} says ok`;
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
     const end = () => res.end(JSON.stringify({ t: text }) + '\n' + JSON.stringify({ done: true, usage: { in: 100, out: 20 } }) + '\n');
     return body.model === 'slowg' ? setTimeout(end, 1500) : end(), undefined;
@@ -1267,6 +1267,62 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('#gbar'), /Finished · 3 rounds.*3 more rounds\s*$/s);
   assert.equal(await page.locator('#glog .gdiv').count(), 3);
   ok('Pause after every round waits once every AI has spoken; Resume runs the next round, Stop ends the run there');
+  await page.click('#newchat');
+  // v0.29.0: Final rewrite, one extra call by the chosen member once the run ends
+  await gModels('aa', 'rw');
+  await page.click('#gsetup-btn');
+  await page.fill('#g-rounds', '1'); await page.press('#g-rounds', 'Tab');
+  const rwId = await page.evaluate(() => gs.members[1].id), rwName = await page.evaluate(() => gs.members[1].name);
+  const nm = await page.evaluate(() => gs.members.length);
+  assert.deepEqual((await page.$$eval('#g-final option', (os) => os.map((o) => o.value)))[0], '');
+  await page.selectOption('#g-final', rwId);
+  assert.match(await page.textContent('#gsetup'), /FINAL REWRITE[\s\S]*keeps your wording/);
+  await page.fill('#g-cap', String(nm)); await page.press('#g-cap', 'Tab'); await page.click('#gsetup-close');
+  assert.equal(JSON.parse(await page.evaluate(() => sessionStorage.getItem('ac-group'))).rewrite, rwId);
+  assert.match(await page.textContent('#gbar'), new RegExp(`up to ${nm + 1} calls · final rewrite by ${rwName}`));
+  await page.fill('#input', 'The old passage.\n\nIts second line.'); await page.press('#input', 'Enter');
+  assert.match(await page.textContent('#gbar'), new RegExp(`Not sent: .* ${nm + 1} calls, over your cap of ${nm}`));
+  await page.evaluate(() => { gs.callCap = 40; gSave(); gc.blocked = ''; gRender(); });
+  const f0 = seen.length, fcalls = () => seen.slice(f0).filter((x) => x.system && /group chat/.test(x.system));
+  await page.press('#input', 'Enter'); await gWaitDone();
+  await page.waitForSelector('#glog .gmsg.gfinal');
+  assert.equal(fcalls().length, nm + 1);
+  const fp = fcalls().at(-1);
+  assert.equal(fp.model, 'rw');
+  assert.match(fp.messages.at(-1).content, /\n\nFinal rewrite\. The rounds are over[\s\S]*Where members disagreed and nobody conceded, keep the original wording\.[\s\S]*no longer than the original \(about 6 words\)[\s\S]*Original text, from Host's first message:\n<<<\nThe old passage\.\n\nIts second line\.\n>>>$/);
+  assert.doesNotMatch(fp.messages.at(-1).content, /Your turn\. Aim for/);
+  assert.equal(await page.textContent('#glog .gmsg.gfinal .gbub'), 'New passage.\n\nSecond para.');
+  assert.match(await page.textContent('#glog .gmsg.gfinal .ghead'), /FINAL REWRITE/);
+  assert.equal(await page.locator('#glog .gdiv').count(), 1);
+  assert.match(await page.textContent('#gbar'), /Finished · 1 round/);
+  assert.equal(await page.isVisible('#gbar-final'), true);
+  await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-final.png') });
+  await page.click('#save');
+  const [frdl] = await Promise.all([page.waitForEvent('download'), page.click('#save-md')]);
+  const fmd = fs.readFileSync(await frdl.path(), 'utf8');
+  assert.match(fmd, new RegExp(`- \\*\\*Final rewrite by:\\*\\* ${rwName}`));
+  assert.match(fmd, new RegExp(`\\*\\*\\d{2}:\\d{2} ${rwName} \\(final rewrite\\):\\*\\*\\n\\nNew passage\\.\\n\\nSecond para\\.`));
+  ok('Final rewrite: the chosen AI makes one extra call when the run ends, with the original text and the keep-disputed-wording rule; counted in the cap, shown and downloaded whole');
+  // cap reached before the rewrite: the bar says so, and Final rewrite makes it later
+  await page.evaluate(() => { gc.finalDue = true; gc.burst = 5; gc.burstCap = 5; });
+  await page.evaluate(() => gFinal().then(() => gRender()));
+  assert.match(await page.textContent('#gbar'), /Final rewrite not made: this send reached its cap of 5 calls\. Press Final rewrite/);
+  await page.click('#gbar-final');
+  await page.waitForFunction(() => document.querySelectorAll('#glog .gmsg.gfinal').length === 2 && !gc.typing);
+  assert.doesNotMatch(await page.textContent('#gbar'), /Final rewrite not made/);
+  // Stop before the end: no rewrite, and the bar says how to make one
+  await page.click('#newchat');
+  await page.evaluate(() => { gs.rounds = 3; gSave(); });
+  await page.check('#gstepr');
+  await page.click('#gbar-btn');
+  await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
+  await page.click('#gbar-end');
+  assert.match(await page.textContent('#gbar'), /Stopped before the final rewrite\. Press Final rewrite to make it\./);
+  assert.equal(await page.locator('#glog .gmsg.gfinal').count(), 0);
+  await page.uncheck('#gstepr');
+  await page.evaluate(() => { gs.rewrite = ''; gSave(); gRender(); });
+  assert.equal(await page.isHidden('#gbar-final'), true);
+  ok('Final rewrite: a cap that blocks it is named in the bar, the button makes it later, and Stop skips it but says so');
   await page.click('#newchat');
   await page.click('#tab-ai');
 

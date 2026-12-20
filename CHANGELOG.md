@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.29.0, 20/12/26 2113 hrs
+- Group chat: Final rewrite (Gary, 20/12/26). In Set up, under FINAL REWRITE, pick the AI that rewrites, or leave it Off. When a run ends (its rounds run out, or every AI passes), that AI makes one extra call: the full rewrite of the text in your first message with the fixes the group agreed on, no longer than the original, and nothing else. Where the AIs disagreed and nobody gave way, it keeps the original wording (from the outside review Gary forwarded). It works in every mode; the critic keeps its last word in each round.
+- The rewrite shows as its own reply marked FINAL REWRITE, keeps its paragraphs and is never cut at Max characters; Copy and Download chat (.md and PDF) carry it whole.
+- The extra call counts in the call cap and in the bar's call count. If the cap or a failure stops it, or you press Stop first, the bar says so, and a Final rewrite button makes it later (it can also remake it).
+- No ac-chat change.
+
 ## v0.28.0, 20/12/26 2037 hrs
 - Group chat: each AI reply has a Copy button next to its name and time (Gary, 20/12/26). It copies the whole reply as plain text, ready to paste anywhere; the button reads Copied for a moment. AI chat replies already had Copy under each reply. No ac-chat change.
 
