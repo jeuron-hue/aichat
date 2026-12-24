@@ -666,4 +666,12 @@ assert.equal(out.at(-1).error, 'provider_error');
 ok('Omni: cancel stops the job at Google; a lost job is not a missing model');
 ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.ok(ml.models.some((m) => m.id === 'gemini-omni-1.2-flash')); ok('Omni stays in the Gemini model list');
+// v0.29.3: a long Group chat paste is passed on whole, whoever answers
+const LONG = 'LONG-START ' + 'lorem ipsum '.repeat(8000) + 'LONG-END'; // about 96,000 characters
+for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-4-hydrogen'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['amazon', 'global.amazon.ergo-1.0'], ['vercel', 'amazon/ergo-1.0']]) {
+  calls.length = 0;
+  await (await post({ provider, model, messages: [{ role: 'user', content: LONG }] })).text();
+  assert.ok(calls.some((c) => c.init?.method === 'POST' && typeof c.init.body !== 'undefined' && String(c.init.body).includes(LONG)), provider);
+}
+ok('a 96,000-character message reaches every provider whole');
 console.log(`\n${n} checks passed`);

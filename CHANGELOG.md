@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.29.3, 24/12/26 1900 hrs
+- Group chat: a long paste now reaches every AI in full (Gary, 24/12/26, from the AI Chat Interface business project's report). Before, an AI was sent at most about 12,000 characters of new messages: a longer paste was replaced by "(earlier messages omitted)" with no warning, and one just under that could reach the first AI but not the next ones.
+- What you write is now never cut from what an AI has not read yet, and your latest message stays with each AI for the rest of the run, the critic's turns included. The AIs' older messages are trimmed first, and your text does not use up their room. A final rewrite is also kept whole for the other AIs.
+- A long paste costs more than before, because every AI reads it again on every turn.
+- Attached text files are unchanged: each AI gets them once, on its next turn. No ac-chat change.
+
 ## v0.29.2, 24/12/26 1141 hrs
 - Group chat: the group name starts as "Discussion" instead of "Sunday grey sky morning sofa" (Gary, 24/12/26). Every AI is told the group name, and the old one turned up in the replies in 4 of the 5 test chats of 24/12/26. You can still type any name in Set up. A tab that is already open keeps its name until it is closed. No ac-chat change.
 
