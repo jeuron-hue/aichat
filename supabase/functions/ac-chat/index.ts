@@ -815,6 +815,9 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         // Grok's cached input costs a quarter of the normal rate (v0.30.0); it is part of prompt_tokens.
         const cr = p === 'grok' ? Math.min(Number(j.usage.prompt_tokens_details?.cached_tokens) || 0, usage.in ?? 0) : 0;
         if (cr) usage.cread = cr;
+        // xAI counts reasoning apart from completion_tokens; the total says whether it was left out.
+        const rest = p === 'grok' ? Number(j.usage.total_tokens) - (usage.in ?? 0) : 0;
+        if (rest > (usage.out ?? 0)) usage.out = rest;
       }
       const fr = j.choices?.[0]?.finish_reason;
       if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
