@@ -69,6 +69,8 @@ function mockFn(body, res) {
   if (body.model === 'gpt-6-unverified' && body.reasoning_summary !== false) { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'needs_verification', status: 400, message: 'openai answered 400: Your organization must be verified to generate reasoning summaries.' })); }
   if (body.model === 'gpt-6-unverified') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ t: 'Fine.' }) + line({ other: 'reasoning it did not show (321 tokens)' }) + line({ done: true, usage: { in: 5, out: 330 } })); }
   if (F[body.model]) { res.writeHead(F[body.model][0], { 'content-type': 'application/json' }); return res.end(JSON.stringify(F[body.model][1])); }
+  // Ergo on Bedrock with cached input (v0.29.1)
+  if (body.model === 'global.amazon.ergo-1.0') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(line({ t: 'Ergo here.' }) + line({ done: true, usage: { in: 5000, out: 1000, cread: 4000, cwrite: 900 } })); }
   if (body.model === 'gw') { res.writeHead(546, { 'content-type': 'text/plain' }); return res.end('WORKER_LIMIT'); }
   if (body.model === 'empty') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ done: true, usage: {} }) + '\n'); }
   if (body.model === 'cut') { res.writeHead(200, { 'content-type': 'application/x-ndjson' }); return res.end(JSON.stringify({ t: 'half an ans' }) + '\n' + JSON.stringify({ done: true, usage: {}, stop: 'length' }) + '\n'); }
@@ -504,6 +506,17 @@ const server = http.createServer((req, res) => {
   await say('hello again');
   r = await lastReplies(1); assert.match(r[0].err, /AWS accepted the key but would not run notallowed\. The AWS account needs "Activate advanced features".*for Bedrock cross-Region models such as Ergo/);
   ok('Ergo is in the AI list with its Bedrock id; an AWS refusal or an account not yet cleared says why in plain words');
+
+  // cached input (v0.29.1): 100 at US$1, 4,000 read at 0.03, 900 written at 1.25, 1,000 out at 3
+  await page.selectOption('#model1', 'global.amazon.ergo-1.0');
+  await say('hello cache');
+  assert.match(await page.locator('#log .reply .meta').last().textContent(), /5000 in \(4000 cached\) \/ 1000 out tokens.*US\$0\.0043/);
+  if (await page.isHidden('#usage')) await page.click('#usage-btn');
+  const ergoRows = await page.$$eval('#usage-table tbody tr', (trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent)).filter((c) => /ergo/.test(c[1])).map((c) => c.slice(1, 5)));
+  assert.deepEqual(ergoRows, [['global.amazon.ergo-1.0', '100', '1,000', '0.0031'], ['global.amazon.ergo-1.0:cache-read', '4,000', '0', '0.0001'], ['global.amazon.ergo-1.0:cache-write', '900', '0', '0.0011']]);
+  assert.equal(await page.evaluate(() => { const l = live.amazon; delete live.amazon; const m = moreModels('amazon'); if (l) live.amazon = l; return m.join(); }), 'us.amazon.ergo-1.0', 'price-only ids are never offered as models');
+  await page.click('#usage-btn');
+  ok('Ergo cached input: counted in the reply, priced at the cache rates, on rows of its own in Usage');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');

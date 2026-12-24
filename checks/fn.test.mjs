@@ -68,6 +68,8 @@ const omniDone = (id) => ({ id, status: 'completed', model: 'gemini-omni-1.2-fla
   { type: 'thought', content: [{ type: 'thought', text: 'Plan the shot' }] },
   { type: 'model_output', content: [{ type: 'video', mime_type: 'video/mp4', data: 'AAAAIGZ0eXA=' }, { type: 'hologram' }] }],
   usage: { total_input_tokens: 12, total_output_tokens: 46336, total_thought_tokens: 300, total_tokens: 46648 } });
+// Bedrock reports cached input apart from inputTokens (v0.29.1)
+const E_CACHE = { 'e-cache': { cacheReadInputTokens: 4000, cacheWriteInputTokens: 600, totalTokens: 4646 }, 'e-cwrite': { cacheReadInputTokens: 0, cacheWriteInputTokens: 1500, totalTokens: 1546 } };
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
@@ -125,7 +127,7 @@ globalThis.fetch = async (url, init = {}) => {
     awsEv('contentBlockDelta', { contentBlockIndex: 0, delta: { reasoningContent: { text: 'Think' } } }), awsEv('contentBlockDelta', { contentBlockIndex: 0, delta: { reasoningContent: { signature: 'sig' } } }),
     awsEv('contentBlockStop', { contentBlockIndex: 0 }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Hello ' } }), awsEv('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Gary' } }),
     awsEv('contentBlockStart', { contentBlockIndex: 2, start: { toolUse: { name: 'x' } } }),
-    awsEv('messageStop', { stopReason: mdl === 'e-long' ? 'max_tokens' : 'end_turn' }), awsEv('metadata', { usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 }, metrics: { latencyMs: 5 } })]);
+    awsEv('messageStop', { stopReason: mdl === 'e-long' ? 'max_tokens' : 'end_turn' }), awsEv('metadata', { usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46, ...(E_CACHE[mdl] ?? {}) }, metrics: { latencyMs: 5 } })]);
   if (mdl === 'g-image-split') return sse([{ candidates: [{ content: { parts: [{ text: 'Done' }, { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }] } }], usageMetadata: { promptTokenCount: 110, candidatesTokenCount: 1700, thoughtsTokenCount: 544, candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 20 }, { modality: 'IMAGE', tokenCount: 1680 }] } }]);
   if (mdl === 'g-paint') return sse([{ candidates: [{ content: { parts: [{ text: 'Here you go' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0K' }, thought: true }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { executableCode: { code: 'print(1)' } }, { executableCode: { code: 'print(2)' } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1300 } }]);
   if (url.endsWith('/v1/responses')) {
@@ -270,6 +272,17 @@ await lines(await post({ provider: 'amazon', model: 'global.amazon.ergo-1.0', me
 assert.deepEqual(calls[0].body.additionalModelRequestFields, { reasoning_effort: 'high' }, 'Ergo effort through Converse');
 assert.ok(!raw.includes('wJalrXUt') && !JSON.stringify(h0).includes('wJalrXUt'), 'secret never sent or echoed');
 assert.deepEqual(usageRows().at(-1).body, { p_provider: 'amazon', p_model: 'global.amazon.ergo-1.0', p_in: 12, p_out: 34, p_estimated: false });
+// cached input (v0.29.1): counted in usage.in, named apart, and recorded in rows of its own
+calls.length = 0;
+out = await lines(await post({ provider: 'amazon', model: 'e-cache', messages: msgs }));
+assert.deepEqual(out.at(-1).usage, { in: 4612, out: 34, cread: 4000, cwrite: 600 });
+const byModel = () => usageRows().map((c) => [c.body.p_model, c.body.p_in, c.body.p_out, c.body.p_estimated]).sort((x, y) => x[0].localeCompare(y[0]));
+assert.deepEqual(byModel(), [['e-cache', 12, 34, false], ['e-cache:cache-read', 4000, 0, false], ['e-cache:cache-write', 600, 0, false]]);
+calls.length = 0;
+out = await lines(await post({ provider: 'amazon', model: 'e-cwrite', messages: msgs }));
+assert.deepEqual(out.at(-1).usage, { in: 1512, out: 34, cwrite: 1500 });
+assert.deepEqual(byModel(), [['e-cwrite', 12, 34, false], ['e-cwrite:cache-write', 1500, 0, false]]);
+ok('Ergo on Bedrock: cache reads and writes are counted and recorded apart; no row for a zero');
 out = await lines(await post({ provider: 'amazon', model: 'e-long', messages: msgs }));
 assert.equal(out.at(-1).stop, 'length');
 out = await lines(await post({ provider: 'amazon', model: 'e-throttle-mid', messages: msgs }));

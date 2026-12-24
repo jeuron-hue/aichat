@@ -97,7 +97,10 @@ for (const [prov, list] of Object.entries(found.listed || {})) {
 
 // ---------- prices of the picks (and of the models just added) ----------
 const changes = [];
-const want = [...Object.values(PROVS).flatMap((p) => p.models), ...Object.values(added).flat(),
+const picks = Object.values(PROVS).flatMap((p) => p.models);
+// Cached input has its own prices for some picks (Ergo on Bedrock, v0.29.1).
+const cacheIds = picks.flatMap((id) => [id + ':cache-read', id + ':cache-write']).filter((id) => PRICES[id]);
+const want = [...picks, ...cacheIds, ...Object.values(added).flat(),
   ...Object.keys(PRICES).filter((id) => IMAGE_MODEL.test(id)), ...Object.values(images).flat()];
 for (const id of want) {
   const prov = provOf(id);
