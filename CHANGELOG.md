@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.30.1, 24/12/26 2315 hrs
+- A phone on its side now keeps the three icon buttons at the top (Instructions, New chat and the menu), like upright (Gary, 24/12/26). Before, the page switched to the wide toolbar, which took over half the screen. The header, AI bar and message box are each one slim line there, so more of the chat shows, and two AIs side by side still sit next to each other.
+- On a phone on its side, Usage, Instructions and Group notice open over the whole page below the header, with a Close button. The AI picker does too. The chat keeps its place behind them. The note under the message box is left out there.
+- An upright phone, tablets and desktop windows look the same as before.
+- Claude Sonnet 5.6 now has a price: US$2 in, US$10 out per million tokens, the same as Sonnet 5.5 (Anthropic's pricing page, read 24/12/26). Tokens already counted get their cost too. Anthropic launched it on 21/12/26, after the last price run on 15/12/26; the next one is on 01/01/27.
+- Claude Opus 5.6 came out the same day and had no price either: US$4 in, US$20 out. Both are now in the Claude list. The default stays Opus 5.5.
+- Sonnet 5.6 and Opus 5.6 cannot turn thinking off, so their Thinking list no longer offers Off, and they start at Medium, Anthropic's default (they started at High before, which costs more).
+- No ac-chat change.
+
 ## v0.30.0, 24/12/26 2243 hrs
 - New AI: Grok 4.7 (Gary, 24/12/26). Pick Grok in AI chat or as a Group chat member. It runs through Vercel AI Gateway on the same key and credit as Ergo via Vercel, so there is no new key and no database change. It reads photos and text files, not PDFs, and has Thinking levels Low, Medium, High (its default) and Extra high.
 - Price built in (vercel.com/ai-gateway/models/grok-4.7, read 24/12/26): US$2 in, US$6 out, US$0.50 cached input per million tokens. Cached input shows on its own row in Usage. xAI charges double when one prompt reaches 200,000 tokens, which the meter does not count.

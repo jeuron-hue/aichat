@@ -111,6 +111,7 @@ select:hover{border-color:var(--line-strong)}
 .topbar h1{font-size:20px;line-height:1.15;font-weight:700;letter-spacing:-.01em;margin:0}
 .account{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 #ctx-btn .dot{border:1.5px solid var(--ink-muted);width:8px;height:8px}
+#ctx-btn .ic-ins,.panel-close{display:none}
 #ctx-btn.on{background:var(--on-bg);border-color:var(--on-line);color:var(--ink)}
 #ctx-btn.on .dot{background:var(--on);border-color:var(--on)}
 .usage-btn{font:400 12px/1 var(--font-mono);font-variant-ligatures:none;font-variant-numeric:tabular-nums;background:var(--bg);border-color:var(--line);color:var(--ink-muted);padding:0 12px;position:relative}
@@ -475,7 +476,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 .gs-mem .chip-warn,.gchip .chip-warn{font-size:11.5px}
 
 /* phone: icon header with a menu, one AI bar, reply tabs, a two-row composer */
-@media (max-width:640px){
+/* A phone on its side (v0.30.1) is wide but short: it counts as a phone by height and touch. The same
+   query is PHONE in the script. A short desktop window (mouse) and a tablet keep the wide layout. */
+@media (max-width:640px), (max-height:450px) and (pointer:coarse){
   .topbar{padding:6px 6px 6px 16px;gap:4px;flex-wrap:nowrap;min-height:56px}
   .topbar h1{font-size:19px}
   .account{flex-wrap:nowrap;gap:0}
@@ -543,7 +546,42 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .btns{margin-left:auto}
   .btns button{font-size:15px}
 }
-@media (min-width:641px){#ctx-btn .ic-ins{display:none}}
+/* landscape phone: about 300 px of page height, so one-line bars, a one-row composer, and an open panel
+   (Usage, Instructions, Group notice) takes the whole page under the header until it is closed */
+@media (min-width:500px) and (max-height:450px) and (pointer:coarse){
+  .topbar{min-height:44px;padding:0 6px 0 12px}
+  .identity{flex-direction:row-reverse;align-items:center;gap:12px}
+  .idline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .modes{margin-top:0;flex:none}
+  #moremenu{display:grid;grid-template-columns:repeat(2,minmax(190px,1fr));max-height:calc(100dvh - 56px);overflow-y:auto}
+  .row2{min-height:0;padding:4px 10px}
+  .aibar,.gtiles,.gmode-wrap select{height:38px;min-height:38px}
+  .row2.open .chip{width:auto}
+  #modeseg{width:auto}
+  .picker{position:fixed;top:6px;bottom:6px;overflow-y:auto;gap:6px}
+  .picker .row{position:absolute;top:8px;right:12px}
+  #log,#glog{padding:8px 10px}
+  .empty{padding:4px 0}
+  .empty-tiles,.empty-tile{display:none}
+  .empty .lead{margin:0}
+  .empty .fine{margin-top:6px}
+  .pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tabs{display:none}
+  .pair[data-show] > .reply.r1,.pair[data-show] > .reply.r2{display:block}
+  .dock{padding:0 10px 6px}
+  .composer{padding:4px}
+  .compose-row{flex-wrap:nowrap}
+  #input{order:0;flex:1;min-width:0;padding:11px 8px}
+  .hint{min-height:0;margin-top:0}
+  #hint-text,#gheard{display:none}
+  .gbar{min-height:38px;margin-bottom:4px}
+  .gbar button{height:32px;min-height:32px}
+  .usage,.ctx{flex:1;min-height:0;max-height:none;overflow-y:auto;border-bottom:0}
+  .ctx textarea{flex:none;min-height:96px}
+  #app:has(> :is(.usage,.ctx):not([hidden])) > :is(.row2,#log,#glog,.dock){display:none}
+  .usage .panel-close{float:right}
+  .panel-close{display:flex;position:sticky;top:0;z-index:2;margin:0 0 6px auto;width:max-content;background:var(--control);color:var(--ink)}
+}
 </style>
 </head>
 <body>
@@ -653,6 +691,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
   <section class="ctx" id="ctx" hidden aria-label="Instructions for the AIs">
+    <button type="button" class="panel-close" data-shut="ctx-btn">Close</button>
     <label for="ctx-text" class="small">Instructions: background the AI reads before your first message, and keeps for the whole chat (both AIs when two are in). Type them, or load a .md or .txt file. Kept in this tab only.</label>
     <textarea id="ctx-text" placeholder="For example: I am a process chemist. Answer in short plain English, SI units."></textarea>
     <div class="row">
@@ -663,6 +702,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     </div>
   </section>
   <section class="ctx" id="gnote" hidden aria-label="Group notice">
+    <button type="button" class="panel-close" data-shut="ctx-btn">Close</button>
     <label for="gnote-text" class="small">Group notice: the topic and ground rules every member reads when it joins, and is told about again when you change it. Kept in this tab only.</label>
     <textarea id="gnote-text" placeholder="For example: Topic: the best way to dry a wet solvent. Push back on each other. No need to be polite."></textarea>
     <div class="row">
@@ -671,6 +711,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     </div>
   </section>
   <section class="usage" id="usage" hidden aria-label="Usage and estimated cost">
+    <button type="button" class="panel-close" data-shut="usage-btn">Close</button>
     <div class="usage-scroll" id="people-wrap" hidden>
       <table class="lb-table people" id="people-table">
         <thead><tr><th id="people-head">By person, this month</th><th class="lb-num">Tokens in</th><th class="lb-num">Tokens out</th><th class="lb-num">Est. US$</th></tr></thead>
@@ -843,7 +884,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.30.0';
+const APP_VERSION = '0.30.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -857,7 +898,7 @@ const FN_URL = (window.AC_FN_URL || SUPABASE_URL + '/functions/v1/ac-chat');
 // Ergo (v0.12.0, Gary 03/12/26) is Amazon's model on Amazon Bedrock: its ids are Bedrock
 // inference profiles, and the global one is the cheapest (Ergo's model card, 03/12/26).
 const PROVIDERS = {
-  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], group: 'claude-haiku-5-5' },
+  anthropic: { name: 'Claude', tile: 'C', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6'], group: 'claude-haiku-5-5' },
   openai: { name: 'ChatGPT', tile: 'G', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-6.3-astra'], group: 'gpt-6-luna' },
   gemini: { name: 'Gemini', tile: 'G', models: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-nano-banana-3', 'gemini-omni-1.2-flash'], group: 'gemini-helium' },
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
@@ -920,6 +961,8 @@ const PRICES = {
   'gemini-omni-1.2-flash:text': [0, 9, '2026-12-19'],
   'gpt-6.3-astra': [8, 40, '2026-12-15'],
   'qwen4-35b-a3b': [0.06, 0.36, '2026-12-15'],
+  // Claude 5.6 (launched 21/12/26; platform.claude.com pricing page, read 24/12/26): the 5.5 prices.
+  'claude-opus-5-6': [4, 20, '2026-12-24'], 'claude-sonnet-5-6': [2, 10, '2026-12-24'],
 };
 // Ergo (v0.12.0, aws.amazon.com/products/ergo/pricing on 03/12/26): Standard tier, global
 // cross-Region inference; the US-only profile costs 10% more. Cached input has its own prices in PRICES (v0.29.1).
@@ -1053,7 +1096,8 @@ const MAX_TOKENS = 8000;
 const LEVEL_NAME = { '': 'Model default', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 const L5 = ['low', 'medium', 'high', 'xhigh', 'max'];
 const THINK = [
-  [/^claude-(opus-5-5|fable|mythos)/, { levels: L5, off: false, dflt: 'medium' }],
+  // Claude 5.6 (effort docs, read 24/12/26): thinking cannot be turned off, medium by default.
+  [/^claude-(opus-5-[56]|sonnet-5-6|fable|mythos)/, { levels: L5, off: false, dflt: 'medium' }],
   [/^claude-sonnet-5-5/, { levels: L5, off: true, dflt: 'high' }],
   [/^claude-haiku-5/, { levels: L5, off: true, dflt: 'medium' }],
   [/^claude-(opus-5|sonnet-5)/, { levels: L5, off: true, dflt: 'high' }],
@@ -1174,6 +1218,10 @@ function nextTheme() { const t = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.
 applyTheme(store.get('theme') || 'auto');
 $('theme-btn').addEventListener('click', nextTheme);
 
+// The phone layout: the same query as the phone block in the styles (v0.30.1: also a phone on its side).
+const PHONE = window.matchMedia('(max-width:640px), (max-height:450px) and (pointer:coarse)');
+// Close on an open panel (landscape phone only) does what its header button does.
+document.querySelectorAll('.panel-close').forEach((b) => b.addEventListener('click', () => $(b.dataset.shut).click()));
 // Phone menu (⋯): Usage, Download chat, Theme and Sign out, the same actions as the desktop buttons.
 function closeMenu() { $('moremenu').hidden = true; $('more').setAttribute('aria-expanded', 'false'); }
 $('more').addEventListener('click', (ev) => {
@@ -1481,7 +1529,7 @@ function openPicker(n) {
   closePickers();
   if (!open) return;
   const chip = $('chip' + n), row = $('row2');
-  if (window.innerWidth > 640) $('pick' + n).style.left = Math.max(10, Math.min(chip.offsetLeft, row.clientWidth - 390)) + 'px';
+  if (!PHONE.matches) $('pick' + n).style.left = Math.max(10, Math.min(chip.offsetLeft, row.clientWidth - 390)) + 'px';
   else $('pick' + n).style.left = '';
   $('pick' + n).hidden = false; $(`chip${n}-btn`).setAttribute('aria-expanded', 'true');
   $('prov' + n).focus();
@@ -3753,7 +3801,7 @@ $('gnote-clear').addEventListener('click', () => { $('gnote-text').value = ''; r
 
 // ---------- setup panel: changes apply live, from the next speaker ----------
 function gPlaceSetup() {
-  if (window.innerWidth > 640) document.body.style.setProperty('--gs-top', Math.round($('grow2').getBoundingClientRect().bottom) + 'px');
+  if (!PHONE.matches) document.body.style.setProperty('--gs-top', Math.round($('grow2').getBoundingClientRect().bottom) + 'px');
 }
 function gOpenSetup(focus) {
   gsOpen = true; document.body.classList.add('gs-open'); $('gsetup').hidden = false;

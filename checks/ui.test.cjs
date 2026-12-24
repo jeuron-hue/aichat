@@ -1538,7 +1538,8 @@ const server = http.createServer((req, res) => {
   assert.ok(await page.isVisible('#plist .prow[data-model]'));
   assert.equal(await page.isVisible('#plist .phead'), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-  const card = await page.$eval('#plist .prow[data-model]', (r) => getComputedStyle(r).gridTemplateAreas);
+  // the list is drawn again when the prices arrive, so wait for a row that is on the page
+  const card = await (await page.waitForFunction(() => { const r = document.querySelector('#plist .prow[data-model]'); return r && getComputedStyle(r).gridTemplateAreas; })).jsonValue();
   assert.match(card, /"ai set" "m m" "in out" "page act"/);
   await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-prices-phone.png') });
   await page.click('#more'); await page.click('#m-usage');
@@ -1577,6 +1578,75 @@ const server = http.createServer((req, res) => {
   ok('Gemini Helium is the Gemini default and group default, with five thinking levels and Hydrogen\'s price');
   assert.deepEqual(await page.evaluate(() => [skimText(7), skimText(1)]), ['skimmed the video: 7 looks', 'skimmed the video: 1 look']);
   ok('Helium\'s look count reads as a quiet line, not an output notice (v0.26.1)');
+  assert.deepEqual(await page.evaluate(() => ['claude-opus-5-6', 'claude-sonnet-5-6'].map((m) => [PROVIDERS.anthropic.models.includes(m), thinkOpts(m).off, thinkOpts(m).dflt, usd(costU(m, { in: 1e6, out: 1e6 }))])),
+    [[true, false, 'medium', '24.00'], [true, false, 'medium', '12.00']]);
+  ok('Claude 5.6: both in the list, priced, thinking always on at Medium by default');
+
+  // Landscape phone (v0.30.1): Gary's phone on its side is about 708 x 295 px of page
+  const device = async (opts) => {
+    const c = await browser.newContext(opts);
+    await c.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+    await c.route('**/rest/v1/rpc/ac_me', (r) => json(r, meNow));
+    await c.route('**/rest/v1/rpc/ac_prices_get', (r) => json(r, []));
+    await c.route('**/rest/v1/rpc/ac_usage_summary', (r) => json(r, [
+      { who: 'Gary', provider: 'anthropic', model: 'claude-sonnet-5-6', calls: 25, tokens_in: 41848, tokens_out: 13622, estimated_calls: 0 },
+      { who: 'Gary', provider: 'anthropic', model: 'claude-opus-5-5', calls: 3, tokens_in: 93915, tokens_out: 25049, estimated_calls: 0 },
+      { who: 'Gary', provider: 'openai', model: 'gpt-6.2-sol', calls: 3, tokens_in: 151101, tokens_out: 20309, estimated_calls: 0 }]));
+    await c.addInitScript((fn) => { window.AC_FN_URL = fn; window.AC_TEST_TOKEN = 'test'; }, base + '/fn');
+    const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(base + '/'); await p.waitForSelector('#app:not([hidden])');
+    return p;
+  };
+  const shot = (p, f) => p.screenshot({ path: path.join(process.env.SHOTS || '/tmp', f) });
+  const box = (p, sel) => p.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height }; });
+  const fits = async (p, sel, H) => { const b = await box(p, sel); assert.ok(b.top >= 0 && b.bottom <= H + 0.5 && b.h > 0, `${sel} ${JSON.stringify(b)}`); };
+  const noSide = async (p) => assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  const H = 295;
+  const lp = await device({ viewport: { width: 708, height: H }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  for (const id of ['#ctx-btn', '#newchat', '#more', '#aibar', '#input', '#send']) { assert.ok(await lp.isVisible(id), id); await fits(lp, id, H); }
+  for (const id of ['#usage-btn', '#save', '#theme-btn', '#pw-btn', '#signout', '#hint-text']) assert.equal(await lp.isVisible(id), false, id);
+  assert.ok((await box(lp, '#log')).h >= 130, 'room for the chat: ' + (await box(lp, '#log')).h);
+  await noSide(lp); await shot(lp, 'ac-land-empty.png');
+  await lp.tap('#input'); await lp.fill('#input', 'landscape hello'); await fits(lp, '#input', H); await fits(lp, '#send', H); await shot(lp, 'ac-land-typing.png');
+  await lp.tap('#send'); await lp.waitForFunction(() => /landscape hello/.test(document.querySelector('.reply .body')?.textContent || '') && !document.querySelector('.cursor'));
+  await shot(lp, 'ac-land-chat.png');
+  await lp.tap('#more'); for (const id of ['#m-usage', '#m-signout']) await fits(lp, id, H);
+  await shot(lp, 'ac-land-menu.png');
+  const at = await lp.$eval('#log', (l) => l.scrollTop);
+  await lp.tap('#m-usage'); await lp.waitForFunction(() => /41,848/.test(document.getElementById('usage-table').textContent));
+  assert.ok((await box(lp, '#usage')).h >= 230, 'usage fills the page'); assert.equal(await lp.isVisible('#send'), false);
+  assert.match(await lp.textContent('#usage-table'), /claude-sonnet-5-60041,84813,6220\.2199/);
+  await noSide(lp); await shot(lp, 'ac-land-usage.png');
+  await lp.$eval('#usage', (u) => { u.scrollTop = 200; }); await fits(lp, '#usage .panel-close', H);
+  await lp.tap('#usage .panel-close');
+  assert.equal(await lp.isVisible('#usage'), false); assert.ok(await lp.isVisible('#send'));
+  assert.equal(await lp.$eval('#log', (l) => l.scrollTop), at, 'the chat keeps its place');
+  await lp.tap('#ctx-btn'); await fits(lp, '#ctx-text', H); await fits(lp, '#ctx-load', H); await shot(lp, 'ac-land-instructions.png');
+  await lp.tap('#ctx .panel-close'); assert.equal(await lp.isVisible('#ctx'), false);
+  await lp.tap('#aibar'); await lp.tap('#add2'); await shot(lp, 'ac-land-ais.png');
+  await lp.tap('#chip2-btn'); await fits(lp, '#pick2', H); await fits(lp, '[data-close="2"]', H); await fits(lp, '#think2', H); await shot(lp, 'ac-land-picker.png');
+  await lp.tap('[data-close="2"]'); await lp.tap('[data-mode="side"]'); await lp.tap('#aibar');
+  await lp.fill('#input', 'pair'); await lp.tap('#send');
+  await lp.waitForFunction(() => document.querySelectorAll('.pair .reply').length === 2 && !document.querySelector('.cursor'));
+  assert.deepEqual(await lp.$$eval('.pair .reply', (els) => els.map((e) => getComputedStyle(e).display !== 'none')), [true, true]);
+  await noSide(lp); await shot(lp, 'ac-land-pair.png');
+  await lp.tap('#tab-group'); for (const id of ['#gmode', '#gbar-btn', '#input', '#send']) await fits(lp, id, H);
+  await noSide(lp); await shot(lp, 'ac-land-group.png'); assert.ok((await box(lp, '#glog')).h >= 90, 'room for the group chat: ' + (await box(lp, '#glog')).h);
+  await lp.tap('#gtiles'); assert.ok(await lp.isVisible('#gsetup-close')); await shot(lp, 'ac-land-setup.png'); await lp.tap('#gsetup-close');
+  ok('landscape phone: the three icon buttons, a short header, a full-page Usage with Close, and room for the chat');
+  // the same phone upright keeps its layout, and wide screens keep the toolbar
+  await lp.setViewportSize({ width: 360, height: 640 }); await lp.tap('#tab-ai');
+  assert.ok(await lp.isVisible('#more')); assert.ok(await lp.isVisible('#hint-text')); assert.equal(await lp.isVisible('#usage .panel-close'), false);
+  assert.ok((await box(lp, '#tab-ai')).top > (await box(lp, '#entry-code')).top, 'version line above the toggle');
+  await lp.context().close();
+  for (const [what, o] of [['tablet on its side', { viewport: { width: 1024, height: 680 }, hasTouch: true, isMobile: true }], ['short desktop window', { viewport: { width: 1000, height: 400 } }]]) {
+    const w = await device(o);
+    for (const id of ['#usage-btn', '#save', '#signout', '#chip1-btn']) assert.ok(await w.isVisible(id), what + ' ' + id);
+    for (const id of ['#more', '#aibar', '.panel-close']) assert.equal(await w.isVisible(id), false, what + ' ' + id);
+    await w.click('#usage-btn'); assert.equal(await w.isVisible('#usage .panel-close'), false); assert.ok(await w.isVisible('#send'));
+    await w.context().close();
+  }
+  ok('upright phone, tablet and short desktop window keep their layouts');
   assert.deepEqual(errors, []); ok('no page errors');
   await browser.close(); server.close();
   console.log(`\n${n} checks passed`);
