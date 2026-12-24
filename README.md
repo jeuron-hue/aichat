@@ -61,7 +61,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 | DeepSeek | `AC_DEEPSEEK_API_KEY` |
 | Qwen | `AC_QWEN_API_KEY` |
 | Ergo (on AWS Bedrock) | `AC_BEDROCK_API_KEY` |
-| Ergo via Vercel | `AC_VERCEL_API_KEY` |
+| Ergo via Vercel, and Grok | `AC_VERCEL_API_KEY` |
 
 5. Reload the chat page. The model list for that provider now comes from the provider itself.
 
@@ -88,6 +88,10 @@ Ergo also runs through Vercel AI Gateway, which needs no AWS account. Its page: 
 3. Copy the key straight away: Vercel shows it once. Do not paste it into any chat.
 4. Add a Supabase secret named `AC_VERCEL_API_KEY` with the key as its value (step 3 of the table above).
 5. Reload the chat page and pick "Ergo via Vercel". Its Thinking levels are the same as Ergo on Bedrock.
+
+### Grok (v0.30.0)
+
+Grok 4.7 (`spacexai/grok-4.7`) runs through the same Vercel AI Gateway key, `AC_VERCEL_API_KEY`, so it needs no new key and no SQL. Its page: https://vercel.com/ai-gateway/models/grok-4.7 (US$2 in, US$6 out and US$0.50 cached input per million tokens; xAI charges double for a prompt of 200,000 tokens or more). It runs only on bought Vercel credit, not on the free monthly credit: in the Vercel dashboard open AI Gateway and click the balance at the top right to add some. Ergo via Vercel uses the same credit and the same key budget.
 
 
 ## Files, photos and camera

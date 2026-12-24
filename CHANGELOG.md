@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.30.0, 24/12/26 2243 hrs
+- New AI: Grok 4.7 (Gary, 24/12/26). Pick Grok in AI chat or as a Group chat member. It runs through Vercel AI Gateway on the same key and credit as Ergo via Vercel, so there is no new key and no database change. It reads photos and text files, not PDFs, and has Thinking levels Low, Medium, High (its default) and Extra high.
+- Price built in (vercel.com/ai-gateway/models/grok-4.7, read 24/12/26): US$2 in, US$6 out, US$0.50 cached input per million tokens. Cached input shows on its own row in Usage. xAI charges double when one prompt reaches 200,000 tokens, which the meter does not count.
+- Vercel's refusals now say what to do, for Grok and for Ergo via Vercel: no credit left, a model that needs bought credit, a spending budget used up, or a model blocked by a team rule.
+- The price run now checks the prices of Grok and Ergo via Vercel too.
+- ac-chat changed and is deployed as Supabase version 35.
+
 ## v0.29.3, 24/12/26 1900 hrs
 - Group chat: a long paste now reaches every AI in full (Gary, 24/12/26, from the AI Chat Interface business project's report). Before, an AI was sent at most about 12,000 characters of new messages: a longer paste was replaced by "(earlier messages omitted)" with no warning, and one just under that could reach the first AI but not the next ones.
 - What you write is now never cut from what an AI has not read yet, and your latest message stays with each AI for the rest of the run, the critic's turns included. The AIs' older messages are trimmed first, and your text does not use up their room. A final rewrite is also kept whole for the other AIs.

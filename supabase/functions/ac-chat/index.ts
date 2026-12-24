@@ -39,11 +39,12 @@
 //                                         usage.looks: how many times Helium's auto mode
 //                                         looked into a video, v0.26.1; usage.cread and
 //                                         usage.cwrite: input tokens Bedrock read from and
-//                                         wrote to its prompt cache, part of in, v0.29.1)
+//                                         wrote to its prompt cache, part of in, v0.29.1;
+//                                         cread also for Grok, v0.30.0)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, bad_image, needs_verification,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, bad_image, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -110,6 +111,14 @@ const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 // and out, $0.9 in and $2.7 out per million tokens, no markup, reasoning effort low to max. The
 // reasoning text streams as delta.reasoning. stream_options is not sent: Vercel's streaming page
 // does not say it is accepted, so a reply without a usage object is counted as an estimate.
+// Grok via Vercel AI Gateway (v0.30.0, Gary 24/12/26): provider 'grok', model spacexai/grok-4.7, the
+// same endpoint and key as Ergo via Vercel. Read 24/12/26: vercel.com/ai-gateway/models/grok-4.7
+// (US$2 in, 6 out, 0.50 cached in per million tokens; text and images in; bought credit only, not
+// Vercel's free tier) and docs.grok.com/developers/models/grok-4.7 (reasoning effort low, medium,
+// high, xhigh, default high; no way to turn it off given). Usage is recorded as provider 'vercel',
+// which the ac tables already admit; the page tells the two apart by the model id.
+const viaVercel = (p?: Provider) => p === 'vercel' || p === 'grok';
+const DB_PROVIDER: Partial<Record<Provider, string>> = { grok: 'vercel' };
 const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
 type AwsCred = { id: string; secret: string };
@@ -167,10 +176,11 @@ const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   qwen: { image: true, pdf: false },
   amazon: { image: false, pdf: false },
   vercel: { image: false, pdf: false },
+  grok: { image: true, pdf: false },
 };
 const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
-type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel';
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel' | 'grok';
 
 const SECRET: Record<Provider, string> = {
   anthropic: 'AC_ANTHROPIC_API_KEY',
@@ -180,6 +190,7 @@ const SECRET: Record<Provider, string> = {
   qwen: 'AC_QWEN_API_KEY',
   amazon: 'AC_BEDROCK_API_KEY',
   vercel: 'AC_VERCEL_API_KEY',
+  grok: 'AC_VERCEL_API_KEY',
 };
 const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   openai: 'https://api.openai.com/v1/chat/completions',
@@ -187,6 +198,7 @@ const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
   amazon: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`,
   vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
+  grok: 'https://ai-gateway.vercel.sh/v1/chat/completions',
 };
 
 const MODEL_LISTS: Record<Provider, string> = {
@@ -197,8 +209,9 @@ const MODEL_LISTS: Record<Provider, string> = {
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
   // Bedrock's model ids for Ergo are inference profiles; list the ones this Region can call.
   amazon: `https://bedrock.${BEDROCK_REGION}.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000`,
-  // Public, no key needed; with the key Vercel adds availability. Filtered to Ergo below.
+  // Public, no key needed; with the key Vercel adds availability. Filtered to Ergo or Grok below.
   vercel: 'https://ai-gateway.vercel.sh/v1/models',
+  grok: 'https://ai-gateway.vercel.sh/v1/models',
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
@@ -267,7 +280,7 @@ function chatThinking(p: Provider, lvl?: string): Record<string, unknown> {
   if (!lvl) return {};
   if (p === 'deepseek') return lvl === 'off' ? { thinking: { type: 'disabled' } } : { thinking: { type: 'enabled' }, reasoning_effort: lvl };
   if (p === 'qwen') return lvl === 'off' ? { enable_thinking: false } : { enable_thinking: true, ...(QWEN_BUDGET[lvl] ? { thinking_budget: QWEN_BUDGET[lvl] } : {}) };
-  if ((p === 'amazon' || p === 'vercel') && lvl !== 'off') return { reasoning_effort: lvl };
+  if ((p === 'amazon' || viaVercel(p)) && lvl !== 'off') return { reasoning_effort: lvl };
   return {};
 }
 
@@ -300,6 +313,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
   if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
   if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
   if (p === 'vercel') list = list.filter((m) => /^amazon\/ergo/i.test(m.id));
+  if (p === 'grok') list = list.filter((m) => /^(spacexai|xai)\/grok/i.test(m.id) && !/imagine|video|voice/i.test(m.id));
   return list.filter((m) => (!NOT_CHAT.test(m.id) || (p === 'gemini' && OMNI.test(m.id))) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
 }
 
@@ -416,6 +430,16 @@ function failKind(status: number, text: string, video = false, p?: Provider): st
     if (status === 429 || /throttl|too many (tokens|requests)|servicequotaexceeded|service quota/.test(t)) return 'rate_limit';
     if ((status === 401 || status === 403) && /security token|api[ _-]?key|bearer|expired|signature|unrecogni[sz]ed|invalid.*(token|key|credential)/.test(t)) return 'key_rejected';
     if (status === 403 || /accessdenied|access denied|don't have access|do not have access|not authori[sz]ed|free plan|marketplace|subscription|not available for (your|this) account/.test(t)) return 'no_access';
+  }
+  // Vercel AI Gateway (vercel.com/docs/ai-gateway/pricing, read 24/12/26): 402 is no credit, or a
+  // spending budget reached (type quota_for_entity_exceeded); 403 naming the free tier is a model
+  // that needs bought credit, customer_verification_required a missing payment method, and one
+  // naming restrictions a team rule that blocks the model. None of these is a bad key.
+  if (viaVercel(p)) {
+    if (/quota_for_entity_exceeded/.test(t)) return 'budget';
+    if (status === 402 || /customer_verification_required/.test(t)) return 'no_credit';
+    if (status === 403 && /free.?tier/.test(t)) return 'not_free';
+    if (status === 403 && /restrict|allow.?list/.test(t)) return 'no_access';
   }
   // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
   // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
@@ -578,8 +602,8 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
   const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
   const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
   // stream_options is not sent to Vercel (v0.14.0): its docs do not say it is accepted.
-  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, ...(p === 'vercel' ? {} : { stream_options: { include_usage: true } }), ...chatThinking(p, b.thinking) };
-  if (p === 'amazon' || p === 'vercel') body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
+  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, ...(viaVercel(p) ? {} : { stream_options: { include_usage: true } }), ...chatThinking(p, b.thinking) };
+  if (p === 'amazon' || viaVercel(p)) body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
   else body.max_tokens = maxTokens;
   return {
     url: OPENAI_STYLE[p]!,
@@ -787,7 +811,14 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       if (d.audio) out.other('audio');
       if (Array.isArray(d.tool_calls) && d.tool_calls.length) out.other('tool call');
       for (const [k, v] of Object.entries(d)) if (!QUIET_KEYS.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)) out.other(k.replace(/_/g, ' '));
-      if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; hiddenTokens = j.usage.completion_tokens_details?.reasoning_tokens ?? 0; }
+      if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; hiddenTokens = j.usage.completion_tokens_details?.reasoning_tokens ?? 0;
+        // Grok's cached input costs a quarter of the normal rate (v0.30.0); it is part of prompt_tokens.
+        const cr = p === 'grok' ? Math.min(Number(j.usage.prompt_tokens_details?.cached_tokens) || 0, usage.in ?? 0) : 0;
+        if (cr) usage.cread = cr;
+        // xAI counts reasoning apart from completion_tokens; the total says whether it was left out.
+        const rest = p === 'grok' ? Number(j.usage.total_tokens) - (usage.in ?? 0) : 0;
+        if (rest > (usage.out ?? 0)) usage.out = rest;
+      }
       const fr = j.choices?.[0]?.finish_reason;
       if (fr === 'length') usage.stop = 'length'; else if (fr === 'content_filter') usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
@@ -974,7 +1005,7 @@ async function recordUsage(req: Request, p: Provider, model: string, tin: number
     const r = await fetch(`${base}/rest/v1/rpc/ac_usage_add`, {
       method: 'POST',
       headers: { apikey, authorization: req.headers.get('authorization') ?? '', 'content-type': 'application/json' },
-      body: JSON.stringify({ p_provider: p, p_model: model, p_in: tin, p_out: tout, p_estimated: estimated }),
+      body: JSON.stringify({ p_provider: DB_PROVIDER[p] ?? p, p_model: model, p_in: tin, p_out: tout, p_estimated: estimated }),
       signal: AbortSignal.timeout(5_000),
     });
     if (!r.ok) console.error('usage not recorded', r.status, (await r.text()).slice(0, 200));

@@ -38,6 +38,9 @@ function mockFn(body, res) {
     'gpt-5.5': [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: This model is no longer available to new users.' }],
     gone: [502, { error: 'model_not_found', status: 404, message: 'openai answered 404: The model `gone` does not exist.' }],
     notallowed: [502, { error: 'account_blocked', status: 400, message: 'amazon answered 400: Operation not allowed' }],
+    'spacexai/nocredit': [502, { error: 'no_credit', status: 402, message: 'grok answered 402: Insufficient credits' }],
+    'spacexai/free': [502, { error: 'not_free', status: 403, message: 'grok answered 403: not available on the free tier' }],
+    'spacexai/budget': [502, { error: 'budget', status: 402, message: 'grok answered 402: Budget exceeded' }],
     noaccess: [502, { error: 'no_access', status: 403, message: "amazon answered 403: You don't have access to the model with the specified model ID." }],
   };
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
@@ -517,6 +520,33 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.evaluate(() => { const l = live.amazon; delete live.amazon; const m = moreModels('amazon'); if (l) live.amazon = l; return m.join(); }), 'us.amazon.ergo-1.0', 'price-only ids are never offered as models');
   await page.click('#usage-btn');
   ok('Ergo cached input: counted in the reply, priced at the cache rates, on rows of its own in Usage');
+
+  // Grok 4.7 through Vercel (v0.30.0): an AI of its own, sent as 'grok', filed under 'vercel'
+  await pk(1); await page.selectOption('#prov1', 'grok');
+  await page.waitForTimeout(200);
+  assert.equal(await page.inputValue('#model1'), 'spacexai/grok-4.7');
+  assert.deepEqual(await page.$$eval('#think1 option', (os) => os.map((o) => o.value)), ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(await page.inputValue('#think1'), 'high');
+  assert.deepEqual(await page.evaluate(() => takes('grok', 'spacexai/grok-4.7')), { image: true, pdf: false });
+  await say('hello Grok');
+  r = await lastReplies(1); assert.equal(r[0].err || '', '');
+  const gb = seen.filter((b) => b.model === 'spacexai/grok-4.7').at(-1); assert.deepEqual([gb.provider, gb.thinking], ['grok', 'high']);
+  for (const [id, re] of [['spacexai/nocredit', /Vercel says there is no credit left for Grok\. Buy credit in the Vercel dashboard/], ['spacexai/free', /Vercel runs spacexai\/free only on bought credit/], ['spacexai/budget', /The spending budget set in Vercel is used up, so Vercel stopped Grok/]]) {
+    await page.selectOption('#model1', '__other__'); await page.fill('#custom1', id);
+    await say('hello ' + id);
+    r = await lastReplies(1); assert.match(r[0].err, re);
+  }
+  await page.selectOption('#model1', 'spacexai/grok-4.7');
+  // month rows and saved prices come back as 'vercel': shown under Grok, Ergo via Vercel untouched
+  const split = await page.evaluate(() => {
+    const keep = month; month = [{ who: 'Gary', provider: 'vercel', model: 'spacexai/grok-4.7', tokens_in: 1e6, tokens_out: 1e6, estimated_calls: 0 }, { who: 'Gary', provider: 'vercel', model: 'spacexai/grok-4.7:cache-read', tokens_in: 1e6, tokens_out: 0, estimated_calls: 0 }, { who: 'Gary', provider: 'vercel', model: 'amazon/ergo-1.0', tokens_in: 1e6, tokens_out: 0, estimated_calls: 0 }];
+    renderUsage();
+    const rows = [...document.querySelectorAll('#usage-table tbody tr')].map((tr) => [...tr.cells].map((c) => c.textContent)).filter((c) => /grok-4|^amazon\//.test(c[1])).map((c) => [c[0], c[1], c[7]]);
+    month = keep; renderUsage();
+    return { rows, db: [toDb('grok'), toDb('vercel'), toDb('gemini')] };
+  });
+  assert.deepEqual(split, { rows: [['Grok', 'spacexai/grok-4.7', '8.00'], ['Grok', 'spacexai/grok-4.7:cache-read', '0.5000'], ['Ergo via Vercel', 'amazon/ergo-1.0', '0.9000']], db: ['vercel', 'vercel', 'gemini'] });
+  ok('Grok is in the AI list with its Thinking levels; no credit, free tier and budget say what to do at Vercel; its usage shows apart from Ergo via Vercel');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');

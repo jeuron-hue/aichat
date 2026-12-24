@@ -18,6 +18,8 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    | DeepSeek | https://api-docs.deepseek.com/quick_start/pricing/ | the same page, standard (peak) rate, cache miss |
    | Qwen | https://www.alibabacloud.com/help/en/model-studio/newly-released-models (newest first: only the verbatim top part matters, only ids that start with `qwen`, International scope) and https://alibabacloud.com/help/en/model-studio/models | each model's page, `https://www.alibabacloud.com/help/en/model-studio/<id with dots as dashes>.md` (for example `qwen3-8-flash.md`), Singapore tab, non-thinking, first tier; else https://www.alibabacloud.com/help/en/model-studio/model-pricing.md if the row is in its verbatim part |
    | Ergo (provider `amazon`, on Amazon Bedrock) | https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.md and https://aws.amazon.com/products/ergo/ (a newer Ergo has its own model card, linked from the product page). List only the `global.` inference profile ids (for example `global.amazon.ergo-1.0`): from Singapore only those answer | https://aws.amazon.com/products/ergo/pricing/, Global cross-Region inference, Standard tier, input, output, cache read and cache write |
+   | Ergo via Vercel (provider `vercel`) | list only `amazon/ergo-1.0` | https://vercel.com/ai-gateway/models/amazon/ergo-1.0 |
+   | Grok (provider `grok`, through Vercel AI Gateway) | list only `spacexai/grok-4.7`. A newer Grok is not added by the run: Gary asks for it, and until then it shows under More models | https://vercel.com/ai-gateway/models/grok-4.7, input, output and cache read, at the rate for prompts up to 200K tokens |
 
    If a page will not read, try WebSearch limited to that provider's own domains and read what it finds there. Never take a price or id from any other site. If nothing works, mark the provider unread (step 4) and go on.
 4. Write `/tmp/found.json`:
@@ -25,15 +27,15 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    {
      "checked": "YYYY-MM-DD (today, Singapore time)",
      "prices": { "<model id>": { "in": 4, "out": 20, "source": "page URL: the line you read it from" } },
-     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [] },
-     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true },
+     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [], "vercel": ["amazon/ergo-1.0"], "grok": ["spacexai/grok-4.7"] },
+     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true, "vercel": true, "grok": true },
      "unread": { "<provider>": "why the page could not be read" }
    }
    ```
    - `prices`: US$ per million tokens, input and output, for every model in `PROVIDERS` and for every model in `listed` that is not yet in `PRICES`.
    - Gemini image models (ids ending `-image`, and `gemini-nano-banana-*`, Nano Banana): give a price for each one `listed` or already in `PRICES`, with `out` at the image output rate per million tokens (the "(images)" figure on Gemini's pricing page), not the text rate. `apply.mjs` keeps their prices up to date and never adds them to the picks: they show under More models. `gemini-nano-banana-3` is one of Gary's picks (he asked for it, 18/12/26), and its `out` is the image rate too.
    - Gemini Omni (`gemini-omni-*`, v0.23.0): a video model and one of Gary's picks. Its `out` is the video output rate (US$12 on 19/12/26), and `gemini-omni-1.2-flash:text` holds the text and thinking rate (US$9). Never add other Omni models to the picks.
-   - Ergo's cached input (v0.29.1): give `global.amazon.ergo-1.0:cache-read` and `global.amazon.ergo-1.0:cache-write` in `prices` too, each with `in` at the page's cache read or cache write rate and `out` 0. They are prices only: never put them in `listed`.
+   - Ergo's cached input (v0.29.1): give `global.amazon.ergo-1.0:cache-read` and `global.amazon.ergo-1.0:cache-write` in `prices` too, each with `in` at the page's cache read or cache write rate and `out` 0. They are prices only: never put them in `listed`. The same goes for Grok's `spacexai/grok-4.7:cache-read` (v0.30.0).
    - `listed`: the API model ids the "Model ids from" pages list for general text chat. List every one you read, old ones too: `apply.mjs` works out which are new against `price-run/known-models.json` and skips snapshots, `-latest` aliases, other makers' models and non-chat models (embedding, other image models, audio, live, speech, coder, vl, omni and the like; Gemini `-image` models are listed but only priced, see `prices`) itself. A model id is the exact string the API takes, not the marketing name.
    - `complete`: true only if you read every "Model ids from" page for that provider verbatim to its end (for Qwen's newly-released page: to entries at least a month old).
    - Leave out of `listed` any provider in `unread`.
