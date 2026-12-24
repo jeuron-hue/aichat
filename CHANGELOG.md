@@ -2,6 +2,9 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.29.2, 24/12/26 1141 hrs
+- Group chat: the group name starts as "Discussion" instead of "Sunday grey sky morning sofa" (Gary, 24/12/26). Every AI is told the group name, and the old one turned up in the replies in 4 of the 5 test chats of 24/12/26. You can still type any name in Set up. A tab that is already open keeps its name until it is closed. No ac-chat change.
+
 ## v0.29.1, 24/12/26 0912 hrs
 - Usage meter: Ergo on Bedrock now counts cached input (Gary, 24/12/26, from the AI Chat Interface business project's report). Bedrock caches repeated prompts by itself and reports those tokens apart from its input count, so after the first call of a group run Ergo showed 4 tokens in. They now count in the reply's tokens in, and Usage shows them on two rows of their own, ending :cache-read and :cache-write.
 - Each has its own price (US$ per million, aws.amazon.com/products/ergo/pricing read 24/12/26): cache read 0.03, cache write 1.25, against 1.00 for normal input. Both can be changed in Prices, and the price run keeps them current. The line under a reply shows how much of its input came from the cache.
