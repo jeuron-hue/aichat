@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.29.1, 24/12/26 0912 hrs
+- Usage meter: Ergo on Bedrock now counts cached input (Gary, 24/12/26, from the AI Chat Interface business project's report). Bedrock caches repeated prompts by itself and reports those tokens apart from its input count, so after the first call of a group run Ergo showed 4 tokens in. They now count in the reply's tokens in, and Usage shows them on two rows of their own, ending :cache-read and :cache-write.
+- Each has its own price (US$ per million, aws.amazon.com/products/ergo/pricing read 24/12/26): cache read 0.03, cache write 1.25, against 1.00 for normal input. Both can be changed in Prices, and the price run keeps them current. The line under a reply shows how much of its input came from the cache.
+- Ergo rows from before this version stay as they were: the missing counts were never saved.
+- ac-chat changed and is deployed as Supabase version 34.
+
 ## v0.29.0, 20/12/26 2113 hrs
 - Group chat: Final rewrite (Gary, 20/12/26). In Set up, under FINAL REWRITE, pick the AI that rewrites, or leave it Off. When a run ends (its rounds run out, or every AI passes), that AI makes one extra call: the full rewrite of the text in your first message with the fixes the group agreed on, no longer than the original, and nothing else. Where the AIs disagreed and nobody gave way, it keeps the original wording (from the outside review Gary forwarded). It works in every mode; the critic keeps its last word in each round.
 - The rewrite shows as its own reply marked FINAL REWRITE, keeps its paragraphs and is never cut at Max characters; Copy and Download chat (.md and PDF) carry it whole.

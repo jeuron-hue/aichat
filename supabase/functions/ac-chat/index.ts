@@ -37,7 +37,9 @@
 //                                         tokens a watched video took, part of in; usage.img:
 //                                         the output tokens that were images, part of out;
 //                                         usage.looks: how many times Helium's auto mode
-//                                         looked into a video, v0.26.1)
+//                                         looked into a video, v0.26.1; usage.cread and
+//                                         usage.cwrite: input tokens Bedrock read from and
+//                                         wrote to its prompt cache, part of in, v0.29.1)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
@@ -386,7 +388,7 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number };
+type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number; cread?: number; cwrite?: number };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
@@ -651,7 +653,12 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         if (r === 'max_tokens' || r === 'model_context_window_exceeded') usage.stop = 'length';
         else if (r === 'content_filtered' || r === 'guardrail_intervened') usage.stop = 'blocked';
       } else if (ev.kind === 'metadata' && d.usage) {
-        usage.in = d.usage.inputTokens; usage.out = d.usage.outputTokens;
+        // Bedrock's inputTokens leaves out what it read from or wrote to its prompt cache, which it
+        // does by itself for Ergo (v0.29.1): total input = the three added up (AWS prompt caching guide).
+        const cr = Number(d.usage.cacheReadInputTokens) || 0, cw = Number(d.usage.cacheWriteInputTokens) || 0;
+        usage.in = d.usage.inputTokens == null ? undefined : d.usage.inputTokens + cr + cw; usage.out = d.usage.outputTokens;
+        if (cr) usage.cread = cr;
+        if (cw) usage.cwrite = cw;
       }
     }
     return;
@@ -1073,7 +1080,13 @@ Deno.serve(async (req) => {
           // under the model, its text and thinking under '<model>:text', priced at the text rate.
           const split = exact && usage.img != null && IMAGE_MODEL.test(b.model);
           const img = split ? Math.min(usage.img!, usage.out!) : 0;
-          const job = split
+          // Cached input has its own rates (v0.29.1): '<model>:cache-read' and '<model>:cache-write' rows.
+          const cr = usage.cread ?? 0, cw = usage.cwrite ?? 0;
+          const job = exact && (cr || cw)
+            ? Promise.all([recordUsage(req, p, b.model, usage.in! - cr - cw, usage.out!, false),
+              ...(cr ? [recordUsage(req, p, b.model + ':cache-read', cr, 0, false)] : []),
+              ...(cw ? [recordUsage(req, p, b.model + ':cache-write', cw, 0, false)] : [])])
+            : split
             ? Promise.all([recordUsage(req, p, b.model, usage.in!, img, false), recordUsage(req, p, b.model + ':text', 0, usage.out! - img, false)])
             : recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
           (globalThis as any).EdgeRuntime?.waitUntil?.(job);

@@ -60,6 +60,7 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   const dir = sandbox(known);
   const s0 = curPrice(base, 'claude-sonnet-5-5'), s1 = { in: s0.in * 1.25, out: s0.out * 1.2, source: 'test' };
   const prices = { ...samePrices(), 'claude-sonnet-5-5': s1, 'claude-opus-6': { in: 5, out: 25, source: 'Opus 6 $5 / $25' } };
+  prices['global.amazon.ergo-1.0:cache-write'] = { in: 1.5, out: 0, source: 'cache write $1.50' };
   const listed = { ...picks, anthropic: [...picks.anthropic, 'claude-opus-6', 'claude-opus-6-20270101'],
     qwen: [...picks.qwen, 'glm-6', 'mindlab/macaron-v2', 'qwen5-vl-plus', 'qwen5-embedding'] };
   const out = run(dir, { checked: '2027-01-01', prices, listed });
@@ -70,6 +71,8 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   assert.match(h, /anthropic: \{[^\n]*models: \['claude-opus-5-5', [^\]]*'claude-opus-6'\]/);
   assert.doesNotMatch(h, /'claude-opus-6-20270101'|glm-6|macaron|qwen5-vl-plus|qwen5-embedding/);
   assert.match(h, /anthropic: \{[^\n]*group: 'claude-haiku-5-5'/);
+  assert.ok(h.includes("'global.amazon.ergo-1.0:cache-write': [1.5, 0, '2027-01-01']"), 'cached input prices kept up to date');
+  assert.doesNotMatch(h, /models: \[[^\]]*:cache-/);
   assert.match(out, /New model in the Claude list: claude-opus-6/);
   assert.ok(out.includes(`claude-sonnet-5-5: price changed from US$${s0.in} in, ${s0.out} out to US$${s1.in} in, ${s1.out} out`));
   ok('a changed price is dated, a new model joins the picks with its price, the default stays; snapshots, other makers and non-chat models are skipped');
