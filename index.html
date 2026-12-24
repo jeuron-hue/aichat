@@ -843,7 +843,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.29.1';
+const APP_VERSION = '0.29.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2980,8 +2980,10 @@ const G_FINAL = (src, words, from) => [
   '',
   src ? `Original text, from ${from}'s first message:\n<<<\n${src}\n>>>` : 'Original text: the text the group was asked to review, as given in the group notice or the first messages.',
 ].join('\n');
+// The default name is plain on purpose (v0.29.2, Gary 24/12/26): every member's prompt carries the
+// group name, and a colourful one turns up in the replies.
 const G_DEFAULT = {
-  groupName: 'Sunday grey sky morning sofa', maxChars: 200, rounds: 10, humanName: 'Host', mode: 'open', critic: 'round', criticText: G_CRITIC, callCap: G_CAP, rewrite: '',
+  groupName: 'Discussion', maxChars: 200, rounds: 10, humanName: 'Host', mode: 'open', critic: 'round', criticText: G_CRITIC, callCap: G_CAP, rewrite: '',
   members: [
     { id: 'm1', name: 'Claude', prov: 'anthropic', model: PROVIDERS.anthropic.group, persona: '' },
     { id: 'm2', name: 'Gemini', prov: 'gemini', model: PROVIDERS.gemini.group, persona: '' },
