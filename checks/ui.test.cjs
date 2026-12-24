@@ -1337,6 +1337,61 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.isHidden('#gbar-final'), true);
   ok('Final rewrite: a cap that blocks it is named in the bar, the button makes it later, and Stop skips it but says so');
   await page.click('#newchat');
+  // v0.29.3: a long paste reaches every AI in full on every turn, and does not push out the replies
+  const gpaste = 'PASTE-START ' + 'lorem ipsum '.repeat(1700) + 'PASTE-END'; // about 20,400 characters
+  await page.evaluate(() => { gs.rounds = 4; gs.mode = 'critic'; gSave(); gRender(); });
+  const gp0 = seen.length;
+  await page.fill('#input', gpaste); await page.press('#input', 'Enter'); await gWaitDone();
+  const pcalls = seen.slice(gp0).filter((x) => x.system && /group chat/.test(x.system));
+  assert.equal(pcalls.length, nm * 4);
+  for (const c of pcalls) {
+    const all = c.messages.map((m) => m.content).join('\n');
+    assert.equal(all.split(gpaste).length, 2, 'each call holds the paste whole, once');
+    assert.doesNotMatch(all, /earlier messages omitted/);
+    for (const m of c.messages) assert.deepEqual(Object.keys(m).sort(), ['content', 'role']);
+  }
+  assert.match(pcalls[1].messages[0].content, /PASTE-END\n[\s\S]* says ok/);
+  assert.ok(pcalls.some((c) => c.messages.at(-1).content.includes('Your role in this group')));
+  await page.evaluate(() => { gs.mode = 'open'; gSave(); gRender(); });
+  await page.click('#newchat');
+  ok('Group chat: a 20,000-character paste reaches every AI whole on every turn of every round, the critic included, with the replies after it');
+  const fit = await page.evaluate(() => {
+    const H = (text) => ({ kind: 'human', name: 'Host', text }), A = (text, final) => ({ kind: 'ai', name: 'B', text, final });
+    const note = '(earlier messages omitted)', shape = (ms) => gCap(ms).map((l) => (l === note ? 'note' : l.slice(0, 8).trim()));
+    const big = 'x'.repeat(30000), r = (k) => 'r' + k + 'y'.repeat(2990);
+    const out = {
+      edge: [11900, 12100].map((n) => gCap([H('x'.repeat(n)), A('one'), A('two')]).length),
+      over: shape([A(r(1)), H(big), A(r(2)), A(r(3)), A(r(4)), A(r(5)), A(r(6))]),
+      two: shape([H(big), H('and this')]),
+      rewrite: shape([A(big, true), H('check it')]),
+      old: shape([A(r(1)), A(r(2)), A(r(3)), A(r(4)), A(r(5))]),
+    };
+    // each AI's own history: a later paste outlives the older turns, and leaves room for the replies
+    const h = [], add = (text, human) => { h.push({ role: 'user', content: text, human: !!human, own: human ? text.length : 0 }, { role: 'assistant', content: 'a' }); gTrim(h); };
+    add('first', true);
+    for (let k = 0; k < 5; k++) add('t' + k + 'z'.repeat(9000));
+    add('PASTE' + 'p'.repeat(80000), true);
+    out.after = h.filter((m) => m.role === 'user').map((m) => m.content.slice(0, 5));
+    for (let k = 5; k < 25; k++) add('t' + k + 'z'.repeat(9000));
+    out.later = h.filter((m) => m.role === 'user').map((m) => m.content.slice(0, 5).replace('z', '').replace(/z+$/, ''));
+    out.pasteLen = h.find((m) => m.content.startsWith('PASTE')).content.length;
+    add('newer', true); for (let k = 25; k < 33; k++) add('t' + k + 'z'.repeat(9000));
+    out.replaced = h.some((m) => m.content.startsWith('PASTE'));
+    for (let k = 0; k < 300; k++) add('s');
+    out.turns = h.length; out.newer = h.some((m) => m.content === 'newer');
+    out.alternates = h.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user'));
+    return out;
+  });
+  assert.deepEqual(fit.edge, [3, 3]);
+  assert.deepEqual(fit.over, ['note', 'Host: xx', 'note', 'B: r3yyy', 'B: r4yyy', 'B: r5yyy', 'B: r6yyy']);
+  assert.deepEqual(fit.two, ['Host: xx', 'Host: an']);
+  assert.deepEqual(fit.rewrite, ['B (final', 'Host: ch']);
+  assert.deepEqual(fit.old, ['note', 'B: r2yyy', 'B: r3yyy', 'B: r4yyy', 'B: r5yyy']);
+  assert.deepEqual(fit.after, ['first', 't0zzz', 't1zzz', 't2zzz', 't3zzz', 't4zzz', 'PASTE']);
+  assert.deepEqual(fit.later, ['first', 'PASTE', 't19', 't20', 't21', 't22', 't23', 't24']);
+  assert.equal(fit.pasteLen, 80005);
+  assert.equal(fit.replaced, false); assert.equal(fit.turns, 240); assert.equal(fit.newer, true); assert.equal(fit.alternates, true);
+  ok('Group chat: older lines are trimmed first; what Gary wrote and a final rewrite stay whole, and his latest message stays in each AI\'s history');
   await page.click('#tab-ai');
 
   // v0.9.0: usage by person, Change password, Eric's read-only prices, tab-only settings

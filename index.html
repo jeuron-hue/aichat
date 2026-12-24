@@ -843,7 +843,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.29.2';
+const APP_VERSION = '0.29.3';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3082,14 +3082,35 @@ function gOthers(member) {
 function gSnapshot(member) {
   return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: member.persona };
 }
-function gCap(lines) {
+// Fitting the chat to size (v0.29.3, Gary 24/12/26). gCap works on the messages a member has not
+// seen yet: whatever Gary wrote, and a final rewrite, always goes in full and does not count
+// towards G_HISTORY_CHARS, so a long paste is never lost and never pushes out the replies around
+// it. The other lines fill the limit from the newest back; the note stands where older ones were cut.
+const gKeep = (m) => m.kind === 'human' || !!m.final;
+function gCap(msgs) {
+  const lines = msgs.map(gLine);
   let total = 0, i = lines.length;
-  while (i > 0 && total + lines[i - 1].length + 1 <= G_HISTORY_CHARS) { total += lines[i - 1].length + 1; i--; }
-  return i > 0 ? ['(earlier messages omitted)', ...lines.slice(i)] : lines;
+  for (; i > 0; i--) {
+    if (gKeep(msgs[i - 1])) continue;
+    if (total + lines[i - 1].length + 1 > G_HISTORY_CHARS) break;
+    total += lines[i - 1].length + 1;
+  }
+  const out = [], note = '(earlier messages omitted)';
+  lines.forEach((l, k) => { if (k >= i || gKeep(msgs[k])) out.push(l); else if (out.at(-1) !== note) out.push(note); });
+  return out;
 }
+// Each member's own history: the oldest turns go first, but never its first turn, its newest, or
+// the one that brought Gary's latest message. What those kept turns hold in full (`own`
+// characters) does not count towards G_CONVO_CHARS.
 function gTrim(h) {
-  const size = () => h.reduce((n, m) => n + m.content.length, 0);
-  while (h.length > 4 && (h.length > G_CONVO_TURNS * 2 || size() > G_CONVO_CHARS)) h.splice(2, 2);
+  for (;;) {
+    const pin = h.findLastIndex((m) => m.human);
+    const size = h.reduce((n, m, i) => n + m.content.length - (i === 0 || i === pin ? m.own || 0 : 0), 0);
+    if (h.length <= G_CONVO_TURNS * 2 && size <= G_CONVO_CHARS) return;
+    const i = pin === 2 ? 4 : 2;
+    if (i >= h.length - 2) return;
+    h.splice(i, 2);
+  }
 }
 function gLine(m) {
   if (m.kind === 'system') return '[System] ' + m.text;
@@ -3125,7 +3146,7 @@ function gFinalLines() {
 function gPrompt(member, rt, final = false) {
   const now = gSnapshot(member), max = gs.maxChars;
   if (!rt.started) {
-    const history = gCap(gVisible(member, 0).map(gLine));
+    const history = gCap(gVisible(member, 0));
     return [
       `This is a group chat called "${now.groupName}".`,
       `You are the member "${member.name}".` + (member.persona ? ` Your persona: ${member.persona}` : ''),
@@ -3150,7 +3171,7 @@ function gPrompt(member, rt, final = false) {
   if (k.persona !== now.persona) notes.push(`[System] Your persona is now: ${now.persona || '(none)'}`);
   if (k.others !== now.others && !(gc.humanJoined && (k.others ? k.others + ', ' : '') + gs.humanName + ' (a real person)' === now.others))
     notes.push(`[System] The other members are now: ${now.others || '(nobody else)'}.`);
-  const fresh = gCap(gVisible(member, rt.lastSeen).map(gLine));
+  const fresh = gCap(gVisible(member, rt.lastSeen));
   return [
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
@@ -3263,6 +3284,7 @@ async function gSpeak(member, final = false) {
   gRt.set(member.id, rt);
   const prompt = gPrompt(member, rt, final);
   const seenUpTo = gc.messages.length;
+  const kept = gVisible(member, rt.started ? rt.lastSeen : 0).filter(gKeep);
   const known = gSnapshot(member);
   const { parts, extra } = gAttach(member, rt.started ? rt.lastSeen : 0);
   const text = [prompt, ...extra].join('\n\n');
@@ -3270,7 +3292,7 @@ async function gSpeak(member, final = false) {
   let r;
   // A rewrite needs room for the whole text, whatever Max characters says.
   const room = final ? Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) : G_TOKENS;
-  try { r = await gCall(member, [...rt.history, { role: 'user', content }], room); } catch (err) {
+  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], room); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
     if (vs.length && err.kind === 'video_unavailable') for (const v of vs) gBadVid.add(v.url.slice(-11));
@@ -3278,7 +3300,7 @@ async function gSpeak(member, final = false) {
     throw err;
   }
   const n = r.imgs.length;
-  rt.history.push({ role: 'user', content: prompt }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
+  rt.history.push({ role: 'user', content: prompt, human: kept.some((m) => m.kind === 'human'), own: kept.reduce((n, m) => n + gLine(m).length, 0) }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
   rt.started = true; rt.lastSeen = seenUpTo; rt.known = known;
   let c = final ? gCleanFinal(r.text, member) : gClean(r.text, member);
