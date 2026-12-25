@@ -444,7 +444,7 @@ body:not(.in) .modes{display:none}
 .gstep input{width:16px;height:16px;min-height:16px;margin:0}
 .gstep .lbl-short{display:none}
 .gstep + .gstep{margin-left:0}
-#gbar-end[hidden],#gbar-final[hidden]{display:none}
+#gbar-end[hidden],#gbar-final[hidden],#gbar-go[hidden]{display:none}
 .gtally{align-self:stretch;margin:6px 0 14px;padding:12px 14px;background:var(--bg);border:1px solid var(--line-strong);border-radius:10px;display:grid;grid-template-columns:minmax(0,max-content) minmax(40px,1fr) auto;gap:8px 12px;align-items:center}
 .gtally .h{grid-column:1/-1;font:600 11.5px/1.4 var(--font-mono);color:var(--ink-2)}
 .gtally .o{font-size:14px;font-weight:600;overflow-wrap:anywhere}
@@ -729,7 +729,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <span class="gname" id="gname-show"></span>
     <span class="gchips" id="gchips"></span>
     <span class="mono gcount" id="gcount"></span>
-    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option></select></label>
+    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option><option value="interview">Interview</option></select></label>
     <span class="mono gread" id="gread"></span>
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
@@ -807,6 +807,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
         <label class="gstep" title="The run pauses each time every AI has had its turn; Resume runs the next round, Stop ends the run there. Stays ticked until you untick it."><input type="checkbox" id="gstepr"><span class="lbl">Pause after every round</span><span class="lbl-short">Round</span></label>
         <button type="button" id="gbar-end" hidden title="End the run here. The chat stays; more rounds can follow.">Stop</button>
         <button type="button" id="gbar-final" hidden>Final rewrite</button>
+        <button type="button" id="gbar-go" hidden title="Same as sending “Go”: the AIs stop asking and answer. What is in the message box goes with it."></button>
         <button type="button" class="solid" id="gbar-btn">Start</button>
       </div>
       <div class="composer">
@@ -950,7 +951,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.36.0';
+const APP_VERSION = '0.37.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3324,6 +3325,8 @@ const G_VERDICT = () => {
 //   more(), perSend()   rounds that "more rounds" runs, and that a message brings after a finished run
 //   read(member, raw)   what the reply says that the mode counts, kept on the message (a vote)
 //   after(r)        round r is over: what the mode adds to the transcript then, before stop is asked
+//   heard(m)        Gary's message m has just gone into the chat; picked(): he has just picked the mode
+//   go()            whether the bar offers the Go button
 //   since()         rounds this chat had run before the mode began
 //   mayPass(member) whether the member may answer [pass]
 //   stuck(), stuckText   whether the run cannot go on (AIs sitting out), and what the bar says
@@ -3345,7 +3348,7 @@ const G_BASE = {
   // goes on only to that total; once the total is reached, another full set.
   more: () => { const all = gMode().rounds(), done = gc.endRound - gMode().since(); return done > 0 && done < all ? all - done : all; },
   perSend: () => (gMode().fresh() ? gMode().rounds() : 1),
-  read: () => ({}), after: () => {}, setRun: false,
+  read: () => ({}), after: () => {}, setRun: false, heard: () => {}, picked: () => {}, go: () => false,
   stuck: () => gs.members.every((m) => gc.skipped.has(m.id)), stuckText: 'Every member is out of credit or failing. Fix it, then Resume.',
   intro: 'Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.',
   note: () => '', noCloser: () => '', result: () => '', about: () => [],
@@ -3501,7 +3504,48 @@ const G_MODES = {
     key: () => 'relay:' + gSteps().map(([m, k]) => `${m.name}=${k}`).join(';'), text: () => 'Relay',
     about: () => [['Steps', gSteps().map(([m, k]) => `${m.name} ${G_STEP_DOES[k]}`).join(', ')]],
     line: () => `Mode: Relay. ${gSteps().map(([m, k]) => `${m.name} ${G_STEP_DOES[k]}`).join(', ')}. Each sees only the latest version.` },
+  // Interview (v0.37.0, Gary's definition of 14/12/26): the AIs only ask him questions until he says
+  // go; then they answer. One round a message, so that nobody asks on before he has answered.
+  interview: { name: 'Interview', fixed: true, own: 1, setRun: true, rewrites: false, critic: false,
+    intro: 'The AIs only ask you questions, one each a round, until you say go. Then they answer. Say what it is about in the group notice and press Start, or send it as a message.',
+    note: () => 'Each AI asks you one question a round and sees what the others asked. Answer in one message, and they ask the next ones. When you have had enough, press Go or send “go”: every AI then gives its answer, never cut at Max characters. After that they answer whatever you send. For a new interview, press New chat or pick Interview again. No roles, Final rewrite or critic here.',
+    rounds: () => 1, setRounds: () => {},
+    needs: (text) => (gTells(text) || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human' && (gTells(m.text) || m.atts.length)) ? '' : 'Say what the interview is about in the group notice, or send it as your message.'),
+    picked: () => { gc.go = null; },
+    // Go sent while the AIs are asking: the questions still to come are dropped and a round of answers
+    // follows. An AI already typing finishes its question.
+    heard: (m) => {
+      if (gc.go || !gSaysGo(m.text)) return;
+      const live = gc.status === 'running' || gc.status === 'paused', begun = live && (gc.turn > 0 || !!gc.typing);
+      gc.go = { after: begun ? gc.round : Math.max(1, gc.round) - 1 };
+      if (begun) gc.order = gc.order.slice(0, gc.turn + (gc.typing ? 1 : 0));
+      if (live) gc.endRound = gc.go.after + 1;
+    },
+    go: () => !gc.go && gc.status === 'finished',
+    job: () => (gGone() ? 'answer' : 'ask'),
+    whole: () => gGone(), room: () => (gGone() ? 3000 : G_TOKENS),
+    mayPass: () => !gGone(), closers: () => [],
+    result: () => {
+      const said = gc.messages.filter((m) => m.round === gc.endRound), n = (k, job) => said.filter((m) => m.kind === k && m.job === job).length;
+      const a = n('ai', 'answer'), q = n('ai', 'ask');
+      if (gc.go) return a ? `Answered by ${a} of ${gs.members.length} AIs` : 'No answer came back';
+      return q ? 'Answer in one message, or press Go' : n('pass', 'ask') ? 'They have no more questions. Press Go for their answers' : 'No question came back';
+    },
+    key: () => 'interview' + (gGone() ? ':go' : ''), text: () => 'Interview',
+    line: () => (gGone() ? `${gs.humanName} said go. The questions are over, and everyone now answers.` : `Mode: Interview. Everyone only asks ${gs.humanName} questions, one each a round, until ${gs.humanName} says go.`) },
 };
+// ---------- Interview: has Gary said go ----------
+// "Go" counts when it is all of the message or its last sentence or clause: "Go", "Budget is 500. Go!",
+// "ok, go ahead". "Go on" does not, because it may well mean "ask on".
+const gClauses = (text) => String(text || '').replace(/’/g, "'").split(/[.!?,;:\n]+/).map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+const gSaysGo = (text) => /^((ok|okay|please|now|just|you can|let's|lets) )*go( (ahead|now|for it|please))*$/i.test(gClauses(text).at(-1) || '');
+const gTells = (text) => gClauses(text).length > (gSaysGo(text) ? 1 : 0); // more than the word go
+const gGone = () => !!gc.go && gc.round > gc.go.after;
+function gInterviewText(ask) {
+  const h = gs.humanName;
+  if (ask) return `interviewer. ${h} wants help with something: it is in the group notice or in ${h}'s messages. For now you only ask ${h} questions. Ask one question: the one whose answer would change your advice the most. Do not ask what ${h} has already said or what another member has already asked, and build on the answers so far. One question only, addressed to ${h}: no advice, no opinion, no answer to another member's question. If nothing you could ask would change your advice, reply [pass].`;
+  return `adviser. ${h} has said go, so the questions are over: do not ask any more. ${gc.messages.some((m) => m.kind === 'ai' && m.job === 'answer' && m.round < gc.round && m.round > gc.go.after) ? `Answer what ${h} has sent since, going by all of the interview. If nothing is new, add only what the answers so far lack.` : `Now give your full answer to what ${h} wants help with, going by everything ${h} told the group.`} Start with your recommendation, then the reasons that matter most. The word limit does not apply to this message, but do not pad it: about 200 words, more only if the answer needs it. Do not repeat what another member has already answered: say where you agree in a few words, and where you differ and why. Where ${h} left something open that matters, say what you assumed. Do not invent facts. Do not reply [pass].`;
+}
 const G_STEP_DOES = { draft: 'drafts', improve: 'improves', fact: 'checks the facts', finalise: 'finalises' };
 for (const k of Object.keys(G_MODES)) G_MODES[k] = { ...G_BASE, ...G_MODES[k] };
 const gMode = () => G_MODES[gs.mode];
@@ -3629,6 +3673,8 @@ const G_JOBS = {
   draft: { name: 'Drafter', is: 'the drafter', tag: 'DRAFT', chip: 'DRAFTS', mark: 'draft', spoke: 'The first step of the relay', holds: 'Drafts the text', text: (m) => gRelayText('draft', m) },
   improve: { name: 'Improver', is: 'an improver', tag: 'IMPROVED', chip: 'IMPROVES', mark: 'improved version', spoke: 'A middle step of the relay: it saw only the version before', holds: 'Improves the latest version', text: (m) => gRelayText('improve', m) },
   finalise: { name: 'Finaliser', is: 'the finaliser', tag: 'FINAL VERSION', chip: 'FINALISES', mark: 'final version', spoke: 'The last step of the relay: it saw only the version before', holds: 'Turns the latest version into the finished text', text: (m) => gRelayText('finalise', m) },
+  ask: { name: 'Interviewer', is: 'an interviewer', tag: 'QUESTION', chip: '', mark: 'question', spoke: 'Only asks questions until you say go', holds: '', text: () => gInterviewText(true) },
+  answer: { name: 'Adviser', is: 'an adviser', tag: 'ANSWER', chip: '', mark: 'answer', spoke: 'Answered after you said go', holds: '', text: () => gInterviewText(false) },
   drawn: { name: 'Debater', is: 'a debater', tag: 'SIDE NOT DRAWN YET', chip: 'DRAWN AT START', mark: 'debater', spoke: '', holds: 'On one of the teams: the sides are drawn at random when the debate starts', text: () => 'debater.' },
 };
 // Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
@@ -4307,7 +4353,7 @@ function gNew() {
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear(); gBadVid.clear();
   if (gHas() && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++; // a New chat is a new topic
-  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '', debate: null, jury: null, from: {} });
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '', debate: null, jury: null, go: null, from: {} });
   gc.skipped.clear();
   renderSetup();
   $('glog').innerHTML = '';
@@ -4332,7 +4378,7 @@ function gSend() {
     gAdd({ kind: 'system', forAI: true, text: `There is also a real person in the group, "${gs.humanName}", who just spoke for the first time.` });
   }
   gModeCheck();
-  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: takeVids(text) });
+  gMode().heard(gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: takeVids(text) }));
   renderVidbar();
   gToBottom();
   if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gMode().rounds(); gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
@@ -4510,7 +4556,7 @@ function gRenderBar() {
     else if (gc.roundPaused) what.push(`round ${gc.roundPaused} done`);
     if (!tm && !gc.allOut) what.push(`Resume: ${calls('run')}`);
   } else {
-    round = `Finished · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`;
+    round = `${mode.go() ? 'Your turn' : 'Finished'} · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`;
     if (tm && doing) what.push(`${tm.name} ${doing.doing}`);
     if (mode.result()) what.push(mode.result());
     if (gc.stopBar) what.push(gc.stopBar);
@@ -4527,6 +4573,7 @@ function gRenderBar() {
   $('gbar-btn').disabled = st === 'idle' && !gs.members.length;
   $('gbar-end').hidden = !(st === 'paused' && !tm);
   $('gbar-final').hidden = !(st === 'finished' && nd && !tm);
+  $('gbar-go').hidden = !mode.go() || !!tm; $('gbar-go').textContent = $('gbar-go').hidden ? '' : 'Go';
   if (nd) $('gbar-final').textContent = nd.label;
   $('gbar-final').title = nd ? `${next[0].member.name} ${nd.does}` : '';
   $('gbar').classList.toggle('searched', gSession.web.n > 0 || (st === 'finished' && !!mode.result())); // the search fee, or a verdict, needs a line to itself
@@ -4535,6 +4582,14 @@ function gRenderBar() {
 $('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
 $('gbar-end').addEventListener('click', gEnd);
 $('gbar-final').addEventListener('click', gFinalNow);
+// Go (Interview): sends "Go." for Gary, after whatever is in the message box.
+$('gbar-go').addEventListener('click', () => {
+  if (!gMode().go()) return;
+  const was = $('input').value, n = gc.messages.length;
+  $('input').value = was.trim() ? was.trim() + '\n\nGo.' : 'Go.';
+  gSend();
+  if (gc.messages.length === n) { $('input').value = was; grow(); renderSend(); } // not sent: the bar says why
+});
 function gChipWarn(m) {
   const why = gc.skipped.get(m.id);
   const credit = why === 'out of credit' || isBroke(m.prov, m.model);
@@ -4863,7 +4918,7 @@ $('g-seats').addEventListener('change', (ev) => {
 });
 const gModeChanged = () => { gc.blocked = ''; gSave(); gRenderCritic(); renderSetup(); gRender(); };
 $('gmode').addEventListener('change', () => {
-  gs.mode = Object.hasOwn(G_MODES, $('gmode').value) ? $('gmode').value : 'open'; gModeChanged();
+  gs.mode = Object.hasOwn(G_MODES, $('gmode').value) ? $('gmode').value : 'open'; gMode().picked(); gModeChanged();
   if (gMode().ready() && !gsOpen) gOpenSetup(false); // something is missing, so show where it is set
 });
 $('g-critic').addEventListener('change', () => { gs.critic = $('g-critic').value; gModeChanged(); });

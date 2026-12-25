@@ -176,6 +176,16 @@ Each AI sees your request and the latest version, nothing earlier. Versions are 
 
 To change the result, send a message such as "shorter, please": the steps run again from the latest version. If a step fails, the next one works from the last good version, and the bar says when nothing was finalised. This is not AI chat's relay, where two AIs answer each other.
 
+### Interview (v0.37.0)
+
+Pick **Interview** under Mode and say what it is about, in the group notice or as your message.
+
+1. Each AI asks you one question, and sees what the others have asked.
+2. Answer in one message, and they ask the next ones. An AI with nothing left to ask passes.
+3. When you have had enough, press **Go** or send "go". Every AI then gives its answer, never cut at Max characters.
+
+"Go" counts when it is the whole message or its last sentence, such as "Budget is 500. Go." The Go button takes whatever is in the message box with it. Go in the middle of a round drops the questions still to come. After that, the AIs answer whatever you send. For a new interview, press New chat or pick Interview again. The calls are one per AI each round. No roles, Final rewrite or critic in this mode.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
