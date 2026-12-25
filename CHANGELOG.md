@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.40.1, 25/12/26 1837 hrs
+- The demo page (demo.html) is taken down (Gary, 25/12/26). Its address now gives page not found. Nothing else changes.
+- No ac-chat change.
+
 ## v0.40.0, 25/12/26 1825 hrs
 - Debate team, sides: the draw can now toss a coin for whole teams, which stay together, or shuffle the AIs one by one. Pick it under Sides in Set up; it replaces the tick box "Draw the sides at random" (Gary, 25/12/26).
 - Debate team: a separate coin toss, in every debate, picks the side that opens. Both results stand first in the chat and in Download chat.
