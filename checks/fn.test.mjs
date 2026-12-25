@@ -571,7 +571,27 @@ assert.match(calls[0].url, /streamGenerateContent/);
 let iaBad = await post({ provider: 'gemini', model: 'gemini-helium', messages: [{ role: 'user', content: [VID, { type: 'text', text: 'ia-fail' }] }] });
 assert.equal((await iaBad.json()).error, 'video_unavailable');
 ok('Light, High, no video, or another model keep generateContent; an Interactions refusal of a video reads as video_unavailable');
+// Part of a video (v0.31.0): start and end go to the Interactions API as static clip offsets.
+const iaVid = async (body) => { calls.length = 0; await lines(await post({ provider: 'gemini', model: 'gemini-helium', ...body })); return calls[0]; };
+let pc = await iaVid({ video_detail: 'auto', messages: [{ role: 'user', content: [{ ...VID, start: 750, end: 1200 }, { type: 'text', text: 'sum up' }] }] });
+assert.match(pc.url, /\/v1beta\/interactions$/); assert.equal(pc.body.store, false);
+assert.deepEqual(pc.body.input[0].content[0], { type: 'video', uri: YT, processing: { type: 'static', start_offset: '750s', end_offset: '1200s' } });
+pc = await iaVid({ video_detail: 'light', messages: [{ role: 'user', content: [{ ...VID, start: 750 }] }] });
+assert.deepEqual(pc.body.input[0].content[0], { type: 'video', uri: YT, resolution: 'low', processing: { type: 'static', start_offset: '750s', fps: 0.2 } });
+pc = await iaVid({ model: 'gemini-4-hydrogen', video_detail: 'high', messages: [{ role: 'user', content: [{ ...VID, start: 0, end: 90 }] }] });
+assert.match(pc.url, /\/v1beta\/interactions$/);
+assert.deepEqual(pc.body.input[0].content[0], { type: 'video', uri: YT, resolution: 'high', processing: { type: 'static', end_offset: '90s' } });
+pc = await iaVid({ messages: [{ role: 'user', content: [{ ...VID, start: 5, end: 9 }, VID] }] });
+assert.deepEqual(pc.body.input[0].content.map((x) => x.processing), [{ type: 'static', start_offset: '5s', end_offset: '9s' }, 'auto']);
+pc = await iaVid({ model: 'gemini-4-hydrogen', video_detail: 'auto', messages: [{ role: 'user', content: [{ ...VID, start: 5 }, VID] }] });
+assert.deepEqual(pc.body.input[0].content.map((x) => x.processing), [{ type: 'static', start_offset: '5s' }, { type: 'static' }], 'only Helium skims');
+ok('part of a video: any Gemini chat model goes to the Interactions API with static clip offsets; a whole video beside it still skims on Helium');
 for (const [body, why] of [
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ ...VID, start: 90, end: 90 }] }] }, /end must be after its start/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ ...VID, end: 0 }] }] }, /end must be after its start/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ ...VID, start: '90s' }] }] }, /whole seconds/],
+  [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ ...VID, start: -1 }] }] }, /whole seconds/],
+  [{ provider: 'gemini', model: 'gemini-nano-banana-3', messages: [{ role: 'user', content: [{ ...VID, start: 5 }] }] }, /cannot watch part of a video/],
   [{ provider: 'anthropic', model: 'claude-opus-5-5', messages: [{ role: 'user', content: [VID] }] }, /only Gemini watches videos/],
   [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ type: 'video', url: 'https://evil.example/watch?v=9hE5-98ZeCg' }] }] }, /YouTube watch links/],
   [{ provider: 'gemini', model: 'g', messages: [{ role: 'user', content: [{ type: 'video', url: 'https://youtu.be/9hE5-98ZeCg' }] }] }, /YouTube watch links/],

@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.31.0, 25/12/26 1424 hrs
+- YouTube: pick which part Gemini watches (Gary, 25/12/26). With a link in the message box, Watch says Whole video (the default, as before) or Part of it, with From and To. From alone watches to the end, To alone from the start. Google cuts the video itself, so its guide says only that part is billed. In AI chat and Group chat; each link in a message has its own choice.
+- Times are typed like 12:30 or 1:02:30. A link that already carries a start time fills in From when you pick Part of it. A time that cannot be read, or a To before From, holds the message back and says why.
+- Auto cannot skim a part (Google's rule), so every frame of the part is watched, at Standard, Light or High. The line above the message box says so and shows the length and rough cost of the part. Auto comes back with Whole video.
+- The part shows under your message, in the line under the reply and in Download chat. If the From time is past the end of the video, the error says to check it.
+- If you paste the same link again before Gemini has watched it, only the newest one is sent. Before, both were.
+- ac-chat changed: a part goes through Google's Interactions API for every Gemini chat model, because a developer reported in August that the older route cut the pictures of a YouTube video but still charged for its whole sound track. Deployed as Supabase version 36.
+
 ## v0.30.1, 24/12/26 2315 hrs
 - A phone on its side now keeps the three icon buttons at the top (Instructions, New chat and the menu), like upright (Gary, 24/12/26). Before, the page switched to the wide toolbar, which took over half the screen. The header, AI bar and message box are each one slim line there, so more of the chat shows, and two AIs side by side still sit next to each other.
 - On a phone on its side, Usage, Instructions and Group notice open over the whole page below the header, with a Close button. The AI picker does too. The chat keeps its place behind them. The note under the message box is left out there.

@@ -955,6 +955,79 @@ const server = http.createServer((req, res) => {
   assert.match(await page.locator('.reply').last().locator('.err-plain').textContent(), /free quota for ytfree is used up for today\. The free tier allows 8 hours of YouTube video a day, so this key is still on the free tier\. Turn on billing/);
   assert.deepEqual(seen.filter((b) => b.model === 'ytfree').at(-1).messages.at(-1).content.filter((x) => x.type === 'video').map((x) => x.url), ['https://www.youtube.com/watch?v=abcdefghijk']);
   ok('a video Gemini cannot watch, and a free-tier limit, each get a plain reason');
+  // ---------- Part of a video (v0.31.0): Whole video by default, or From and To ----------
+  await page.click('#newchat');
+  assert.deepEqual(await page.evaluate(() => ['12:30', '1:02:30', '12', '90:00', '12m30s', '90s', '1h2m', '', '12.30', '12:75', '1:75:00', 'abc', '25:00:00'].map((t) => { const s = parseTime(t); return Number.isNaN(s) ? 'bad' : s; })),
+    [750, 3750, 720, 5400, 750, 90, 3720, null, 750, 'bad', 'bad', 'bad', 'bad']);
+  assert.deepEqual(await page.evaluate(() => ['https://youtu.be/9hE5-98ZeCg?t=750', 'https://www.youtube.com/watch?t=12m30s&v=9hE5-98ZeCg', 'https://youtu.be/9hE5-98ZeCg?si=abt=5 t=9'].map((t) => ytStarts(t)['9hE5-98ZeCg'] || 0)), [750, 750, 0]);
+  await pk(1); await page.selectOption('#model1', 'gemini-helium');
+  const vlink = 'sum up https://youtu.be/9hE5-98ZeCg?t=750';
+  await page.fill('#input', vlink);
+  await page.selectOption('#vid-detail', 'auto');
+  assert.equal(await page.inputValue('.vp-what'), 'whole');
+  assert.equal(await page.isVisible('.vp-from'), false);
+  assert.equal(await page.textContent('.vp-say'), 'This link starts at 12:30. Pick Part of it to watch from there.');
+  await page.selectOption('.vp-what', 'part');
+  assert.equal(await page.inputValue('.vp-from'), '12:30', 'the link\'s own start fills From');
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch only 12:30 to the end of this video\. Standard, every frame: about 5,700 tokens a minute of video .*Auto cannot skim a part, so every frame of the part is watched\./);
+  assert.deepEqual(await page.evaluate(() => [$('vid-detail').value, $('vid-detail').querySelector('option[value="auto"]').hidden]), ['standard', true]);
+  // a To before From: said by the boxes, and nothing is sent
+  await page.fill('.vp-to', '8:00'); await page.press('.vp-to', 'Tab');
+  assert.equal(await page.textContent('.vp-say.fail'), 'To (8:00) must be later than From (12:30).');
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch part of this video once From or To below is right\. Until then the message is not sent\./);
+  const vp0 = seen.length;
+  await page.click('#send'); await page.waitForTimeout(80);
+  assert.equal(seen.slice(vp0).filter((b) => b.messages).length, 0, 'no call while the part is wrong');
+  assert.equal(await page.inputValue('#input'), vlink, 'the message stays in the box');
+  await page.fill('.vp-from', ''); await page.fill('.vp-to', ''); await page.click('#send');
+  assert.equal(await page.textContent('.vp-say.fail'), 'Fill in From, To or both, or pick Whole video.');
+  await page.fill('.vp-from', 'half'); await page.click('#send');
+  assert.match(await page.textContent('.vp-say.fail'), /^From is not a time\. Write it like 12:30/);
+  assert.equal(seen.slice(vp0).filter((b) => b.messages).length, 0);
+  ok('part of a video: the times are read, the link\'s t= fills From, and a wrong or empty time holds the message with a plain reason');
+  await page.fill('.vp-from', '12:30'); await page.fill('.vp-to', '20:00');
+  assert.match(await page.textContent('#vid-text'), /^Gemini will watch only 12:30 to 20:00 of this video\. .*This part: 7:30, about 42,750 tokens \(~US\$0\.0\d+\)\./);
+  await page.locator('#app').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-video-part.png') });
+  await page.click('#send'); await page.waitForTimeout(50); await idle();
+  const pv1 = seen.filter((b) => b.messages).at(-1).messages.at(-1).content;
+  assert.deepEqual(pv1.filter((x) => x.type === 'video'), [{ type: 'video', url: 'https://www.youtube.com/watch?v=9hE5-98ZeCg', start: 750, end: 1200 }]);
+  assert.match(pv1[0].text, /only the part 12:30 to 20:00 is attached/);
+  assert.equal(await page.locator('.turn-user .part-line').last().textContent(), 'Part to watch: 12:30 to 20:00');
+  assert.match(await page.locator('.reply').last().locator('.meta').textContent(), /watched 12:30 to 20:00/);
+  assert.match(await page.evaluate(() => chatMarkdown()), /_Part to watch: 12:30 to 20:00_/);
+  assert.match(await page.evaluate(() => chatPdfHtml()), /Part to watch: 12:30 to 20:00/);
+  // the same link again: back to Whole video, with nothing sent for the first message's part
+  await page.fill('#input', 'and all of https://youtu.be/9hE5-98ZeCg');
+  assert.equal(await page.inputValue('.vp-what'), 'whole');
+  assert.equal(await page.inputValue('#vid-detail'), 'auto', 'Auto is back once the whole video is picked');
+  await page.press('#input', 'Enter'); await page.waitForTimeout(50); await idle();
+  const pb2 = seen.filter((b) => b.messages).at(-1);
+  assert.deepEqual(pb2.messages.flatMap((m) => Array.isArray(m.content) ? m.content : []).filter((x) => x.type === 'video'), [{ type: 'video', url: 'https://www.youtube.com/watch?v=9hE5-98ZeCg' }]);
+  assert.match(JSON.stringify(pb2.messages[0].content), /The part 12:30 to 20:00 of the video .* was watched earlier/);
+  ok('a part goes to Gemini as start and end, shows on the message, the reply and the downloads; the next link starts at Whole video again');
+  // a part Gemini refuses, then the link again with another part: only the newest goes
+  await page.click('#newchat');
+  await pk(1); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'privvid');
+  await page.fill('#input', 'https://youtu.be/abcdefghijk'); await page.selectOption('.vp-what', 'part'); await page.fill('.vp-from', '99:00');
+  await page.press('.vp-from', 'Enter'); await page.press('.vp-to', 'Enter'); await page.keyboard.press('Enter'); await page.waitForTimeout(50); await idle();
+  assert.match(await page.locator('.reply').last().locator('.err-plain').textContent(), /It may also be the part: From \(1:39:00\) has to be before the end of the video\./);
+  await pk(1); await page.selectOption('#model1', 'gemini-helium');
+  await page.fill('#input', 'again https://youtu.be/abcdefghijk and https://youtu.be/9hE5-98ZeCg');
+  assert.deepEqual(await page.locator('.vp-name').allTextContents(), ['Watch video 1', 'Watch video 2']);
+  await page.locator('.vp-what').first().selectOption('part'); await page.locator('.vp-to').first().fill('5:00');
+  assert.match(await page.textContent('#vid-text'), /these 2 videos \(only 0:00 to 5:00 of video 1\)\. Auto: Helium skims/);
+  await page.click('#send'); await page.waitForTimeout(50); await idle();
+  assert.deepEqual(seen.filter((b) => b.messages).at(-1).messages.flatMap((m) => Array.isArray(m.content) ? m.content : []).filter((x) => x.type === 'video').map((x) => [x.url.slice(-11), x.start, x.end]), [['abcdefghijk', 0, 300], ['9hE5-98ZeCg', undefined, undefined]]);
+  await say('thanks');
+  assert.ok(!JSON.stringify(seen.filter((b) => b.messages).at(-1).messages).includes('"type":"video"'), 'the replaced one is not sent later either');
+  ok('a refused part names the From time; the link pasted again replaces it; two links each have their own choice');
+  // only Gemini's chat models offer it
+  await page.fill('#input', 'https://youtu.be/abcdefghijk');
+  assert.ok(await page.isVisible('.vp-what'));
+  await pk(1); await page.selectOption('#model1', 'gemini-nano-banana-3'); assert.equal(await page.locator('.vp-what').count(), 0);
+  await page.selectOption('#prov1', 'anthropic'); assert.equal(await page.locator('.vp-what').count(), 0);
+  await page.fill('#input', ''); await page.selectOption('#prov1', 'gemini');
+  ok('the Watch choice shows only when a Gemini chat model will watch');
   await page.click('#newchat');
   await pk(1); await page.selectOption('#prov1', 'anthropic'); await page.selectOption('#model1', 'claude-haiku-5-5');
 
@@ -1566,6 +1639,19 @@ const server = http.createServer((req, res) => {
     gBadVid.clear(); gc.messages.pop();
     return { gem, cla, bad };
   });
+  const gpart = await page.evaluate(() => {
+    const from = gc.messages.length;
+    const m = { kind: 'human', name: 'Host', text: 'watch https://youtu.be/abcdefghijk', atts: [], videos: [{ ...ytLinks('https://youtu.be/abcdefghijk')[0], start: 60, end: 120 }] };
+    gc.messages.push(m);
+    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, from), line = gLine(m);
+    m.videos[0].bad = true;
+    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, from);
+    gc.messages.pop();
+    return { gem: gem.parts, extra: gem.extra[0], line, bad: bad.parts };
+  });
+  assert.deepEqual(gpart.gem, [{ type: 'video', url: 'https://www.youtube.com/watch?v=abcdefghijk', start: 60, end: 120 }]);
+  assert.match(gpart.extra, /only the part 1:00 to 2:00 is attached/); assert.match(gpart.line, /\[Part to watch: 1:00 to 2:00\]$/); assert.deepEqual(gpart.bad, []);
+  ok('Group chat: a picked part goes to a Gemini member, and every AI is told which part it is');
   assert.deepEqual(gvid.gem.parts, [{ type: 'video', url: 'https://www.youtube.com/watch?v=abcdefghijk' }]);
   assert.deepEqual(gvid.cla.parts, []); assert.match(gvid.cla.extra[0], /Host shared the YouTube link https:\/\/www\.youtube\.com\/watch\?v=abcdefghijk\. You cannot watch videos here/);
   assert.deepEqual(gvid.bad.parts, []); assert.match(gvid.bad.extra[0], /which Gemini could not watch/);
