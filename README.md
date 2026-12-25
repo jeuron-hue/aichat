@@ -154,6 +154,16 @@ Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FO
 
 Pick **Pre-mortem** under Mode and give the plan, in the group notice or as your message. Every AI is told that the plan failed six months from now and says why. Nobody sees the others' reasons until all have answered, so they cannot copy each other. One round, one call per AI. "1 more round" asks for causes nobody has named yet. To talk the reasons over, set Mode to Open: the AIs have them all by then. Raise Max characters for fuller reasons; 200 is about 25 words. No roles, Final rewrite or critic in this mode.
 
+### Jury (v0.35.0)
+
+Pick **Jury** under Mode and give the question, in the group notice or as your message. It needs at least 3 AIs.
+
+1. Every AI votes and says how sure it is, without seeing another vote.
+2. The tally shows each verdict, who voted for it and how sure each AI was.
+3. Only the AIs in the minority explain. With no single leader, everyone who voted explains. If all agree, it stops there.
+
+The verdicts are Yes and No. For others, name up to 6 in Set up, with commas between them. A reply that names none of them is shown and not counted, and the tally says whose. The calls are one per AI, plus one per dissenter. No roles, Final rewrite or critic in this mode.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).

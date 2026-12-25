@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.35.0, 25/12/26 1518 hrs
+- Group chat: Jury, a new mode (Gary, 14/12/26 and 25/12/26). Every AI votes on your question and says how sure it is, without seeing the other votes. Then the tally is shown, and only the AIs in the minority explain. If all agree, it stops there; with no single leader, everyone who voted explains. It needs at least 3 AIs.
+- The verdicts are Yes and No, or up to 6 of your own, typed in Set up. They are not saved.
+- A reply with no clear verdict, or a call that failed, is not counted, and the tally says whose.
+- What a mode greys out in Set up now also looks greyed out, with a dashed edge.
+- Fixed: when the status bar grew a second line at the end of a run, it could cover the newest reply. The chat now scrolls to it.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.34.0, 25/12/26 1512 hrs
 - Group chat: Pre-mortem, a new mode (Gary, 14/12/26 and 25/12/26). Every AI is told that your plan failed six months from now and says why. Nobody sees the others' reasons until every AI has answered.
 - The plan is what you put in the group notice or send as a message, files included. Without one, Start says so and spends nothing.
