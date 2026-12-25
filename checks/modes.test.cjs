@@ -135,9 +135,9 @@ const shots = process.env.SHOTS;
   await page.selectOption('.f-prov', 'gemini');
   assert.equal(await page.evaluate(() => 'search' in gs.members[0]), false, 'another provider starts without the tick');
   assert.equal(await page.inputValue('.f-role'), 'fact');
-  assert.equal(await page.isDisabled('.f-search'), true);
+  assert.equal(await page.isDisabled('.f-search'), false, 'Gemini Helium, the default, may search');
   assert.equal(await page.isChecked('.f-search'), false);
-  assert.match(await text('.gs-searchnote'), /^Not for Gemini yet: Google gives no way to limit the searches in one call.*Gemini still checks from what it knows\.$/);
+  assert.match(await text('.gs-searchnote'), /^Off unless you tick it\. Gemini is asked for at most 3 searches a turn, but Google has no way to hold it to that, so a turn can cost more\. US\$0\.0140? each at full price/);
   await shot('roles-setup-gemini');
   await page.selectOption('.f-prov', 'openai');
   await page.check('.f-search'); await page.selectOption('.f-role', 'devil'); await page.selectOption('.f-role', 'fact');
@@ -147,7 +147,7 @@ const shots = process.env.SHOTS;
   await page.selectOption('.f-role', 'steelman');
   assert.equal(await page.isDisabled('#g-turnroles'), false);
   assert.match(await page.textContent('#g-critic option:disabled'), /\(Summariser\)/);
-  ok('Set up: no role and no search by default; the tick shows for a Fact-checker only, greyed out for Gemini with the reason; one Summariser');
+  ok('Set up: no role and no search by default; the tick shows for a Fact-checker only, off for Gemini Helium too, with a warning that Google has no limit; one Summariser');
 
   // what comes back from a saved setup is checked
   const clean = (ms, more = {}) => page.evaluate(([m, x]) => gSanitize({ ...gs, members: m, ...x }), [ms, more]);
@@ -319,7 +319,7 @@ const shots = process.env.SHOTS;
   await member(1);
   assert.equal(await page.isDisabled('.f-role'), false);
   assert.deepEqual(await page.$$eval('.f-role option:not(:disabled)', (o) => o.map((x) => x.value)), ['', 'fact'], 'only the Fact-checker is allowed');
-  assert.equal(await page.isDisabled('.f-search'), true, 'Gemini cannot search here either');
+  assert.equal(await page.isDisabled('.f-search'), true, 'another Gemini model cannot search here either');
   await page.evaluate(() => { $('gsetup').scrollTop = $('g-debate').offsetTop - 70; });
   await shot('debate-setup');
   reply = judge('WINNER: AGAINST');
@@ -673,7 +673,7 @@ const shots = process.env.SHOTS;
   // the tick: off by default, one AI at a time, Claude and ChatGPT only, never for the one who answers
   await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'openai'), AI('c', 'gemini')] });
   await page.click('#gsetup-btn'); await member(0); assert.equal(await page.isHidden('.f-searchwrap'), true);
-  await member(2); assert.equal(await page.isDisabled('.f-search'), true); assert.match(await text('.gs-searchnote'), /^Not for Gemini yet/);
+  await member(2); assert.equal(await page.isDisabled('.f-search'), true); assert.match(await text('.gs-searchnote'), /^Only Gemini Helium can search here/);
   await member(1); assert.equal(await page.isChecked('.f-search'), false); assert.equal(await page.isDisabled('.f-role'), true); assert.match(await text('.gs-rolenote'), /^B is a checker for the whole run, so it takes no role\./);
   await page.check('.f-search'); await page.evaluate(() => { $('gsetup').scrollTop = $('g-modebox').offsetTop - 330; }); await shot('verify-setup');
   assert.match(await text('#gchips'), /CHECKS, WEB/);
@@ -747,18 +747,20 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).members[1].persona), 'Pirate');
   ok("Persona is greyed out and unsent for the judge, the Fact-checker and Verify's checkers, and comes back");
 
-  // ---------- Gemini search test address (v0.38.2) ----------
+  // ---------- Gemini search (v0.39.0) ----------
   const gem = { rounds: 1, members: [AI('a', 'gemini', { role: 'fact', model: 'gemini-helium' }), AI('b', 'gemini', { model: 'gemini-4-hydrogen' }), AI('c')] };
   await open(gem); await page.click('#gsetup-btn'); await member(0);
-  assert.equal(await page.isDisabled('.f-search'), true, 'greyed out on the normal address');
-  await page.evaluate(() => { gs.members[0].search = true; }); await go(); assert.ok(calls.every((c) => !('search' in c)), 'a forced tick sends nothing either');
-  await open(gem); await page.goto(base + '/?gemini-search-test=1'); await page.waitForSelector('#app:not([hidden])'); await page.click('#tab-group'); await page.click('#gsetup-btn'); await member(0);
-  assert.equal(await page.isDisabled('.f-search'), false); assert.equal(await page.isChecked('.f-search'), false, 'still off until it is ticked');
-  assert.match(await text('.gs-searchnote'), /^Off unless you tick it\. It is asked for at most 3 searches a turn, but Google cannot hold it to that, at US\$0\.0140? each/);
-  await page.check('.f-search'); await go();
-  assert.deepEqual(calls.map((c) => c.search === true), [true, false, false]);
+  assert.equal(await page.isDisabled('.f-search'), false); assert.equal(await page.isChecked('.f-search'), false, 'off until it is ticked');
+  await go(); assert.ok(calls.length === 3 && calls.every((c) => !('search' in c)), 'nothing searches without the tick');
+  await open(gem); await page.click('#gsetup-btn'); await member(0); await page.check('.f-search'); await page.locator('.gs-searchnote').scrollIntoViewIfNeeded(); await shot('gemini-search-setup');
+  reply = (b) => (b.search ? { lines: [{ query: 'thf bp' }, { query: 'node lts' }, { src: { url: 'https://example.org/thf', title: 'example.org' } }], t: 'source found.', usage: { in: 651, out: 1416, search: 2 } } : null);
+  await go(); assert.deepEqual(calls.map((c) => c.search === true), [true, false, false]);
+  assert.match(await page.evaluate(() => gSessionText()), /of which web search: 2 web searches US\$0\.0280/);
   await member(1); await page.selectOption('.f-role', 'fact'); assert.equal(await page.isDisabled('.f-search'), true, 'Helium only');
-  ok('Gemini search: greyed out on the normal address; the test address opens it for Helium only, off until ticked');
+  // a tick left behind on a model that may not search sends nothing
+  await open({ ...gem, members: [AI('a', 'gemini', { role: 'fact', model: 'gemini-4-hydrogen', search: true })] });
+  await page.evaluate(() => { gs.members[0].search = true; }); await go(); assert.ok(calls.length === 1 && !('search' in calls[0]));
+  ok('Gemini search: Helium only, off until ticked, with its fee in the session spend');
 
   await browser.close(); server.close();
   assert.deepEqual(errors, []);

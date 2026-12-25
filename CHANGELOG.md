@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.39.0, 25/12/26 1605 hrs
+- Group chat: Gemini Helium can now search the web as Fact-checker or as a checker in Verify, off until you tick Search the web (Gary, 25/12/26). One paid test call confirmed it: 2 searches, 2 sources linked, US$0.0396 in all.
+- Google has no way to limit the searches in one call. Gemini is asked for 3 at most, but a turn can go over, and the note under the box says so. The fee is counted at US$0.014 a search, although Google gives 5,000 free a month.
+- Other Gemini models stay greyed out, because none of them has been tried.
+- The test address ?gemini-search-test=1 is gone. No ac-chat change.
+
 ## v0.38.2, 25/12/26 1554 hrs
 - Groundwork for web search on Gemini Helium, not switched on: the tick box is still greyed out for Gemini. Opening the page with ?gemini-search-test=1 at the end of the address opens the box in that tab only, for the one paid test call Gary approved on 25/12/26.
 - ac-chat can now ask Helium to search with Google Search. It passes on what was searched for and the pages cited, and counts one search per query. Google has no way to limit the searches in one call, so the limit of 3 is only asked for.

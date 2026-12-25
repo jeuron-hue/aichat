@@ -952,7 +952,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.38.2';
+const APP_VERSION = '0.39.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3541,7 +3541,7 @@ const G_MODES = {
   // A further round, with nothing new from Gary, corrects the answer and checks it again.
   verify: { name: 'Verify', fixed: true, own: 1, rewrites: false, critic: false,
     intro: 'One AI answers your question, and the others only check its claims. Put the question in the group notice and press Start, or send it as a message.',
-    note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”. Nobody searches the web unless you allow it: open a Claude or ChatGPT member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
+    note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”. Nobody searches the web unless you allow it: open a Claude, ChatGPT or Gemini Helium member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
     ready: () => (gs.members.length < 2 ? 'Verify needs at least 2 AIs: one to answer and one to check. Add 1 in Set up.' : ''),
     needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Put the question in the group notice, or send it as your message.'),
     order: () => [gAnswerer(), ...gCheckers()].map((m) => m.id),
@@ -3759,13 +3759,11 @@ const G_ROLES = {
   sum: { name: 'Summariser', tag: 'SUMMARISER', mark: 'summariser', plain: true, spoke: 'Role: Summariser', holds: 'Role: Summariser. Writes the summary when the run ends.', does: 'Takes its turns as usual, then speaks last: one extra call that says what is agreed and what is still open.',
     text: () => 'Summariser. You write the summary once the rounds are over, in a turn of its own. Until then take part like anyone else, and do not summarise yet.' },
 };
-// Web search is a tick box on a Fact-checker, off unless Gary ticks it (Gary, 25/12/26). Claude and
-// ChatGPT only: Google names no limit per call, and nobody has confirmed that Helium can search.
+// Web search is a tick box on a Fact-checker, off unless Gary ticks it (Gary, 25/12/26): Claude,
+// ChatGPT and, from v0.39.0, Gemini Helium, after one real call confirmed that it searches. Google
+// names no limit per call, so there the 3 searches are only asked for in the prompt.
 const G_SEARCH = ['anthropic', 'openai'];
-// v0.38.2: ?gemini-search-test=1 on the address opens the box for Helium in that tab, for the one
-// paid test call Gary approved on 25/12/26. It goes once the test is done.
-const G_SEARCH_TRY = /[?&]gemini-search-test=1(&|$)/.test(location.search);
-const gCanSearch = (m) => G_SEARCH.includes(m.prov) || (G_SEARCH_TRY && m.prov === 'gemini' && /^gemini-helium/.test(m.model));
+const gCanSearch = (m) => G_SEARCH.includes(m.prov) || (m.prov === 'gemini' && /^gemini-helium/.test(m.model));
 const gSearches = (member) => member.search === true && gCanSearch(member);
 // The Summariser, one per chat: the member with that role, where the mode allows it and it has no
 // core job of its own.
@@ -4833,9 +4831,10 @@ function renderSetup() {
       fPersona.disabled = !!nd;
       d.querySelector('.gs-personanote').textContent = !nd ? '' : `Not used while ${m.name} is ${nd.is || 'the ' + nd.name}, which should be neutral.${m.persona ? ' What you typed comes back when that changes.' : ''}`;
       fSearch.checked = m[tick] === true && can; fSearch.disabled = tick === 'search' && off || !can;
-      d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. ${m.prov === 'gemini' ? 'It is asked for at most 3 searches a turn, but Google cannot hold it to that,' : 'Up to 3 searches a turn'} at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
-        : m.prov === 'gemini' ? "Not for Gemini yet: Google gives no way to limit the searches in one call, and Gemini Helium is not confirmed to search. Gemini still checks from what it knows."
-        : `Only Claude and ChatGPT can search here. ${PROVIDERS[m.prov].name} still checks from what it knows.`;
+      d.querySelector('.gs-searchnote').textContent = can && m.prov === 'gemini' ? `Off unless you tick it. Gemini is asked for at most 3 searches a turn, but Google has no way to hold it to that, so a turn can cost more. US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE.gemini / 1000)} each at full price (Google gives 5,000 free a month). Its sources show under the reply.`
+        : can ? `Off unless you tick it. Up to 3 searches a turn at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
+        : m.prov === 'gemini' ? 'Only Gemini Helium can search here: no other Gemini model has been tried. This one still checks from what it knows.'
+        : `Only Claude, ChatGPT and Gemini Helium can search here. ${PROVIDERS[m.prov].name} still checks from what it knows.`;
     };
     fillRole();
     fRole.addEventListener('change', () => {
