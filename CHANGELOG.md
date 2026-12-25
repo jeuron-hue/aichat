@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.33.0, 25/12/26 1508 hrs
+- Group chat: Debate team, a new mode (Gary, 20/12/26 and 25/12/26). Two teams of 2 to 4 AIs argue one topic: one says yes, the other no. A judge reads the whole debate, speaks once at the end and must name a winner, which shows on its message and in the status bar. It needs at least 5 AIs and takes up to 10 (other modes stay at 8).
+- The topic goes in Set up, or is your first message. It is not saved. Topic and seats stay fixed until New chat.
+- Seats are automatic or picked in Set up. The automatic judge comes from a maker on neither team where there is one; Set up says when there is none. Draw the sides at random is a tick box, off at first.
+- A Fact-checker may take one neutral seat and speaks last in each round, so its last check stands before the judge speaks. Web search stays off unless ticked. Other roles, the Final rewrite and the critic settings are greyed out in this mode, and your choices come back in the others.
+- The teams take turns, and take turns to open each round. Debate team keeps its own number of rounds, 3 to start with. The judge's call counts in the call cap.
+- If a whole team cannot speak (no credit, for example), the debate waits instead of spending calls. If the judge names no winner, the chat says so.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.32.0, 25/12/26 1455 hrs
 - Group chat: each AI can have a role (Gary, 25/12/26), picked under its name in Set up: Steelman, Steelman swap, Devil's advocate, Fact-checker or Summariser. No role is the default, and then Open and Critic work exactly as before (the 21 recorded chats still match). The mode decides how the room runs; a role decides how one AI thinks.
 - What a mode does not allow is greyed out with the reason. In Critic, the critic has no role while it holds the seat; the choice is kept and comes back.

@@ -394,10 +394,11 @@ body:not(.in) .modes{display:none}
 .gsetup-btn{gap:6px}
 .grow2.many .gchip .chip-model{display:none}
 .gmode-wrap{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--ink-2)}
-.gmode-wrap select{height:32px;min-height:32px;padding:0 6px}
+.gmode-wrap select{height:32px;min-height:32px;padding:0 6px;max-width:150px}
 .gmode-wrap + .gread{margin-left:10px}
 .crit-tag{font:600 10.5px/1 var(--font-mono);color:var(--ink-2);border:1px solid var(--line-strong);border-radius:4px;padding:2px 4px;letter-spacing:.03em}
 .gs-field textarea{width:100%;box-sizing:border-box;min-height:110px;padding:8px 10px;line-height:1.45;resize:vertical;font-size:13px}
+#g-topic{min-height:64px}
 .gs-row{display:flex;gap:8px;margin:-6px 0 4px}
 .cut-tag{font:600 10.5px/1 var(--font-mono);color:var(--watch);letter-spacing:.03em}
 .gsetup-btn .ic{width:15px;height:15px}
@@ -443,6 +444,7 @@ body:not(.in) .modes{display:none}
 .gstep .lbl-short{display:none}
 .gstep + .gstep{margin-left:0}
 #gbar-end[hidden],#gbar-final[hidden]{display:none}
+.crit-tag.tag-against{background:var(--ink-2);border-color:var(--ink-2);color:var(--bg)}
 .gmsg.gfinal .gbub{display:block;font-size:15px}
 .final-tag{color:var(--ink)}
 .gbar.blocked,.gbar.final-missed{flex-wrap:wrap}
@@ -490,6 +492,12 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 .gpill .gsrc{text-align:left;max-width:min(560px,100%);margin:4px auto 0}
 .gs-remove{align-self:flex-start;min-height:28px;height:28px;padding:0 6px;border:0;color:var(--fail)}
 .gs-add{align-self:flex-start;color:var(--accent);font-weight:600;border:1px dashed var(--chip-line)}
+.gs-lbl{font-size:12.5px;color:var(--ink-2);margin-bottom:6px}
+.ds-rows{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.ds-row{display:flex;align-items:center;gap:9px}
+.ds-row .tile{width:26px;height:26px;font-size:13px;flex:none}
+.ds-row .nm{flex:1;min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-row select{flex:none;width:58%;min-width:0}
 .gs-note{margin:8px 0 18px;font-size:12px;line-height:1.5;color:var(--ink-muted)}
 .gs-warn{font-size:12px;font-weight:600;color:var(--watch)}
 .gs-mem .chip-warn,.gchip .chip-warn{font-size:11.5px}
@@ -713,7 +721,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <span class="gname" id="gname-show"></span>
     <span class="gchips" id="gchips"></span>
     <span class="mono gcount" id="gcount"></span>
-    <label class="gmode-wrap" title="Open: everyone talks freely. Critic: one AI holds the critic seat (set it up in Set up)."><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option></select></label>
+    <label class="gmode-wrap" title="Open: everyone talks freely. Critic: one AI holds the critic seat. Debate team: two teams argue one topic and a judge picks the winner. Set each one up in Set up."><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option></select></label>
     <span class="mono gread" id="gread"></span>
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
@@ -860,6 +868,15 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div class="gs-sec" id="g-members-head"></div>
     <div class="gs-members" id="g-members"></div>
     <p class="gs-note" id="g-members-note"></p>
+    <div id="g-debate" hidden>
+      <div class="gs-sec">DEBATE TEAM</div>
+      <label class="gs-field">Topic<textarea id="g-topic" maxlength="500" rows="3" placeholder="Batch chemistry should give way to flow for new APIs"></textarea></label>
+      <p class="gs-note" id="g-topic-note"></p>
+      <div class="gs-lbl">Seats</div>
+      <div class="ds-rows" id="g-seats"></div>
+      <label class="gs-check"><input type="checkbox" id="g-draw">Draw the sides at random</label>
+      <p class="gs-note" id="g-debate-note"></p>
+    </div>
     <div class="gs-sec">ROLES</div>
     <label class="gs-check"><input type="checkbox" id="g-turnroles">Rotate roles each round</label>
     <p class="gs-note">Open a member above to give it a role. No role is the default. Rotating moves Steelman, Steelman swap and Devil's advocate to other AIs round by round; Fact-checker and Summariser stay where they are. The critic seat always wins over a role.</p>
@@ -880,7 +897,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <p class="gs-note" id="g-critic-note">Used when Mode is Critic. The critic reads these every turn and keeps to Max characters like everyone else, so raise that if critiques get cut. Rotate each round (the default) turns the speaking order by one each round, and the last speaker is the critic. Rotate each new topic moves it when the group notice changes or you start a New chat.</p>
     <div class="gs-sec">FINAL REWRITE</div>
     <label class="gs-field">Rewritten by<select id="g-final"></select></label>
-    <p class="gs-note">When a run ends, this AI makes one extra call: the full rewrite of the text in your first message, with the fixes the group agreed on, no longer than the original. Where the AIs still disagreed, it keeps your wording. Works in every mode. The extra call counts against the call cap, and if the cap stops it, the bar says so and Final rewrite makes it later.</p>
+    <p class="gs-note">When a run ends, this AI makes one extra call: the full rewrite of the text in your first message, with the fixes the group agreed on, no longer than the original. Where the AIs still disagreed, it keeps your wording. For Open and Critic only. The extra call counts against the call cap, and if the cap stops it, the bar says so and Final rewrite makes it later.</p>
     <p class="gs-note">Changes apply from the next speaker. Each AI is told what changed.</p>
   </aside>
   <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">Nothing is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
@@ -915,7 +932,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.32.0';
+const APP_VERSION = '0.33.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3242,6 +3259,20 @@ const G_SUM = [
   'Under "Agreed", list what the group agreed on. Under "Still open", list each point still disputed or unanswered, with who holds which view.',
   'Use only what was said. Add no view of your own, and do not call a point agreed because nobody answered it. If nothing was agreed, say so. Plain text, short lines, about 200 words at most.',
 ].join('\n');
+// Debate team (v0.33.0, Gary 20/12/26 and 25/12/26): two teams of 2 to 4 argue one stated topic, one
+// team says yes and the other no, and a judge from a maker on neither team, where there is one,
+// speaks once at the end and must name a winner. A Fact-checker may take one neutral seat.
+const G_TEAM_MIN = 2, G_SEATS = { for: 4, against: 4, judge: 1, fact: 1 }, G_DEBATE_ROUNDS = 3;
+const G_VERDICT = () => {
+  const d = gc.debate, names = (s) => gSeated(s).map((m) => m.name).join(', ') || '(nobody left)';
+  return [
+    'Verdict. The debate is over and you are its judge. The usual chat rules do not apply to this turn: no word limit from the group, and do not reply [pass].',
+    `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
+    'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it.',
+    'You must pick one winner: a draw is not allowed. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST".',
+    'Then, in plain text and about 200 words at most: the best argument of each team, the point that decided it, and what the losing team left unanswered.',
+  ].join('\n');
+};
 // ---------- the mode engine (v0.31.1, Gary 25/12/26) ----------
 // A mode decides how the room runs; a role decides how one member thinks. A mode is a recipe in
 // G_MODES, and what it leaves out comes from G_BASE. The turn loop, the prompts, the call count and
@@ -3261,10 +3292,29 @@ const G_SUM = [
 //   stop(r, said)   after round r: null to go on, or { text, bar } to end the run there and say why
 //   closers()       the calls made once a run is over, in order: [{ key of G_CLOSERS, member }]
 //   key(), line(was), text()   the seat now, the transcript's line when it changes, the download's
+//   max, fixed      how many AIs it takes; whether its seats are fixed from start to end of a run, so
+//                   that the mode cannot be switched while a run is on
+//   size()          how many calls one round makes
+//   ready()         '' when a run can start, else what is missing
+//   fresh()         whether the next start begins something new here, so it gets its full rounds
+//   begin(text)     a run is about to start; text is Gary's message, if one starts it
+//   since()         rounds this chat had run before the mode began
+//   mayPass(member) whether the member may answer [pass]
+//   stuck(), stuckText   whether the run cannot go on (AIs sitting out), and what the bar says
+//   intro           what the empty chat says
+//   rewrites, critic     whether the Final rewrite and the critic settings apply
+//   noCloser(), result(), about()   the bar's note when a closing call has no AI to make it, the bar's
+//                   outcome of a finished run, and extra header lines for the download
 const G_BASE = {
   roles: [], keeps: true, locked: () => false, rests: '', spins: () => false,
   order: () => gs.members.map((m) => m.id),
-  rounds: () => gs.rounds,
+  max: G_MAX, fixed: false, rewrites: true, critic: true,
+  rounds: () => gs.rounds, setRounds: (v) => { gs.rounds = v; }, since: () => 0,
+  size: () => gs.members.length,
+  ready: () => '', fresh: () => false, begin: () => {}, mayPass: () => true,
+  stuck: () => gs.members.every((m) => gc.skipped.has(m.id)), stuckText: 'Every member is out of credit or failing. Fix it, then Resume.',
+  intro: 'Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.',
+  noCloser: () => '', result: () => '', about: () => [],
   job: () => '',
   sees: () => true,
   whole: () => false,
@@ -3301,9 +3351,93 @@ const G_MODES = {
       const m = gs.members[gIdx(gCriticId())];
       return m ? `Critic, ${m.name} in the critic seat` + (gIdx(gs.critic) >= 0 ? '' : gs.critic === 'rotate' ? ' (rotates each new topic)' : ' (rotates each round)') : 'Open';
     } },
+  debate: { name: 'Debate team', roles: ['fact'], max: 10, fixed: true, rewrites: false, critic: false,
+    intro: 'Two teams of 2 to 4 AIs argue one topic: one team says yes, the other no. A judge picks the winner at the end. Write the topic in Set up and press Start, or send it as a message.',
+    // The teams take turns, one speaker each, and take turns to open a round. The Fact-checker comes
+    // last in the round, so its last check stands before the judge speaks.
+    order: (r) => {
+      const a = gSeated('for'), b = gSeated('against'), [x, y] = (r - gMode().since()) % 2 ? [a, b] : [b, a], out = [];
+      for (let i = 0; i < Math.max(x.length, y.length); i++) out.push(x[i], y[i]);
+      return [...out, ...gSeated('fact')].filter(Boolean).map((m) => m.id);
+    },
+    rounds: () => gs.debateRounds || G_DEBATE_ROUNDS, setRounds: (v) => { gs.debateRounds = v; },
+    since: () => (gc.debate ? gc.debate.from : gc.endRound),
+    size: () => gMode().order(1).length,
+    job: (member) => { const s = gSeats().get(member.id) || ''; return s === 'fact' ? '' : s !== 'judge' && s && gs.drawSides && !gc.debate ? 'drawn' : s; },
+    locked: (member) => (gSeats().get(member.id) || 'fact') !== 'fact',
+    mayPass: (member) => !['for', 'against'].includes(gSeats().get(member.id)),
+    // Before the start: two full teams, a judge, a seat for everyone. Once it runs, one AI left on
+    // each team is enough to go on.
+    ready: () => {
+      const seats = gSeats(), n = gs.members.length, want = 2 * G_TEAM_MIN + 1 + gSeated('fact').length;
+      if (gc.debate) return gSeated('for').length && gSeated('against').length ? '' : 'A team has nobody left. Add an AI in Set up, or start a New chat.';
+      if (n < want) return `Debate team needs 2 AIs on each team and a judge${want > 5 ? ', on top of the Fact-checker' : ''}: ${want} AIs. You have ${n}, so add ${want - n} in Set up.`;
+      for (const s of ['for', 'against']) if (gSeated(s).length < G_TEAM_MIN) return `The ${s.toUpperCase()} team has ${gSeated(s).length} AI${gSeated(s).length === 1 ? '' : 's'} and needs 2 to 4. Change the seats in Set up.`;
+      const left = gs.members.find((m) => !seats.has(m.id));
+      return left ? `${left.name} has no seat: each team takes up to 4 AIs. Make it the Fact-checker or remove it in Set up.` : '';
+    },
+    fresh: () => !gc.debate,
+    // The topic and the sides are fixed here, until New chat.
+    begin: (text) => {
+      if (gc.debate) return;
+      const seats = new Map(gSeats()), field = $('g-topic').value.trim();
+      if (gs.drawSides) {
+        const ids = gs.members.map((m) => m.id).filter((id) => ['for', 'against'].includes(seats.get(id)));
+        for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+        const flip = Math.random() < 0.5 ? 1 : 0;
+        ids.forEach((id, i) => seats.set(id, (i + flip) % 2 ? 'against' : 'for'));
+      }
+      gc.debate = { topic: field || text, where: field ? '' : `${gs.humanName}'s message that started the debate`, seats, drawn: !!gs.drawSides, from: gc.endRound };
+      renderSetup(); // the seats and the topic are greyed out from here on
+    },
+    // A team with nobody able to speak is no debate, so the run waits instead of spending calls.
+    stuck: () => ['for', 'against'].some((s) => gSeated(s).every((m) => gc.skipped.has(m.id))), stuckText: 'A whole team is out of credit, failing or gone. Fix it, then Resume.',
+    closers: () => gSeated('judge').map((member) => ({ key: 'verdict', member })),
+    noCloser: () => 'No verdict: the debate has no judge now. Add an AI in Set up and it takes the seat.',
+    result: () => { const v = gc.messages.findLast((m) => m.final === 'verdict' && m.kind === 'ai'); return v && v.round === gc.endRound ? (v.win ? `Verdict: the ${v.win.toUpperCase()} team wins` : 'Verdict given, but no winner named') : ''; },
+    key: () => 'debate:' + gs.members.map((m) => `${m.name}=${gSeats().get(m.id) || ''}`).join(';'),
+    line: () => {
+      const names = (s) => gSeated(s).map((m) => m.name).join(', ') || 'nobody';
+      return `Mode: Debate team. Topic: ${gTopicText(gc.debate)}. For: ${names('for')}. Against: ${names('against')}. Judge: ${names('judge')}, who speaks once, when the rounds are over.${gc.debate.drawn ? ' The sides were drawn at random.' : ''}`;
+    },
+    text: () => 'Debate team',
+    about: () => (gc.debate ? [['Debate topic', gc.debate.topic.replace(/\s*\n\s*/g, ' ')], ...['for', 'against', 'judge'].map((s) => [G_JOBS[s].name, gSeated(s).map((m) => m.name).join(', ') || '(none)']), ...(gc.debate.drawn ? [['Sides', 'drawn at random']] : [])] : []) },
 };
 for (const k of Object.keys(G_MODES)) G_MODES[k] = { ...G_BASE, ...G_MODES[k] };
 const gMode = () => G_MODES[gs.mode];
+// ---------- Debate team: who sits where ----------
+// A seat is '' (automatic) or one Gary picked (`side` on the member); a Fact-checker with no side picked
+// takes the neutral seat. Once the debate has started, gc.debate holds the seats until New chat, and
+// an AI added later fills a gap.
+const gMaker = (m) => (m.prov === 'vercel' ? 'amazon' : m.prov); // Ergo is one maker's on both routes
+function gSeats() {
+  const ms = gs.members, fixed = gc.debate && gc.debate.seats, seat = new Map();
+  const count = (s) => [...seat.values()].filter((x) => x === s).length;
+  const take = (m, s) => { if (count(s) >= G_SEATS[s]) return false; seat.set(m.id, s); return true; };
+  for (const m of ms) {
+    const s = fixed && fixed.has(m.id) ? fixed.get(m.id) : fixed || !m.side || (gs.drawSides && m.side !== 'judge') ? '' : m.side;
+    if (s) take(m, s);
+  }
+  for (const m of ms) if (!seat.has(m.id) && m.role === 'fact' && !m.side) take(m, 'fact');
+  const free = () => ms.filter((m) => !seat.has(m.id));
+  if (!count('judge') && free().length) {
+    const own = (m) => ms.some((x) => x !== m && seat.get(x.id) !== 'fact' && gMaker(x) === gMaker(m));
+    seat.set((free().filter((m) => !own(m)).at(-1) || free().at(-1)).id, 'judge');
+  }
+  for (const m of free()) { const to = count('for') <= count('against') ? ['for', 'against'] : ['against', 'for']; if (!take(m, to[0])) take(m, to[1]); }
+  return seat;
+}
+function gSeated(s) { const seats = gSeats(); return gs.members.filter((m) => seats.get(m.id) === s); }
+// The topic as the prompts name it. A long one is pointed at, not repeated every turn: the message it
+// came in always reaches every AI in full.
+const gTopicText = (d) => (!d.topic || (d.where && d.topic.length > 500) ? `the one in ${d.where}` : `"${d.topic}"`);
+function gDebaterText(side, member) {
+  const d = gc.debate, other = side === 'for' ? 'against' : 'for', names = (s) => gSeated(s).filter((m) => m !== member).map((m) => m.name).join(', ');
+  return `debater on the ${side.toUpperCase()} team. This is a debate between two teams on one topic: ${gTopicText(d)}. Your team says ${side === 'for' ? 'yes to it: argue that it is right' : 'no to it: argue that it is wrong'}. ` +
+    `${names(side) ? `With you on the team: ${names(side)}. ` : ''}The ${other.toUpperCase()} team: ${names(other) || '(nobody left)'}.${gSeated('judge').length ? ` ${names('judge')} judges at the end.` : ''} ` +
+    'Hold your side on every turn, whatever you think yourself, and never switch or call it a draw. If the other team has spoken, answer the strongest thing it has said since your team last spoke, then add one argument your team has not made yet; if it has not, open your team\'s case. ' +
+    'Do not repeat your team mates. Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
+}
 // Core jobs, one or more per mode, and optional roles, a setting on a member. Both: `text` is the
 // instruction the member gets each turn, `note` a line that goes after it, `tag` its label on
 // screen, `mark` how the AIs and the download see it after the name.
@@ -3316,6 +3450,10 @@ const G_JOBS = {
       const fresh = gc.messages.slice(i + 1).some((x) => x.kind === 'ai' || x.kind === 'human');
       return fresh ? '' : 'Nobody has made a new claim since the previous critic turn, so reply [pass].';
     } },
+  for: { name: 'For', is: 'on the FOR team', tag: 'FOR', mark: 'FOR team', spoke: 'Argued for the topic', holds: 'On the FOR team: argues for the topic', text: (m) => gDebaterText('for', m) },
+  against: { name: 'Against', is: 'on the AGAINST team', tag: 'AGAINST', cls: ' tag-against', mark: 'AGAINST team', spoke: 'Argued against the topic', holds: 'On the AGAINST team: argues against the topic', text: (m) => gDebaterText('against', m) },
+  judge: { name: 'Judge', is: 'the judge', tag: 'JUDGE', mark: 'judge', spoke: 'The judge', holds: 'The judge: speaks once, at the end, and picks the winner', text: () => 'judge.' },
+  drawn: { name: 'Debater', is: 'a debater', tag: 'SIDE NOT DRAWN YET', chip: 'DRAWN AT START', mark: 'debater', spoke: '', holds: 'On one of the teams: the sides are drawn at random when the debate starts', text: () => 'debater.' },
 };
 // Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
 // up says, `turns` the ones "Rotate roles each round" moves, `plain` a role whose turns look like any
@@ -3372,6 +3510,17 @@ const G_CLOSERS = {
   final: { label: 'Final rewrite', doing: 'is writing the final rewrite…', tag: 'FINAL REWRITE', mark: 'final rewrite',
     spoke: 'The full rewrite of the original text, made once the run ended', does: 'makes the full rewrite of the original text now (1 call)',
     lines: () => gFinalLines(), room: () => Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) },
+  // The judge reads the whole debate (`uncut`). `after` finds the winner in its first lines; when it
+  // names none, the transcript says so instead of guessing.
+  verdict: { label: "Judge's verdict", doing: 'is weighing the debate…', tag: "JUDGE'S VERDICT", mark: "judge's verdict", uncut: true,
+    spoke: 'The judge read the whole debate and picked the winner', does: 'judges the debate now (1 call)',
+    cannot: () => { const s = ['for', 'against'].find((x) => !gc.messages.some((m) => m.kind === 'ai' && m.job === x)); return s ? `the ${s.toUpperCase()} team has said nothing yet` : ''; },
+    after: (m) => {
+      const w = m.text.match(/^[\s*_#>"'`-]*winner[\s*_"'`]*[:：][\s*_"'`]*(for|against)\b/im);
+      if (w) m.win = w[1].toLowerCase(); else return `${m.name} did not name a winner in the form asked for, so none is marked. Read the verdict, or press Judge's verdict to ask again.`;
+      return '';
+    },
+    lines: () => [G_VERDICT()], room: () => G_TOKENS },
 };
 const gCloserDef = (m) => G_CLOSERS[m.final] || G_CLOSERS.final;
 // The default name is plain on purpose (v0.29.2, Gary 24/12/26): every member's prompt carries the
@@ -3389,24 +3538,28 @@ function gSanitize(s) {
   const str = (v, d, max) => (typeof v === 'string' ? v : d).slice(0, max).trim();
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
   const seen = new Set();
-  let summed = false; // one Summariser per chat
-  const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MAX).map((m, i) => {
+  let summed = false, judged = false; // one Summariser and one judge per chat
+  const mode = typeof s.mode === 'string' && Object.hasOwn(G_MODES, s.mode) ? s.mode : 'open';
+  const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MODES[mode].max).map((m, i) => {
     let id = typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : 'm' + Math.random().toString(36).slice(2, 8);
     if (seen.has(id)) id = 'm' + Math.random().toString(36).slice(2, 8);
     seen.add(id);
     const prov = PROVIDERS[m.prov] ? m.prov : 'anthropic';
     const role = typeof m.role === 'string' && Object.hasOwn(G_ROLES, m.role) && !G_ROLES[m.role].of && !(m.role === 'sum' && summed) ? m.role : '';
     if (role === 'sum') summed = true;
+    const side = ['for', 'against', 'judge'].includes(m.side) && !(m.side === 'judge' && judged) ? m.side : '';
+    if (side === 'judge') judged = true;
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
       think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null,
-      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}) };
+      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}) };
   });
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
     humanName: str(s.humanName, '', 20) || 'Host', members,
-    mode: s.mode in G_MODES ? s.mode : 'open', critic: typeof s.critic === 'string' && /^[\w-]{1,40}$/.test(s.critic) ? s.critic : 'round',
+    mode, critic: typeof s.critic === 'string' && /^[\w-]{1,40}$/.test(s.critic) ? s.critic : 'round',
     criticText: (str(s.criticText, '', 1000) || G_CRITIC) === G_CRITIC_V17 ? G_CRITIC : str(s.criticText, '', 1000) || G_CRITIC,
-    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '', ...(s.turnRoles === true ? { turnRoles: true } : {}) };
+    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '', ...(s.turnRoles === true ? { turnRoles: true } : {}),
+    ...(s.drawSides === true ? { drawSides: true } : {}), ...(s.debateRounds ? { debateRounds: num(s.debateRounds, G_DEBATE_ROUNDS, 1, 100) } : {}) };
 }
 let gs = gSanitize((() => { try { return JSON.parse(store.get('group')); } catch { return null; } })() || G_DEFAULT);
 function gSave() { store.set('group', JSON.stringify(gs)); }
@@ -3414,7 +3567,7 @@ const gNotice = () => $('gnote-text').value.trim();
 
 // The chat itself, in page memory only.
 const gc = { gen: 0, status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, ctl: null, skipped: new Map(), allOut: false,
-  modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '' };
+  modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '', debate: null };
 // Rotate (Critic mode): the seat moves on with each new topic, that is each change of the group
 // notice and each New chat. The count lives in page memory only.
 let gTopic = 0;
@@ -3422,7 +3575,7 @@ let gSeq = 0, gLooping = false, gReady = false, gsOpen = false, gOpenId = null;
 const gRt = new Map(); // member id -> { history, started, lastSeen, known, held }
 const gHas = () => gc.messages.some((m) => m.kind !== 'round');
 const gIdx = (id) => gs.members.findIndex((m) => m.id === id);
-const gRewriter = () => gs.members[gIdx(gs.rewrite)] || null;
+const gRewriter = () => (gMode().rewrites && gs.members[gIdx(gs.rewrite)]) || null;
 const gSlot = (id) => { const i = gIdx(id); return i < 0 ? 'x' : String(i + 1); };
 // The member holding the critic seat now, or null in Open mode.
 // Rotate each round (Gary, 14/12/26, v0.20.0): the speaking order turns by one each round and the
@@ -3546,9 +3699,9 @@ function gFinalLines() {
 }
 // `unread` is what gUnread gave for this turn; `closer` is the closing call being made, if it is one.
 function gPrompt(member, rt, unread, closer = null) {
-  const now = gSnapshot(member), max = gs.maxChars;
+  const now = gSnapshot(member), pass = gMode().mayPass(member), fit = closer && closer.uncut ? (l) => l.map(gLine) : gCap;
   if (!rt.started) {
-    const history = gCap(unread);
+    const history = fit(unread);
     return [
       `This is a group chat called "${now.groupName}".`,
       `You are the member "${member.name}".` + (member.persona ? ` Your persona: ${member.persona}` : ''),
@@ -3557,7 +3710,7 @@ function gPrompt(member, rt, unread, closer = null) {
       'Rules:',
       `- Post one message per turn, about ${gWords()} words at most (much longer messages are cut off), casual and natural like texting in a chat app.`,
       '- Output only the message itself: no name prefix, no quotation marks, no explanations.',
-      '- If you do not want to say anything, reply with just [pass] (seen, no reply).',
+      ...(pass ? ['- If you do not want to say anything, reply with just [pass] (seen, no reply).'] : []),
       '',
       history.length ? 'Messages in the group so far:\n' + history.join('\n') : 'Nobody has said anything yet.',
       '',
@@ -3574,12 +3727,12 @@ function gPrompt(member, rt, unread, closer = null) {
   if (k.others !== now.others && !(gc.humanJoined && (k.others ? k.others + ', ' : '') + gs.humanName + ' (a real person)' === now.others))
     notes.push(`[System] The other members are now: ${now.others || '(nobody else)'}.`);
   if (k.role && k.role !== now.role) notes.push(`[System] You are not the ${k.role} now${gJob(member) ? '' : ', so speak as yourself'}.`);
-  const fresh = gCap(unread);
+  const fresh = fit(unread);
   return [
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
     '',
-    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn. Aim for about ${gWords()} words; reply [pass] if you have nothing to say.`]),
+    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn. Aim for about ${gWords()} words${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
   ].join('\n');
 }
 // Gary's attachments go to each member once, with the turn in which it first sees them: photos
@@ -3760,10 +3913,8 @@ async function gLoop() {
       if (gc.burst >= gc.burstCap) { gc.status = 'paused'; gc.blocked = `Paused: this send reached its cap of ${gc.burstCap} call${gc.burstCap === 1 ? '' : 's'}. Resume to go on, or raise the cap in Set up.`; break; }
       const m = gs.members[gIdx(gc.order[gc.turn])];
       if (!m) { gc.turn++; continue; } // removed since the round began
-      if (gc.skipped.has(m.id)) {
-        if (members.every((x) => gc.skipped.has(x.id))) { gc.status = 'paused'; gc.allOut = true; break; }
-        gc.turn++; continue;
-      }
+      if (gMode().stuck()) { gc.status = 'paused'; gc.allOut = true; break; }
+      if (gc.skipped.has(m.id)) { gc.turn++; continue; }
       if (gc.lastDiv !== gc.round) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
       gModeCheck();
       const gen = gc.gen, slot = gSlot(m.id), job = (gJobDef(gJob(m)) || {}).plain ? '' : gJob(m);
@@ -3812,7 +3963,7 @@ async function gLoop() {
 async function gFinal(only = null) {
   if (!gc.finalDue) return;
   const steps = gMode().closers().filter((c) => !only || only.includes(c.key));
-  if (!steps.length) return;
+  if (!steps.length) { gc.finalNote = gMode().noCloser(); return; }
   gc.finalDue = false; gc.finalNote = ''; gc.missed = [];
   const gen = gc.gen, notes = [];
   for (const { key, member } of steps) {
@@ -3825,6 +3976,8 @@ async function gFinal(only = null) {
 // Makes one closing call. Returns '' when it was made, else the bar's note.
 async function gClose(key, m) {
   const d = G_CLOSERS[key], what = d.label.toLowerCase();
+  const no = d.cannot ? d.cannot() : '';
+  if (no) return `${d.label} not made: ${no}.`;
   if (gc.skipped.has(m.id)) return `${d.label} not made: ${m.name} sat out (${gc.skipped.get(m.id)}). Press ${d.label} once that is fixed.`;
   if (gc.burst >= gc.burstCap) return `${d.label} not made: this send reached its cap of ${gc.burstCap} call${gc.burstCap === 1 ? '' : 's'}. Press ${d.label} to make it now.`;
   const gen = gc.gen, slot = gSlot(m.id), endRound = gc.endRound;
@@ -3847,7 +4000,10 @@ async function gClose(key, m) {
     const imgs = [];
     const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
     for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); }
-    msg = gAdd({ kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others] });
+    msg = { kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others] };
+    const say = d.after ? d.after(msg) : '';
+    gAdd(msg);
+    if (say) gAdd({ kind: 'system', text: say });
   }
   if (msg) { msg.round = endRound; gRender(); }
   if (r.usage) { loadMonth(); gSpend(m.model, r.usage); }
@@ -3881,26 +4037,33 @@ function gUnhold() {
 }
 // Calls one action of Gary's could make at most: the preview, and the check against the cap.
 function gBurst(kind) {
-  const n = gs.members.length;
+  const n = gMode().size();
   if (!n) return 0;
   if ($('gstep').checked) return 1;
   const f = gMode().closers().length; // the closing calls, when the send reaches the end of the run
   if ($('gstepr').checked) {
-    const last = gc.status === 'idle' ? gMode().rounds() === 1 : gc.status === 'finished' ? kind === 'send' || gMore() === 1 : gc.round >= gc.endRound;
+    const last = gc.status === 'idle' ? gMode().rounds() === 1 : gc.status === 'finished' ? (kind === 'send' && !gMode().fresh()) || gMore() === 1 : gc.round >= gc.endRound;
     return (gc.status === 'paused' && gc.turn > 0 ? Math.max(0, gc.order.length - gc.turn) : n) + (last ? f : 0); // to the end of this round
   }
-  if (kind === 'send') return (gc.status === 'idle' ? n * gMode().rounds() : n) + f; // a first message starts the full run (v0.26.2)
+  if (kind === 'send') return (gc.status === 'idle' || gMode().fresh() ? n * gMode().rounds() : n) + f; // a first message starts the full run (v0.26.2)
   if (gc.status === 'paused') return Math.max(0, gc.order.length - gc.turn) + Math.max(0, gc.endRound - gc.round) * n + f;
   return n * (gc.status === 'finished' ? gMore() : gMode().rounds()) + f;
 }
 // Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
 // goes on only to that total; once the total is reached, another full set.
-function gMore() { return gc.endRound > 0 && gc.endRound < gMode().rounds() ? gMode().rounds() - gc.endRound : gMode().rounds(); }
+function gMore() { const all = gMode().rounds(), done = gc.endRound - gMode().since(); return done > 0 && done < all ? all - done : all; }
+// Whether the mode can start (or go on) as Set up stands; otherwise the bar says what is missing.
+function gModeOk(text = '') {
+  const why = gMode().ready() || (gs.mode === 'debate' && !gc.debate && !$('g-topic').value.trim() && !text ? 'Write the debate topic in Set up, or send it as your message.' : '');
+  if (!why) return true;
+  gc.blocked = why; gRender();
+  return false;
+}
 // True when the action may go; otherwise the bar says why and nothing is called.
 function gCapOk(kind) {
   const c = gBurst(kind);
   if (c <= gs.callCap) { gc.burst = 0; gc.burstCap = gs.callCap; gc.blocked = ''; return true; }
-  const what = kind === 'send' ? (gc.status === 'idle' ? 'Your message would start a run of up to' : 'Your message would start a round of') : gc.status === 'paused' ? 'Resuming could make up to' : 'This could make up to';
+  const what = kind === 'send' ? (gc.status === 'idle' || gMode().fresh() ? 'Your message would start a run of up to' : 'Your message would start a round of') : gc.status === 'paused' ? 'Resuming could make up to' : 'This could make up to';
   gc.blocked = `Not sent: ${what} ${c} calls, over your cap of ${gs.callCap}. Lower Stop after (rounds), tick Pause after every round or every reply, or raise the cap in Set up.`;
   gRender();
   return false;
@@ -3924,7 +4087,9 @@ function gSessionText() {
 }
 function gStart() {
   if (!gs.members.length) { gOpenSetup(true); return; }
+  if (!gModeOk()) return;
   if (!gCapOk('run')) return;
+  if (gc.status !== 'paused') gMode().begin('');
   gc.held = false; gc.stopBar = ''; gc.stepped = null; gc.roundPaused = 0;
   if (gc.status !== 'paused') { gc.finalDue = true; gc.finalNote = ''; }
   if (gc.status === 'idle') { gc.round = 1; gc.turn = 0; gc.endRound = gMode().rounds(); gc.status = 'running'; }
@@ -3952,8 +4117,9 @@ function gNew() {
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear(); gBadVid.clear();
   if (gHas() && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++; // a New chat is a new topic
-  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '' });
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '', debate: null });
   gc.skipped.clear();
+  renderSetup();
   $('glog').innerHTML = '';
   if (screen === 'group') { vidParts.clear(); pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
   gRender();
@@ -3964,7 +4130,10 @@ function gSend() {
   const text = $('input').value.trim();
   if (!text && !pending.length) return;
   if (!vidPartsOk(text)) return;
-  if ((gc.status === 'idle' || gc.status === 'finished') && gs.members.length && !gCapOk('send')) return;
+  const starts = (gc.status === 'idle' || gc.status === 'finished') && gs.members.length > 0;
+  if (starts && (!gModeOk(text) || !gCapOk('send'))) return;
+  const fresh = gMode().fresh();
+  if (starts) gMode().begin(text);
   $('input').value = ''; grow(); renderSend();
   const atts = pending; pending = [];
   $('attach-note').dataset.err = ''; renderTray();
@@ -3977,7 +4146,7 @@ function gSend() {
   renderVidbar();
   gToBottom();
   if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gMode().rounds(); gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
-  else if (gc.status === 'finished') { gc.stopBar = ''; gc.endRound = gc.round; gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
+  else if (gc.status === 'finished') { gc.stopBar = ''; gc.endRound = gc.round - 1 + (fresh ? gMode().rounds() : 1); gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
   gUnhold();
   gRender();
 }
@@ -4041,8 +4210,8 @@ function gMsgEl(m) {
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
     const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
-    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag" title="${escHtml(jd.spoke)}">${escHtml(jd.tag)}</span>`);
-    if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag)}</span>`); }
+    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(jd.spoke)}">${escHtml(jd.tag)}</span>`);
+    if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag + (m.win ? `: ${m.win.toUpperCase()} WINS` : ''))}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
@@ -4095,6 +4264,7 @@ function gRender() {
   gStrip.querySelector('.strip-text').textContent = n ? n.split('\n').find((l) => l.trim()).trim() : '';
   const empty = !gHas() && gc.status === 'idle';
   if (empty && !gEmpty.isConnected) box.appendChild(gEmpty);
+  if (empty) gEmpty.querySelector('.sub').textContent = gMode().intro;
   if (!empty && gEmpty.isConnected) gEmpty.remove();
   for (const m of gc.messages) if (!m.el) { m.el = gMsgEl(m); box.insertBefore(m.el, gTyping.isConnected ? gTyping : null); }
   box.querySelectorAll('.gdiv').forEach((d) => { d.textContent = gRoundText(Number(d.dataset.round)); });
@@ -4121,7 +4291,9 @@ function gRenderBar() {
   let round, btn;
   const calls = (k) => { const c = gBurst(k); return `up to ${c} call${c === 1 ? '' : 's'}`; };
   const mode = gMode(), next = gCloseNext(), nd = next.length ? G_CLOSERS[next[0].key] : null, doing = G_CLOSERS[gc.finalNow];
-  if (st === 'idle') { round = 'Not started'; what.push(`${gs.members.length} AI${gs.members.length === 1 ? '' : 's'} · ${mode.rounds()} rounds · ${calls('run')}` + (gs.mode === 'open' ? '' : ` · ${mode.name} mode`) + mode.closers().map((c) => ` · ${G_CLOSERS[c.key].label.toLowerCase()} by ${c.member.name}`).join('')); btn = 'Start'; }
+  const lacks = st === 'idle' && gs.members.length ? mode.ready() : '';
+  if (lacks) { round = 'Not started'; if (!gc.blocked) what.push(lacks); btn = 'Start'; }
+  else if (st === 'idle') { round = 'Not started'; what.push(`${gs.members.length} AI${gs.members.length === 1 ? '' : 's'} · ${mode.rounds()} rounds · ${calls('run')}` + (gs.mode === 'open' ? '' : ` · ${mode.name} mode`) + mode.closers().map((c) => ` · ${G_CLOSERS[c.key].label.toLowerCase()} by ${c.member.name}`).join('')); btn = 'Start'; }
   else if (st === 'running') {
     round = doing ? doing.label : `Round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Pause';
     if (tm) what.push(doing ? `${tm.name} ${doing.doing}` : `${tm.name} is typing…`);
@@ -4130,7 +4302,7 @@ function gRenderBar() {
   }
   else if (st === 'paused') {
     round = gc.roundPaused ? `Paused · ${gc.roundPaused} of ${gc.endRound} rounds` : `Paused · round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Resume';
-    if (gc.allOut) what.push('Every member is out of credit or failing. Fix it, then Resume.');
+    if (gc.allOut) what.push(mode.stuckText);
     else if (tm) what.push(`${tm.name} is finishing…`);
     else if (gc.stepped) what.push(`after ${gc.stepped}'s reply`);
     else if (gc.roundPaused) what.push(`round ${gc.roundPaused} done`);
@@ -4138,6 +4310,7 @@ function gRenderBar() {
   } else {
     round = `Finished · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`;
     if (tm && doing) what.push(`${tm.name} ${doing.doing}`);
+    if (mode.result()) what.push(mode.result());
     if (gc.stopBar) what.push(gc.stopBar);
     what.push(`Next: ${calls('run')}`);
     const mr = gMore(); btn = `${mr} more round${mr === 1 ? '' : 's'}`; }
@@ -4154,7 +4327,7 @@ function gRenderBar() {
   $('gbar-final').hidden = !(st === 'finished' && nd && !tm);
   if (nd) $('gbar-final').textContent = nd.label;
   $('gbar-final').title = nd ? `${next[0].member.name} ${nd.does}` : '';
-  $('gbar').classList.toggle('searched', gSession.web.n > 0); // the search fee needs a line to itself
+  $('gbar').classList.toggle('searched', gSession.web.n > 0 || !!mode.result()); // the search fee, or a verdict, needs a line to itself
   $('gbar').classList.toggle('final-missed', !!(gc.finalNote && st === 'finished'));
 }
 $('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
@@ -4166,15 +4339,21 @@ function gChipWarn(m) {
   return why || credit ? `<span class="chip-warn"><span class="dot" aria-hidden="true"></span>${credit ? 'Out of credit' : 'Skipped'}</span>` : '';
 }
 // The label of the job or role a member holds now, for its chip.
-function gJobTag(m) { const d = gJobDef(gJob(m)); return d ? `<span class="crit-tag" title="${escHtml(d.holds)}">${escHtml(d.chip || d.tag)}</span>` : ''; }
+function gJobTag(m) { const d = gJobDef(gJob(m)); return d ? `<span class="crit-tag${d.cls || ''}" title="${escHtml(d.holds)}">${escHtml(d.chip || d.tag)}</span>` : ''; }
 function gRenderRow2() {
   $('gname-show').textContent = gs.groupName; $('gname-show').title = gs.groupName;
   $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1} ${pv(m.prov)}" data-id="${escHtml(m.id)}" title="${escHtml(m.name + ', ' + m.model)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
     `${gTileHtml(m)}<span class="chip-name">${escHtml(m.name)}</span>${gJobTag(m)}<span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
-  $('gcount').textContent = `${gs.members.length} of ${G_MAX} AIs`;
+  $('gcount').textContent = `${gs.members.length} of ${gMode().max} AIs`;
   $('grow2').classList.toggle('many', gs.members.length > 4); // more than 4 AIs: chips drop the model id (it shows on hover)
   $('gread').textContent = `${gMode().rounds()} rounds · about ${gWords()} words · ${gs.callCap} calls max` + gMode().closers().map((c) => ' · ' + G_CLOSERS[c.key].label.toLowerCase()).join('');
   if (document.activeElement !== $('gmode')) $('gmode').value = gs.mode;
+  // A mode that cannot be picked now is greyed out, with the reason after its name.
+  const live = gc.status === 'running' || gc.status === 'paused';
+  for (const o of $('gmode').options) {
+    const to = G_MODES[o.value], why = o.value === gs.mode ? '' : live && (to.fixed || gMode().fixed) ? 'stop the run first' : gs.members.length > to.max ? `takes up to ${to.max} AIs` : '';
+    o.disabled = !!why; o.textContent = to.name + (why ? ` (${why})` : '');
+  }
   $('gtiles').innerHTML = gs.members.map((m) => gTileHtml(m)).join('') + CHEVRON;
   $('gtiles').setAttribute('aria-label', `Members: ${gs.members.map((m) => m.name).join(', ') || 'none'}. Tap to set up the group`);
   $('gsetup-btn').setAttribute('aria-expanded', String(gsOpen)); $('gtiles').setAttribute('aria-expanded', String(gsOpen));
@@ -4226,8 +4405,8 @@ function gMemberCost(id) {
   return any ? 'US$' + usd(c) : '';
 }
 function gRenderMembersHead() {
-  $('g-members-head').textContent = `MEMBERS · ${gs.members.length} OF ${G_MAX}`;
-  $('g-members-note').textContent = gs.members.length >= G_MAX ? `Remove one to add another. Up to ${G_MAX} AIs.` : '';
+  $('g-members-head').textContent = `MEMBERS · ${gs.members.length} OF ${gMode().max}`;
+  $('g-members-note').textContent = gs.members.length >= gMode().max ? `Remove one to add another. Up to ${gMode().max} AIs.` : '';
 }
 const optHtml = (ids) => ids.map((id) => `<option value="${escHtml(id)}">${escHtml(id)}</option>`).join('');
 function gModelOptions(prov) {
@@ -4243,11 +4422,11 @@ function gThinkText(m) {
 function renderSetup() {
   if (!gsOpen) return;
   if (document.activeElement !== $('g-name')) $('g-name').value = gs.groupName;
-  if (document.activeElement !== $('g-rounds')) $('g-rounds').value = gs.rounds;
+  if (document.activeElement !== $('g-rounds')) $('g-rounds').value = gMode().rounds();
   if (document.activeElement !== $('g-max')) $('g-max').value = gs.maxChars;
   if (document.activeElement !== $('g-human')) $('g-human').value = gs.humanName;
   if (document.activeElement !== $('g-cap')) $('g-cap').value = gs.callCap;
-  gRenderCritic(); gRenderFinal(); gRenderTurnRoles();
+  gRenderCritic(); gRenderFinal(); gRenderTurnRoles(); gRenderDebate();
   if ($('g-members').contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"])')) { gRenderMembersHead(); return; }
   const box = $('g-members'); box.innerHTML = '';
   gs.members.forEach((m, i) => {
@@ -4296,13 +4475,14 @@ function renderSetup() {
     const fRole = d.querySelector('.f-role'), fSearch = d.querySelector('.f-search');
     const fillRole = () => {
       const mode = gMode(), sum = gs.members.find((x) => x.role === 'sum' && x !== m), off = mode.locked(m) || !mode.roles.length;
+      const set = gs.mode === 'debate' && gc.debate; // seats are fixed until New chat
       fRole.innerHTML = '<option value="">None</option>' + Object.keys(G_ROLES).filter((k) => !G_ROLES[k].of).map((k) => {
         const why = !mode.roles.includes(k) ? ` (not in ${mode.name})` : k === 'sum' && sum ? ` (${sum.name} has it)` : '';
         return `<option value="${k}"${why ? ' disabled' : ''}>${escHtml(G_ROLES[k].name + why)}</option>`;
       }).join('');
-      fRole.value = m.role || ''; fRole.disabled = off;
+      fRole.value = m.role || ''; fRole.disabled = off || !!set;
       const rd = G_ROLES[m.role], back = m.role ? ' The role you picked comes back when that changes.' : '';
-      d.querySelector('.gs-rolenote').textContent = mode.locked(m) ? `${m.name} is the ${(gJobDef(mode.job(m)) || {}).name || 'job holder'} for the whole run, so it takes no role.${back}`
+      d.querySelector('.gs-rolenote').textContent = mode.locked(m) ? `${m.name} is ${(gJobDef(mode.job(m)) || {}).is || 'the ' + ((gJobDef(mode.job(m)) || {}).name || 'job holder')} for the whole run, so it takes no role.${back}${gs.mode === 'debate' && !gc.debate ? ' Seats, the Fact-checker\'s too, are picked under DEBATE TEAM.' : ''}`
         : !mode.roles.length ? `Every AI already has a job in ${mode.name} mode, so there are no roles.${back}`
         : !rd ? 'A role shapes how this AI thinks. The mode decides how the room runs.'
         : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
@@ -4317,12 +4497,12 @@ function renderSetup() {
     fRole.addEventListener('change', () => {
       if (fRole.value) m.role = fRole.value; else delete m.role;
       delete m.search; // the tick is given to one Fact-checker, never carried over
-      gc.blocked = ''; gSave(); fillRole(); gRenderCritic(); gRenderTurnRoles(); gRender();
+      gc.blocked = ''; gSave(); fillRole(); gRenderCritic(); gRenderTurnRoles(); gRenderDebate(); gRender();
     });
     fSearch.addEventListener('change', () => { if (fSearch.checked) m.search = true; else delete m.search; gSave(); gRender(); });
     const cost = gMemberCost(m.id);
     d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
-    const changed = () => { gSave(); gRenderRow2(); gRender(); };
+    const changed = () => { gSave(); gRenderRow2(); gRenderDebate(); gRender(); };
     fName.addEventListener('input', () => { m.name = fName.value.trim().slice(0, 20) || PROVIDERS[m.prov].name; d.querySelector('.nm').textContent = m.name; changed(); });
     fPersona.addEventListener('input', () => { m.persona = fPersona.value.trim().slice(0, 300); changed(); });
     fProv.addEventListener('change', () => {
@@ -4343,11 +4523,11 @@ function renderSetup() {
     d.querySelector('.gs-remove').addEventListener('click', () => {
       const i2 = gIdx(m.id);
       gs.members.splice(i2, 1); gc.skipped.delete(m.id); gRt.delete(m.id);
-      gOpenId = null; changed(); renderSetup();
+      gOpenId = null; gc.blocked = ''; changed(); renderSetup();
     });
     box.appendChild(d);
   });
-  if (gs.members.length < G_MAX) {
+  if (gs.members.length < gMode().max) {
     const add = document.createElement('button'); add.type = 'button'; add.className = 'gs-add';
     add.textContent = '+ Add member';
     add.addEventListener('click', () => {
@@ -4356,7 +4536,7 @@ function renderSetup() {
       let name = PROVIDERS[prov].name, k = 2;
       while (gs.members.some((m) => m.name === name)) name = `${PROVIDERS[prov].name} ${k++}`;
       const m = { id: 'm' + Math.random().toString(36).slice(2, 8), name, prov, model: PROVIDERS[prov].group, persona: '' };
-      gs.members.push(m); gOpenId = m.id; loadLive(prov);
+      gs.members.push(m); gOpenId = m.id; gc.blocked = ''; loadLive(prov);
       gSave(); renderSetup(); gRenderRow2(); gRender();
     });
     box.appendChild(add);
@@ -4365,7 +4545,7 @@ function renderSetup() {
 }
 $('g-name').addEventListener('input', () => { gs.groupName = $('g-name').value.trim().slice(0, 40) || 'Group chat'; gSave(); gRenderRow2(); });
 $('g-human').addEventListener('input', () => { gs.humanName = $('g-human').value.trim().slice(0, 20) || 'Host'; gSave(); });
-$('g-rounds').addEventListener('change', () => { gs.rounds = Math.min(100, Math.max(1, parseInt($('g-rounds').value, 10) || gs.rounds)); $('g-rounds').value = gs.rounds; gSave(); gRender(); });
+$('g-rounds').addEventListener('change', () => { gMode().setRounds(Math.min(100, Math.max(1, parseInt($('g-rounds').value, 10) || gMode().rounds()))); $('g-rounds').value = gMode().rounds(); gSave(); gRender(); });
 $('g-cap').addEventListener('change', () => { gs.callCap = Math.min(500, Math.max(1, parseInt($('g-cap').value, 10) || gs.callCap)); $('g-cap').value = gs.callCap; gc.blocked = ''; gSave(); gRender(); });
 $('gstep').addEventListener('change', () => { gc.blocked = ''; gRender(); });
 $('gstepr').addEventListener('change', () => { gc.blocked = ''; gRender(); });
@@ -4381,14 +4561,16 @@ function gRenderCritic() {
     sel.value = gIdx(gs.critic) >= 0 || gs.critic === 'rotate' ? gs.critic : 'round';
   }
   if (document.activeElement !== $('g-critic-text')) $('g-critic-text').value = gs.criticText;
-  $('g-critic-reset').disabled = gs.criticText === G_CRITIC;
+  $('g-critic-reset').disabled = gs.criticText === G_CRITIC || !gMode().critic;
+  $('g-critic').disabled = $('g-critic-text').disabled = !gMode().critic; // greyed out where the mode has no critic seat
 }
 // Final rewrite: Off, or the member who makes it.
 function gRenderFinal() {
   const sel = $('g-final');
   if (document.activeElement === sel) return;
   sel.innerHTML = '<option value="">Off</option>' + gs.members.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
-  sel.value = gRewriter() ? gs.rewrite : '';
+  sel.value = gIdx(gs.rewrite) >= 0 ? gs.rewrite : '';
+  sel.disabled = !gMode().rewrites;
 }
 $('g-final').addEventListener('change', () => { gs.rewrite = $('g-final').value; gc.blocked = ''; gSave(); gRender(); });
 // Rotate roles each round: greyed out until a role that turns is picked, or where the mode has no roles.
@@ -4398,8 +4580,55 @@ function gRenderTurnRoles() {
   box.disabled = !gs.turnRoles && !gs.members.some((m) => (G_ROLES[m.role] || {}).turns) || !gMode().roles.length;
 }
 $('g-turnroles').addEventListener('change', () => { if ($('g-turnroles').checked) gs.turnRoles = true; else delete gs.turnRoles; gSave(); renderSetup(); gRender(); });
-const gModeChanged = () => { gSave(); gRenderCritic(); renderSetup(); gRender(); };
-$('gmode').addEventListener('change', () => { gs.mode = $('gmode').value in G_MODES ? $('gmode').value : 'open'; gModeChanged(); });
+// Debate team: the topic (page memory only, like the group notice), who sits where, and the draw.
+function gRenderDebate() {
+  const on = gs.mode === 'debate';
+  $('g-debate').hidden = !on;
+  if (!on || !gsOpen) return;
+  const d = gc.debate, seats = gSeats(), draw = !!gs.drawSides, name = { for: 'For', against: 'Against', judge: 'Judge', fact: 'Fact-checker' };
+  $('g-topic').disabled = $('g-draw').disabled = !!d;
+  $('g-draw').checked = d ? d.drawn : draw;
+  $('g-topic-note').textContent = d ? `This debate: ${gTopicText(d)}. The topic and the seats stay as they are until New chat.`
+    : 'One statement that one team can say yes to and the other no. Leave it empty and the message you start with is the topic. Not saved.';
+  if (d || !$('g-seats').contains(document.activeElement)) {
+    $('g-seats').innerHTML = gs.members.map((m) => {
+      const s = seats.get(m.id) || '', auto = d ? !d.seats.has(m.id) : !(m.side && (!draw || m.side === 'judge')) && s !== 'fact';
+      const now = s ? (draw && !d && s !== 'judge' ? 'drawn at the start' : name[s]) : 'no seat left';
+      const opt = (k) => {
+        const full = s !== k && (k === 'judge' ? '' : [...seats].filter(([id, x]) => x === k && (gs.members[gIdx(id)].side === k || k === 'fact')).length >= G_SEATS[k] ? ' (full)' : '');
+        const why = draw && (k === 'for' || k === 'against') ? ' (drawn)' : full || '';
+        return `<option value="${k}"${why ? ' disabled' : ''}${!auto && s === k ? ' selected' : ''}>${name[k]}${why}</option>`;
+      };
+      return `<label class="ds-row" data-id="${escHtml(m.id)}">${gTileHtml(m)}<span class="nm">${escHtml(m.name)}</span><select aria-label="Seat of ${escHtml(m.name)}"${d ? ' disabled' : ''}>` +
+        `<option value=""${auto ? ' selected' : ''}>Automatic: ${now}</option>${['for', 'against', 'judge', 'fact'].map(opt).join('')}</select></label>`;
+    }).join('');
+  }
+  const judge = gSeated('judge')[0], own = judge && gs.members.find((m) => m !== judge && ['for', 'against'].includes(seats.get(m.id)) && gMaker(m) === gMaker(judge));
+  const a = gSeated('for').length, b = gSeated('against').length;
+  $('g-debate-note').textContent = [gMode().ready(),
+    a !== b && Math.min(a, b) >= G_TEAM_MIN ? `The teams are ${draw && !d ? 'uneven' : `${a} against ${b}`}, so one team speaks more often.` : '',
+    !judge ? '' : own ? `${judge.name} judges, but ${own.name} on a team comes from the same maker. ${d ? '' : 'Add an AI from a maker nobody else here uses for a neutral judge.'}` : `${judge.name} judges, and its maker is on neither team.`,
+    'The teams take turns, and take turns to open each round. The judge reads the whole debate and speaks once, at the end. It must name a winner, and that call counts against the call cap.'].filter(Boolean).join(' ');
+}
+$('g-topic').addEventListener('input', () => { gc.blocked = ''; gRender(); });
+$('g-draw').addEventListener('change', () => { if ($('g-draw').checked) gs.drawSides = true; else delete gs.drawSides; gc.blocked = ''; gSave(); renderSetup(); gRender(); });
+$('g-seats').addEventListener('change', (ev) => {
+  const row = ev.target.closest('.ds-row'), m = row && gs.members[gIdx(row.dataset.id)], v = ev.target.value;
+  if (!m) return;
+  if (v === 'judge') for (const x of gs.members) if (x.side === 'judge') delete x.side; // one judge
+  if (v === 'fact') { delete m.side; if (m.role !== 'fact') { m.role = 'fact'; delete m.search; } }
+  else {
+    if (v) m.side = v; else delete m.side;
+    if (!v && m.role === 'fact') { delete m.role; delete m.search; } // back to automatic: no longer the Fact-checker
+  }
+  ev.target.blur(); // so the list is drawn again with everyone's new seat
+  gc.blocked = ''; gSave(); renderSetup(); gRender();
+});
+const gModeChanged = () => { gc.blocked = ''; gSave(); gRenderCritic(); renderSetup(); gRender(); };
+$('gmode').addEventListener('change', () => {
+  gs.mode = Object.hasOwn(G_MODES, $('gmode').value) ? $('gmode').value : 'open'; gModeChanged();
+  if (gMode().ready() && !gsOpen) gOpenSetup(false); // something is missing, so show where it is set
+});
 $('g-critic').addEventListener('change', () => { gs.critic = $('g-critic').value; gModeChanged(); });
 $('g-critic-text').addEventListener('input', () => { gs.criticText = $('g-critic-text').value.trim().slice(0, 1000) || G_CRITIC; gSave(); $('g-critic-reset').disabled = gs.criticText === G_CRITIC; });
 $('g-critic-reset').addEventListener('click', () => { gs.criticText = G_CRITIC; $('g-critic-text').value = G_CRITIC; gSave(); $('g-critic-reset').disabled = true; });
@@ -4429,6 +4658,7 @@ function gMarkdown(now = new Date()) {
     `- **You:** ${gs.humanName}${gc.humanJoined ? ' (spoke in the chat)' : ' (watched only)'}`,
     `- **Max characters per message:** ${gs.maxChars}`,
     `- **Mode now:** ${gMode().text()}`,
+    ...gMode().about().map(([k, v]) => `- **${k}:** ${v}`),
     ...(gs.mode === 'critic' || gc.messages.some((m) => m.job === 'critic') ? [`- **Critic instructions:** ${gs.criticText.replace(/\s*\n\s*/g, ' ')}`] : []),
     ...(gs.turnRoles ? ['- **Roles:** rotate each round'] : []),
     ...(gRewriter() ? [`- **Final rewrite by:** ${gRewriter().name}`] : []),
@@ -4461,6 +4691,7 @@ function gPdf() {
   const now = new Date();
   const out = [`<h1>${escHtml(gs.groupName)}</h1><p class="sub">Group chat, saved ${escHtml(when(now))} · ${escHtml(gs.members.map((m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model})`).join(', '))} · Mode now: ${escHtml(gMode().text())}</p>`];
   if (gNotice()) out.push(`<div class="box"><b>Group notice</b>${escHtml(gNotice())}</div>`);
+  if (gMode().about().length) out.push(`<div class="box"><b>${escHtml(gMode().name)}</b>${gMode().about().map(([k, v]) => escHtml(`${k}: ${v}`)).join('<br>')}</div>`);
   for (const m of gc.messages) {
     const t = hhmm(m.ts);
     if (m.kind === 'round') { out.push(`<div class="round">Round ${m.round}</div>`); continue; }
