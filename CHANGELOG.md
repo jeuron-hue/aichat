@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.40.0, 25/12/26 1825 hrs
+- Debate team, sides: the draw can now toss a coin for whole teams, which stay together, or shuffle the AIs one by one. Pick it under Sides in Set up; it replaces the tick box "Draw the sides at random" (Gary, 25/12/26).
+- Debate team: a separate coin toss, in every debate, picks the side that opens. Both results stand first in the chat and in Download chat.
+- Debate team: the teams alternate strictly, across rounds too. The side that does not open has the last word before the judge. With uneven teams the smaller team's AIs speak more often, so 2 against 3 is 6 calls a round instead of 5, and the call count and cap go by that. When a debater drops out, a team mate takes its turns.
+- Debate team: debaters are told to answer the strongest point nobody on their team has answered yet, and never to announce a "new point".
+- Debate team: what your message or the group notice asks of the judge wins over aichat's standard instructions, length included. The judge no longer gets the chat's own rules on length and style, and may call a draw only if you allow one.
+- Debate team: you are not in the room. The AIs are not told that a person is there and never get your name. Your first message is a Topic card, later ones are "Added to the topic". It is a setting each mode has, off only in Debate team so far; Open and Critic are unchanged.
+- New page demo.html: the same app with fake replies, to watch a debate without spending. Nothing leaves the page and it needs no sign-in.
+- No ac-chat change.
+
 ## v0.39.0, 25/12/26 1605 hrs
 - Group chat: Gemini Helium can now search the web as Fact-checker or as a checker in Verify, off until you tick Search the web (Gary, 25/12/26). One paid test call confirmed it: 2 searches, 2 sources linked, US$0.0396 in all.
 - Google has no way to limit the searches in one call. Gemini is asked for 3 at most, but a turn can go over, and the note under the box says so. The fee is counted at US$0.014 a search, although Google gives 5,000 free a month.

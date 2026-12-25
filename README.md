@@ -145,9 +145,12 @@ Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FO
 
 - **Topic:** write one statement in Set up, or leave it empty and send it as your first message. It is not saved.
 - **Seats:** automatic, or picked per AI in Set up. The automatic judge comes from a maker on neither team where there is one, and Set up says when there is none. A Fact-checker may take one neutral seat and speaks last in each round; no other roles.
-- **Draw the sides at random** is a tick box. The draw is made when the debate starts.
-- The teams take turns, and take turns to open each round. 3 rounds to start with, kept apart from the other modes' number. Topic and seats stay fixed until New chat.
+- **Sides:** as picked in Seats; a coin toss that keeps Team 1 and Team 2 together; or the AIs shuffled one by one. The draw is made when the debate starts. A separate coin toss, in every debate, picks the side that opens. Both results stand first in the chat and in Download chat.
+- The teams alternate strictly, across rounds too, so the side that does not open has the last word before the judge. With uneven teams the smaller team's AIs speak more often: 2 against 3 is 6 calls a round. 3 rounds to start with, kept apart from the other modes' number. Topic and seats stay fixed until New chat.
 - The judge's call counts in the call cap: 5 AIs for 3 rounds is 13 calls, 10 AIs is 28. "More rounds" continues the debate and brings a new verdict.
+- **The judge** follows what your message or the group notice asks of it. Its standard list (best argument of each team, the deciding point, about 200 words) counts only where you said nothing.
+- **You are not in the room.** The AIs are not told that a person is there and never get your name. Your first message goes in as the Topic, later ones as "Added to the topic". For a clean start press New chat first: what AIs said to you in another mode of the same chat stays in the chat.
+- **Watch it without spending:** https://jeuron-hue.github.io/aichat/demo.html is the same app with fake replies. Nothing is sent and it needs no sign-in.
 - The Final rewrite and the critic settings are greyed out here.
 
 ### Pre-mortem (v0.34.0)
