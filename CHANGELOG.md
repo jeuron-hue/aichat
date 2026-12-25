@@ -2,6 +2,17 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.32.0, 25/12/26 1455 hrs
+- Group chat: each AI can have a role (Gary, 25/12/26), picked under its name in Set up: Steelman, Steelman swap, Devil's advocate, Fact-checker or Summariser. No role is the default, and then Open and Critic work exactly as before (the 21 recorded chats still match). The mode decides how the room runs; a role decides how one AI thinks.
+- What a mode does not allow is greyed out with the reason. In Critic, the critic has no role while it holds the seat; the choice is kept and comes back.
+- Rotate roles each round, a tick box, moves Steelman, Steelman swap and Devil's advocate among the AIs.
+- Fact-checker, any AI: checks logic, sums, contradictions and unsupported claims, and marks each one "looks wrong", "can't confirm" or "no problem seen". It is told never to say something is verified.
+- Search the web, a tick box for a Fact-checker, off unless ticked. Claude and ChatGPT only, at most 3 searches a turn. Nothing else in aichat can search. The links it used show under the reply, in Copy and in both downloads. The status bar's session spend names the search fee and the tokens of the pages read, and Usage has a line for the fee. Greyed out for Gemini, with the reason.
+- Summariser: takes its turns, then one extra call when the run ends writes what is agreed and what is still open. It comes before the final rewrite and counts in the call cap.
+- On a phone, the Group chat status bar now takes two lines, so the calls and the session spend show and the button no longer runs off the edge.
+- The fortnightly price run also checks the search fee.
+- ac-chat changed: web search for Claude and ChatGPT, only when the page asks. Deployed as Supabase version 37.
+
 ## v0.31.1, 25/12/26 1443 hrs
 - Group chat: nothing looks or works differently. The inside was rebuilt so that new modes can be added one at a time (Gary, 25/12/26): each mode is now one recipe that says who speaks and in what order, what each AI sees, what each is told, and how a run ends. Core jobs that belong to a mode, and optional roles on a member, have their place in it from the start.
 - Open and Critic were recorded before the change: 21 test chats with 284 fake calls, with every prompt, speaking order, bar text and download. The new version gives exactly the same. The recording is now a standing check (checks/group-golden.cjs).

@@ -447,6 +447,9 @@ body:not(.in) .modes{display:none}
 .final-tag{color:var(--ink)}
 .gbar.blocked,.gbar.final-missed{flex-wrap:wrap}
 .gbar.blocked .gbar-what,.gbar.final-missed .gbar-what{white-space:normal;color:var(--watch)}
+/* once an AI has searched the web, the session spend gets a line of its own, whole (v0.32.0) */
+.gbar.searched{flex-wrap:wrap}
+.gbar.searched .gbar-what{order:3;flex:1 0 100%;white-space:normal}
 body.scr-group .dock-in{max-width:860px}
 body.scr-group .attach-btns .lbl{display:none}
 body.scr-group .attach-btns button{width:40px;padding:0}
@@ -477,6 +480,14 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 .gs-open-mem .top .md{margin-left:auto;font:400 11px/1.3 var(--font-mono);color:var(--ink-muted)}
 .gs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .gs-grid .gs-field{margin-bottom:10px}
+.gs-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2);cursor:pointer}
+.gs-check input{width:16px;height:16px;min-height:16px;margin:0;flex:none}
+.gs-check:has(input:disabled){color:var(--ink-muted);cursor:default}
+.gs-check + .small{margin-top:4px}
+.gsrc{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--ink-muted);overflow-wrap:anywhere}
+.gsrc ol{margin:2px 0 0;padding-left:20px}
+.gsrc .none{color:var(--watch)}
+.gpill .gsrc{text-align:left;max-width:min(560px,100%);margin:4px auto 0}
 .gs-remove{align-self:flex-start;min-height:28px;height:28px;padding:0 6px;border:0;color:var(--fail)}
 .gs-add{align-self:flex-start;color:var(--accent);font-weight:600;border:1px dashed var(--chip-line)}
 .gs-note{margin:8px 0 18px;font-size:12px;line-height:1.5;color:var(--ink-muted)}
@@ -524,7 +535,13 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .gmsg .tile{width:30px;height:30px}
   .gsetup{top:0;left:0;width:auto;border-left:0;z-index:60}
   body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:0}
-  .gbar{min-height:44px;padding:0 4px 0 12px}
+  /* two lines, so the calls and the session spend show on a phone too (v0.32.0) */
+  .gbar{min-height:44px;padding:4px 4px 4px 12px;flex-wrap:wrap;gap:4px 10px}
+  #gbar-round{margin-right:auto}
+  .gbar-what{order:2;flex:1 1 55%;white-space:normal;font-size:12.5px;line-height:1.35}
+  .gbar.searched .gbar-what{order:2;flex:1 1 55%}
+  .gbar-what:empty{display:none}
+  .gstep{order:2;margin-left:0}
   .gbar button{height:36px;min-height:36px}
   .gstep .lbl{display:none} .gstep .lbl-short{display:inline}
   body.scr-group .attach-btns button{width:44px;border:0}
@@ -582,7 +599,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   #input{order:0;flex:1;min-width:0;padding:11px 8px}
   .hint{min-height:0;margin-top:0}
   #hint-text,#gheard{display:none}
-  .gbar{min-height:38px;margin-bottom:4px}
+  .gbar{min-height:38px;margin-bottom:4px;padding:0 4px 0 12px;flex-wrap:nowrap}
+  #gbar-round{margin-right:0}
+  .gbar-what,.gstep{order:0} .gbar-what{flex:0 1 auto;white-space:nowrap} .gstep{margin-left:auto} .gstep + .gstep{margin-left:0}
   .gbar button{height:32px;min-height:32px}
   .usage,.ctx{flex:1;min-height:0;max-height:none;overflow-y:auto;border-bottom:0}
   .ctx textarea{flex:none;min-height:96px}
@@ -841,6 +860,9 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div class="gs-sec" id="g-members-head"></div>
     <div class="gs-members" id="g-members"></div>
     <p class="gs-note" id="g-members-note"></p>
+    <div class="gs-sec">ROLES</div>
+    <label class="gs-check"><input type="checkbox" id="g-turnroles">Rotate roles each round</label>
+    <p class="gs-note">Open a member above to give it a role. No role is the default. Rotating moves Steelman, Steelman swap and Devil's advocate to other AIs round by round; Fact-checker and Summariser stay where they are. The critic seat always wins over a role.</p>
     <div class="gs-sec">RUN LENGTH</div>
     <div class="gs-grid">
       <label class="gs-field" title="The run stops by itself after this many rounds. A round is every AI having its turn once.">Stop after (rounds)<input type="number" id="g-rounds" min="1" max="100" inputmode="numeric" class="mono"></label>
@@ -893,7 +915,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.31.1';
+const APP_VERSION = '0.32.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -996,6 +1018,12 @@ const PRICE_PAGES = {
   vercel: 'https://vercel.com/ai-gateway/models/amazon/ergo-1.0',
   grok: 'https://vercel.com/ai-gateway/models/grok-4.7',
 };
+// A web search has a fee of its own (v0.32.0, Gary 25/12/26): US$ per 1,000 searches, from each
+// provider's pricing page. ac-chat records the number of searches as tokens in under
+// '<model>:search'. The price run checks the fee and sets the date.
+const SEARCH_FEE = { anthropic: 10, openai: 10 };
+const SEARCH_CHECKED = '2026-12-25';
+const isSearchRow = (model) => /:search$/.test(model);
 // Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
 const saved = new Map();
 const baseId = (model) => String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '');
@@ -1005,6 +1033,7 @@ const baseId = (model) => String(model).replace(/-(\d{4}-\d{2}-\d{2}|\d{8})$/, '
 // saved (over: true then marks the saved price as set aside).
 const dayOf = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
 function builtIn(id) {
+  if (isSearchRow(id)) { const fee = SEARCH_FEE[provOfId(id)]; return fee ? { p: [fee * 1000, 0], changed: null, at: dayOf(SEARCH_CHECKED) } : null; }
   const e = PRICES[id];
   if (!e) return null;
   const changed = e[2] ? dayOf(e[2]) : null;
@@ -1049,7 +1078,9 @@ function costOf(model, tin, tout) {
 // were images (usage.img) has the rest (text and thinking) priced at '<model>:text' (v0.22.1).
 // Helium's auto video mode (v0.26.1): how many times it looked into the video, shown in the quiet line.
 const skimText = (n) => `skimmed the video: ${n} look${n === 1 ? '' : 's'}`;
+const searchText = (n) => `${n} web search${n === 1 ? '' : 'es'}`;
 function useParts(model, u) {
+  if (u.search) { const { search, ...rest } = u; return [...useParts(model, rest), { model: model + ':search', in: search, out: 0 }]; }
   const tin = u.in || 0, tout = u.out || 0;
   // Input read from or written to the provider's cache (Ergo on Bedrock, v0.29.1; Grok, v0.30.0) at its own rates.
   const cached = [['cache-read', u.cread], ['cache-write', u.cwrite]].filter(([k, n]) => n && priceOf(`${model}:${k}`));
@@ -1185,6 +1216,7 @@ function explain(kind, prov, model) {
     case 'empty': return `${n} sent back an empty reply.`;
     case 'length': return `${n} (${model || 'this model'}) used up its reply room before answering. Pick a lighter model or a lower Thinking level.`;
     case 'bad_image': return `${n} (${model || 'this model'}) did not take the image options (${imgOptsText()}). Set Size to 1K, Shape to Auto and untick Transparent background, then press Retry. The details below give ${n}'s reason.`;
+    case 'no_search': return `${n} would not let ${model || 'this model'} search the web. Untick Search the web for it in Set up, or pick another ${n} model.${prov === 'anthropic' ? ' Web search can also be switched off for the whole account in the Claude Console.' : ''} The details give ${n}'s reason.`;
     case 'bad_level': return `${n} (${model || 'this model'}) does not take that Thinking level. Pick another level for it, then press Retry. The details below give ${n}'s reason.`;
     case 'needs_verification': return `OpenAI shows ChatGPT's reasoning summaries only to verified organisations (platform.openai.com, Settings, Organization, Verify). Nothing was charged. ChatGPT goes on without them for the rest of this tab: its reasoning is still billed, and each reply says how many tokens it used. Press Retry to send this message again.`;
     default: return `${n} failed.`;
@@ -2596,12 +2628,13 @@ function renderUsage() {
     if (priceOf(r.model) == null) unpriced++;
     const tr = tb.insertRow();
     cell(tr, PROVIDERS[r.prov] ? PROVIDERS[r.prov].name : r.prov);
-    cell(tr, r.model);
-    cell(tr, (r.cest ? '~' : '') + r.cin.toLocaleString('en-GB'), true);
+    const fee = isSearchRow(r.model), inText = (n) => (fee ? (n ? searchText(n) : '') : n.toLocaleString('en-GB'));
+    cell(tr, fee ? r.model.replace(/:search$/, '') + ', web search fee' : r.model);
+    cell(tr, (r.cest ? '~' : '') + inText(r.cin), true);
     cell(tr, r.cout.toLocaleString('en-GB'), true);
     const est = (flag, c) => (flag && c != null ? '~' : '') + usd(c);
     cell(tr, r.cin || r.cout ? est(r.cest, cc) : '', true);
-    cell(tr, (r.mest ? '~' : '') + r.min.toLocaleString('en-GB'), true);
+    cell(tr, (r.mest ? '~' : '') + inText(r.min), true);
     cell(tr, r.mout.toLocaleString('en-GB'), true);
     cell(tr, r.min || r.mout ? est(r.mest, mc) : '', true);
   }
@@ -2618,7 +2651,7 @@ function renderUsage() {
     const who = m.who || you();
     if (!people.has(who)) people.set(who, { tin: 0, tout: 0, usd: 0, est: false });
     const p = people.get(who), c = costOf(m.model, Number(m.tokens_in), Number(m.tokens_out));
-    p.tin += Number(m.tokens_in); p.tout += Number(m.tokens_out); p.est = p.est || m.estimated_calls > 0;
+    if (!isSearchRow(m.model)) p.tin += Number(m.tokens_in); p.tout += Number(m.tokens_out); p.est = p.est || m.estimated_calls > 0;
     if (c != null) p.usd += c;
   }
   $('people-wrap').hidden = !month || people.size < 2;
@@ -2714,7 +2747,7 @@ async function loadPrices() {
 // Every model worth a price: saved ones, suggestions, live lists, this month's and this chat's.
 function priceModels() {
   const m = new Map();
-  const add = (model, prov) => { if (model && prov && PROVIDERS[prov] && !m.has(model)) m.set(model, prov); };
+  const add = (model, prov) => { if (model && !isSearchRow(model) && prov && PROVIDERS[prov] && !m.has(model)) m.set(model, prov); };
   for (const [k, v] of saved) add(k, v.provider);
   for (const prov of Object.keys(PROVIDERS)) {
     PROVIDERS[prov].models.forEach((x) => add(x, prov));
@@ -3185,7 +3218,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', budget: 'Vercel budget used up', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access to the model', bad_level: 'Thinking level not taken', bad_image: 'image options not taken' };
+const G_SKIP = { no_credit: 'out of credit', budget: 'Vercel budget used up', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access to the model', bad_level: 'Thinking level not taken', bad_image: 'image options not taken', no_search: 'web search not available' };
 // Critic mode (v0.17.0, Gary's Group chat modes brief of 14/12/26): one seat carries the critic
 // instructions. The starting text is the brief's; Gary may edit it in Set up.
 // v0.20.0 (Gary's review of 14/12/26): the critic looks only at claims since the previous critic
@@ -3203,6 +3236,12 @@ const G_FINAL = (src, words, from) => [
   '',
   src ? `Original text, from ${from}'s first message:\n<<<\n${src}\n>>>` : 'Original text: the text the group was asked to review, as given in the group notice or the first messages.',
 ].join('\n');
+// The Summariser's closing call (v0.32.0).
+const G_SUM = [
+  'Summary. The rounds are over and you now write the summary of the discussion. The usual chat rules do not apply to this turn: do not reply [pass].',
+  'Under "Agreed", list what the group agreed on. Under "Still open", list each point still disputed or unanswered, with who holds which view.',
+  'Use only what was said. Add no view of your own, and do not call a point agreed because nobody answered it. If nothing was agreed, say so. Plain text, short lines, about 200 words at most.',
+].join('\n');
 // ---------- the mode engine (v0.31.1, Gary 25/12/26) ----------
 // A mode decides how the room runs; a role decides how one member thinks. A mode is a recipe in
 // G_MODES, and what it leaves out comes from G_BASE. The turn loop, the prompts, the call count and
@@ -3212,6 +3251,9 @@ const G_FINAL = (src, words, from) => [
 //   rounds()        how many rounds a run has
 //   job(member)     the core job this member holds now (a key of G_JOBS), or ''. A core job belongs
 //                   to its mode, and a member that holds one has no optional role meanwhile
+//   locked(member)  the member's core job is its own for the whole run, so it takes no role
+//   rests           what Set up says of a role whose member may get a core job for a round
+//   spins()         whether the speaking order moves on by one AI each round
 //   roles           the optional roles (keys of G_ROLES) a mode allows members with no core job
 //   sees(member, m) whether the member may read message m yet; a hidden one reaches it once it may
 //   keeps           whether each member carries its own earlier turns from call to call
@@ -3220,7 +3262,7 @@ const G_FINAL = (src, words, from) => [
 //   closers()       the calls made once a run is over, in order: [{ key of G_CLOSERS, member }]
 //   key(), line(was), text()   the seat now, the transcript's line when it changes, the download's
 const G_BASE = {
-  roles: [], keeps: true,
+  roles: [], keeps: true, locked: () => false, rests: '', spins: () => false,
   order: () => gs.members.map((m) => m.id),
   rounds: () => gs.rounds,
   job: () => '',
@@ -3229,15 +3271,21 @@ const G_BASE = {
   // All-PASS stop (Gary, 14/12/26): a round in which every AI passed and nobody else spoke ends
   // the run there, without spending the rounds left.
   stop: (r, said) => (said.length && said.every((x) => x.kind === 'pass') ? { text: `Every AI passed in round ${r}, so the run stopped there.`, bar: `Every AI passed in round ${r}` } : null),
-  closers: () => (gRewriter() ? [{ key: 'final', member: gRewriter() }] : []),
+  // The summary comes first, so the final rewrite can go by what it says was agreed.
+  closers: () => [...(gSummariser() ? [{ key: 'sum', member: gSummariser() }] : []), ...(gRewriter() ? [{ key: 'final', member: gRewriter() }] : [])],
 };
+const G_ALL_ROLES = ['steelman', 'swap', 'devil', 'fact', 'sum'];
 const G_MODES = {
-  open: { name: 'Open',
+  open: { name: 'Open', roles: G_ALL_ROLES,
     key: () => 'open', line: () => 'Mode: Open. Nobody holds the critic seat now.', text: () => 'Open' },
-  critic: { name: 'Critic',
+  critic: { name: 'Critic', roles: G_ALL_ROLES,
+    locked: (member) => gs.critic === member.id, rests: 'It rests in a round where this AI is the critic.', spins: () => gTurning(),
+    // A Summariser never gets the turning seat: it speaks just before the critic instead.
     order: (r) => {
-      const ms = gs.members, n = ms.length, k = gTurning() ? (r - 1) % n : 0;
-      return ms.map((_, i) => ms[(i + k) % n].id);
+      const sum = gTurning() ? gSummariser() : null, ms = gs.members.filter((m) => m !== sum), n = ms.length, k = gTurning() ? (r - 1) % n : 0;
+      const ids = ms.map((_, i) => ms[(i + k) % n].id);
+      if (sum) ids.splice(Math.max(0, n - 1), 0, sum.id);
+      return ids;
     },
     job: (member) => (member.id === gCriticId() ? 'critic' : ''),
     key: () => (gCriticId() ? 'critic:' + gCriticId() : 'open'),
@@ -3260,7 +3308,7 @@ const gMode = () => G_MODES[gs.mode];
 // instruction the member gets each turn, `note` a line that goes after it, `tag` its label on
 // screen, `mark` how the AIs and the download see it after the name.
 const G_JOBS = {
-  critic: { tag: 'CRITIC', mark: 'critic', spoke: 'Spoke from the critic seat', holds: 'Holds the critic seat', text: () => gs.criticText,
+  critic: { name: 'Critic', tag: 'CRITIC', mark: 'critic', spoke: 'Spoke from the critic seat', holds: 'Holds the critic seat', text: () => gs.criticText,
     // Nothing new since the previous critic turn: say so, so the critic can pass (Gary, 14/12/26).
     note: () => {
       let i = gc.messages.length - 1;
@@ -3269,13 +3317,58 @@ const G_JOBS = {
       return fresh ? '' : 'Nobody has made a new claim since the previous critic turn, so reply [pass].';
     } },
 };
-const G_ROLES = {};
+// Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
+// up says, `turns` the ones "Rotate roles each round" moves, `plain` a role whose turns look like any
+// other, `of` the form a role takes on (a Fact-checker allowed to search), never picked by itself.
+const G_FACT = 'Check the claims made since you last spoke: logic, sums, contradictions between members, and claims that need a source or a number and have none. Most serious first. Say who made each claim.';
+const G_ROLES = {
+  steelman: { name: 'Steelman', tag: 'STEELMAN', mark: 'steelman', turns: true, spoke: 'Spoke as Steelman', holds: 'Role: Steelman', does: 'Makes the best case for the view the others are dismissing.',
+    text: () => 'Steelman. Find the view the group is dismissing or passing over, say which one it is, and make the best honest case for it, better than its own supporters have. Do not invent facts. If nothing is being dismissed, or you have nothing to add to the case you already made, reply [pass].' },
+  swap: { name: 'Steelman swap', tag: 'STEELMAN SWAP', mark: 'steelman swap', turns: true, spoke: 'Spoke on Steelman swap', holds: 'Role: Steelman swap', does: "States another AI's position at its strongest before arguing its own.",
+    text: () => "Steelman swap. First name another member and state their position at its strongest, in words they would accept. Only then argue your own view. Do not invent facts. If nobody has taken a position yet, just give yours." },
+  devil: { name: "Devil's advocate", tag: "DEVIL'S ADVOCATE", mark: "devil's advocate", turns: true, spoke: "Spoke as Devil's advocate", holds: "Role: Devil's advocate", does: 'Argues the opposite of where the room is heading.',
+    text: () => "Devil's advocate. Work out which way the group is leaning and argue the opposite as well as it can be argued, even if you agree with them. Go for their reasons, not for them. Do not invent facts. If you have no new argument, reply [pass]." },
+  fact: { name: 'Fact-checker', tag: 'FACT-CHECK, NO SEARCH', chip: 'FACT-CHECK', mark: 'fact-checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Role: Fact-checker, no web search', does: "Checks logic, sums, contradictions and unsupported claims, and marks each one “looks wrong”, “can't confirm” or “no problem seen”.",
+    text: () => `Fact-checker, without web search. You cannot look anything up, so go by what you know. ${G_FACT} Mark each one with exactly one of these: "looks wrong", "can't confirm", "no problem seen", and give the reason in a few words. Never say that anything is verified, confirmed or proven: you have not looked it up. Do not take a side in the discussion. If there is no new claim to check, reply [pass].` },
+  factweb: { of: 'fact', name: 'Fact-checker', tag: 'FACT-CHECK, WEB', chip: 'FACT-CHECK, WEB', mark: 'fact-checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Role: Fact-checker, may search the web',
+    text: () => `Fact-checker, with web search. ${G_FACT} You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. Mark each one with exactly one of these: "looks wrong", "can't confirm", "source found", and give the reason in a few words. Use "source found" only for a claim that a page you found this turn backs up, and cite that page. Do not take a side in the discussion. If there is no new claim to check, reply [pass] without searching.` },
+  sum: { name: 'Summariser', tag: 'SUMMARISER', mark: 'summariser', plain: true, spoke: 'Role: Summariser', holds: 'Role: Summariser. Writes the summary when the run ends.', does: 'Takes its turns as usual, then speaks last: one extra call that says what is agreed and what is still open.',
+    text: () => 'Summariser. You write the summary once the rounds are over, in a turn of its own. Until then take part like anyone else, and do not summarise yet.' },
+};
+// Web search is a tick box on a Fact-checker, off unless Gary ticks it (Gary, 25/12/26). Claude and
+// ChatGPT only: Google names no limit per call, and nobody has confirmed that Helium can search.
+const G_SEARCH = ['anthropic', 'openai'];
+const gSearches = (member) => member.search === true && G_SEARCH.includes(member.prov);
+// The Summariser, one per chat: the member with that role, where the mode allows it and it has no
+// core job of its own.
+const gSummariser = () => (gMode().roles.includes('sum') && gs.members.find((m) => m.role === 'sum' && !gMode().locked(m))) || null;
+// The role a member has now. "Rotate roles each round" passes the roles that turn round the members
+// with no other role and no core job in that round. Where the speaking order itself turns (`spins`),
+// a role keeps its place in the order and so moves on with it.
+function gRoleOf(member) {
+  let role = member.role || '';
+  const turns = (m) => !m.role || !!(G_ROLES[m.role] || {}).turns;
+  if (gs.turnRoles && turns(member)) {
+    const ring = gs.members.filter(turns), free = ring.filter((m) => !gMode().job(m)), spins = gMode().spins(), list = ring.map((m) => m.role || '');
+    while (list.length > free.length) list.splice(list.includes('') ? list.indexOf('') : list.length - 1, 1);
+    if (spins) { const o = gRoundOrder(); free.sort((a, b) => o.indexOf(a.id) - o.indexOf(b.id)); }
+    const i = free.indexOf(member), n = list.length, by = spins ? 0 : Math.max(1, gc.round) - 1;
+    role = i < 0 ? '' : list[(((i - by) % n) + n) % n];
+  }
+  return gMode().roles.includes(role) ? role : '';
+}
 // What a member is now: its core job, else its optional role where the mode allows it, else ''.
-const gJob = (member) => gMode().job(member) || (member.role in G_ROLES && gMode().roles.includes(member.role) ? member.role : '');
+function gJob(member) {
+  const role = gMode().job(member) || gRoleOf(member);
+  return role === 'fact' && gSearches(member) ? 'factweb' : role;
+}
 const gJobDef = (key) => G_JOBS[key] || G_ROLES[key] || null;
 const gMark = (m) => (gJobDef(m.job) ? ` (${gJobDef(m.job).mark})` : '');
 // Calls made once a run is over. `lines` is the whole instruction, `room` the reply room in tokens.
 const G_CLOSERS = {
+  sum: { label: 'Summary', doing: 'is writing the summary…', tag: 'SUMMARY', mark: 'summary',
+    spoke: 'What the group agreed on and what is still open, made once the run ended', does: 'writes the summary now (1 call)',
+    lines: () => [G_SUM], room: () => G_TOKENS },
   final: { label: 'Final rewrite', doing: 'is writing the final rewrite…', tag: 'FINAL REWRITE', mark: 'final rewrite',
     spoke: 'The full rewrite of the original text, made once the run ended', does: 'makes the full rewrite of the original text now (1 call)',
     lines: () => gFinalLines(), room: () => Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) },
@@ -3296,20 +3389,24 @@ function gSanitize(s) {
   const str = (v, d, max) => (typeof v === 'string' ? v : d).slice(0, max).trim();
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
   const seen = new Set();
+  let summed = false; // one Summariser per chat
   const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MAX).map((m, i) => {
     let id = typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : 'm' + Math.random().toString(36).slice(2, 8);
     if (seen.has(id)) id = 'm' + Math.random().toString(36).slice(2, 8);
     seen.add(id);
     const prov = PROVIDERS[m.prov] ? m.prov : 'anthropic';
+    const role = typeof m.role === 'string' && Object.hasOwn(G_ROLES, m.role) && !G_ROLES[m.role].of && !(m.role === 'sum' && summed) ? m.role : '';
+    if (role === 'sum') summed = true;
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
-      think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null };
+      think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null,
+      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}) };
   });
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
     humanName: str(s.humanName, '', 20) || 'Host', members,
     mode: s.mode in G_MODES ? s.mode : 'open', critic: typeof s.critic === 'string' && /^[\w-]{1,40}$/.test(s.critic) ? s.critic : 'round',
     criticText: (str(s.criticText, '', 1000) || G_CRITIC) === G_CRITIC_V17 ? G_CRITIC : str(s.criticText, '', 1000) || G_CRITIC,
-    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '' };
+    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '', ...(s.turnRoles === true ? { turnRoles: true } : {}) };
 }
 let gs = gSanitize((() => { try { return JSON.parse(store.get('group')); } catch { return null; } })() || G_DEFAULT);
 function gSave() { store.set('group', JSON.stringify(gs)); }
@@ -3317,7 +3414,7 @@ const gNotice = () => $('gnote-text').value.trim();
 
 // The chat itself, in page memory only.
 const gc = { gen: 0, status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, ctl: null, skipped: new Map(), allOut: false,
-  modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [] };
+  modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '' };
 // Rotate (Critic mode): the seat moves on with each new topic, that is each change of the group
 // notice and each New chat. The count lives in page memory only.
 let gTopic = 0;
@@ -3340,10 +3437,11 @@ function gRoundOrder() {
 function gCriticId() {
   if (gs.mode !== 'critic' || !gs.members.length) return null;
   if (gIdx(gs.critic) >= 0) return gs.critic;
-  if (gs.critic !== 'rotate') return gRoundOrder().at(-1) || null;
+  const sum = gSummariser(); // never gets a turning seat
+  if (gs.critic !== 'rotate') { const id = gRoundOrder().at(-1); return id && !(sum && sum.id === id) ? id : null; }
   // Rotate each new topic starts from the last AI, never the first speaker (Gary, 14/12/26).
-  const n = gs.members.length;
-  return gs.members[(n - 1 + gTopic) % n].id;
+  const ms = gs.members.filter((m) => m !== sum), n = ms.length;
+  return n ? ms[(n - 1 + gTopic) % n].id : null;
 }
 // Each switch of mode or critic goes in the transcript, so a download shows which rules each
 // part ran under. The AIs are told too. A chat that starts and stays Open shows no line.
@@ -3352,12 +3450,21 @@ function gModeCheck() {
   if (gc.lastNotice !== null && n !== gc.lastNotice && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++;
   gc.lastNotice = n;
   const mode = gMode(), key = mode.key();
-  if (key === gc.modeKey) return;
+  if (key === gc.modeKey) { gRoleCheck(); return; }
   const first = !gc.modeKey;
   gc.modeKey = key;
-  if (first && key === 'open') return;
+  if (first && key === 'open') { gRoleCheck(); return; }
   const was = gc.lastMode; gc.lastMode = key === 'open' ? 'open' : gTurning() ? 'round' : gs.mode;
   gAdd({ kind: 'system', forAI: true, mode: true, text: mode.line(was) });
+  gRoleCheck();
+}
+// Who has which role goes in the transcript too, each time it changes. No roles, no line.
+function gRoleCheck() {
+  const say = (m, k) => `${m.name}: ${G_ROLES[k].name}${k !== 'fact' ? '' : gSearches(m) ? ' (may search the web)' : ' (no web search)'}`;
+  const key = gs.members.filter((m) => gRoleOf(m) && !gMode().locked(m)).map((m) => say(m, gRoleOf(m))).join('; ');
+  if (key === gc.rolesKey) return;
+  gc.rolesKey = key;
+  gAdd({ kind: 'system', forAI: true, mode: true, text: key ? `Roles now. ${key}.` : 'Roles now: none.' });
 }
 function gAdd(m) { m.id = ++gSeq; m.ts = Date.now(); m.round = gc.round; gc.messages.push(m); gRender(); return m; }
 
@@ -3368,7 +3475,7 @@ function gOthers(member) {
   return names;
 }
 function gSnapshot(member) {
-  return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: member.persona };
+  return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: member.persona, role: (G_ROLES[gJob(member)] || {}).name || '' };
 }
 // Fitting the chat to size (v0.29.3, Gary 24/12/26). gCap works on the messages a member has not
 // seen yet: whatever Gary wrote, and a final rewrite, always goes in full and does not count
@@ -3405,7 +3512,8 @@ function gLine(m) {
   const att = m.atts && m.atts.length ? `${m.text ? ' ' : ''}[attached: ${m.atts.map((a) => a.name).join(', ')}]` : '';
   const made = m.imgs && m.imgs.length ? `${m.text ? ' ' : ''}[posted ${m.imgs.length === 1 ? 'an image' : m.imgs.length + ' images'}]` : '';
   const cut = partsLine(m.videos) ? ` [${partsLine(m.videos)}]` : '';
-  return m.name + gMark(m) + (m.final ? ` (${gCloserDef(m).mark})` : '') + ': ' + m.text + att + made + cut;
+  const srcs = m.srcs && m.srcs.length ? ` [sources: ${m.srcs.slice(0, 10).map((x) => `${x.title} ${x.url}`).join('; ')}]` : '';
+  return m.name + gMark(m) + (m.final ? ` (${gCloserDef(m).mark})` : '') + ': ' + m.text + att + made + cut + srcs;
 }
 // What a member has not read yet: `now` it may read this turn, `held` the mode keeps from it for
 // the time being. Its own messages are in its history already.
@@ -3465,6 +3573,7 @@ function gPrompt(member, rt, unread, closer = null) {
   if (k.persona !== now.persona) notes.push(`[System] Your persona is now: ${now.persona || '(none)'}`);
   if (k.others !== now.others && !(gc.humanJoined && (k.others ? k.others + ', ' : '') + gs.humanName + ' (a real person)' === now.others))
     notes.push(`[System] The other members are now: ${now.others || '(nobody else)'}.`);
+  if (k.role && k.role !== now.role) notes.push(`[System] You are not the ${k.role} now${gJob(member) ? '' : ', so speak as yourself'}.`);
   const fresh = gCap(unread);
   return [
     ...notes,
@@ -3527,13 +3636,13 @@ function gCleanFinal(raw, member) {
 // ---------- calling a member through ac-chat ----------
 // Videos Gemini could not watch in this group chat (private, removed): not sent again.
 const gBadVid = new Set();
-async function gCall(member, messages, room = G_TOKENS) {
+async function gCall(member, messages, room = G_TOKENS, search = false) {
   const ctl = new AbortController();
   gc.ctl = ctl;
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
   let text = '', done = null, think = '';
-  const imgs = [], others = [];
+  const imgs = [], others = [], srcs = [], queries = [];
   try {
     const lvl = thinkLevel(member.model, member.think);
     const body = { provider: member.prov, model: member.model, system: G_SYSTEM, max_tokens: roomFor(lvl, room, member.model), messages };
@@ -3542,6 +3651,7 @@ async function gCall(member, messages, room = G_TOKENS) {
     if (hasVid(messages)) body.video_detail = videoDetail;
     const io = takesImgOpts(member.prov, member.model) ? imgBody() : null;
     if (io) body.image = io;
+    if (search) body.search = true;
     const res = await callFn(body, ctl.signal);
     if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -3550,6 +3660,8 @@ async function gCall(member, messages, room = G_TOKENS) {
       if (!line.trim()) return;
       let j; try { j = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
       if (typeof j.t === 'string') text += j.t;
+      else if (j.src) srcs.push(j.src);
+      else if (typeof j.query === 'string') queries.push(j.query);
       else if (j.img) imgs.push(j.img);
       else if (typeof j.think === 'string') think += j.think;
       else if (j.other) { if (!others.includes(j.other)) others.push(j.other); }
@@ -3568,7 +3680,10 @@ async function gCall(member, messages, room = G_TOKENS) {
     const got = text.trim() || imgs.length || others.length;
     if (!got && done.stop === 'length') throw new CallError('length');
     if (!got && done.stop === 'blocked') throw new CallError('blocked');
-    return { text, usage: done.usage || null, imgs, think, others };
+    // ChatGPT writes its links into the text: they move to the sources, so Max characters does not cut
+    // a reply short for the length of an address.
+    if (search) text = text.replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, title, url) => { if (!srcs.some((x) => x.url === url)) srcs.push({ url, title }); return title; });
+    return { text, usage: done.usage || null, imgs, think, others, srcs, queries };
   } catch (err) {
     if (ctl.signal.aborted) throw new CallError(timedOut ? 'client_timeout' : 'aborted');
     throw err instanceof CallError ? err : new CallError('offline', err && err.message);
@@ -3591,7 +3706,7 @@ async function gSpeak(member, closer = null) {
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   let r;
   // A closing call may need more room than a chat message (a rewrite: the whole text).
-  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : G_TOKENS); } catch (err) {
+  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : G_TOKENS, !closer && gJob(member) === 'factweb'); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
     if (vs.length && err.kind === 'video_unavailable') {
@@ -3609,7 +3724,7 @@ async function gSpeak(member, closer = null) {
   rt.started = true; rt.lastSeen = seenUpTo; rt.known = known; rt.held = held;
   let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member);
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
-  return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', ') };
+  return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
 }
 
 // ---------- taking turns ----------
@@ -3651,7 +3766,7 @@ async function gLoop() {
       }
       if (gc.lastDiv !== gc.round) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
       gModeCheck();
-      const gen = gc.gen, slot = gSlot(m.id), job = gJob(m);
+      const gen = gc.gen, slot = gSlot(m.id), job = (gJobDef(gJob(m)) || {}).plain ? '' : gJob(m);
       gc.typing = m.id; gRender();
       gc.burst++; gSession.calls++;
       let r;
@@ -3676,9 +3791,9 @@ async function gLoop() {
         const imgs = [], others = [...r.others];
         const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
         for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); else if (!others.includes('an image the page could not read')) others.push('an image the page could not read'); }
-        const extra = { think: r.think, others, parts: r.parts };
+        const extra = { think: r.think, others, parts: r.parts, ...(r.srcs.length ? { srcs: r.srcs } : {}), ...(r.queries.length ? { queries: r.queries } : {}) };
         gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, cut: r.cut ? gs.maxChars : 0, usage: r.usage, imgs, ...extra });
-        if (r.usage) { loadMonth(); gSession.use.push(...useParts(m.model, r.usage)); }
+        if (r.usage) { loadMonth(); gSpend(m.model, r.usage); }
       }
       renderChips();
       gc.turn++;
@@ -3735,7 +3850,7 @@ async function gClose(key, m) {
     msg = gAdd({ kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others] });
   }
   if (msg) { msg.round = endRound; gRender(); }
-  if (r.usage) { loadMonth(); gSession.use.push(...useParts(m.model, r.usage)); }
+  if (r.usage) { loadMonth(); gSpend(m.model, r.usage); }
   renderChips();
   return note;
 }
@@ -3791,12 +3906,21 @@ function gCapOk(kind) {
   return false;
 }
 // What this tab has spent on Group chat since it opened (token counts only, page memory).
-const gSession = { calls: 0, use: [] };
+const gSession = { calls: 0, use: [], web: { n: 0, fee: 0, pages: 0, cost: 0 } };
+function gSpend(model, u) {
+  gSession.use.push(...useParts(model, u));
+  if (!u.search) return;
+  const w = gSession.web;
+  w.n += u.search; w.fee += costOf(model + ':search', u.search, 0) || 0;
+  w.pages += u.pages || 0; w.cost += costOf(model, u.pages || 0, 0) || 0;
+}
 function gSessionText() {
   if (!gSession.calls) return '';
   let c = 0;
   for (const u of gSession.use) c += costOf(u.model, u.in, u.out) || 0;
-  return `Session ${gSession.calls} call${gSession.calls === 1 ? '' : 's'} · US$${usd(c)}`;
+  // The search fee and the pages read are in the total already; here they are named (Gary, 25/12/26).
+  const w = gSession.web, web = w.n ? `, of which web search: ${searchText(w.n)} US$${usd(w.fee)}${w.pages ? `, about ${spaced(w.pages)} page tokens US$${usd(w.cost)}` : ''}` : '';
+  return `Session ${gSession.calls} call${gSession.calls === 1 ? '' : 's'} · US$${usd(c)}${web}`;
 }
 function gStart() {
   if (!gs.members.length) { gOpenSetup(true); return; }
@@ -3828,7 +3952,7 @@ function gNew() {
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear(); gBadVid.clear();
   if (gHas() && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++; // a New chat is a new topic
-  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [] });
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [], rolesKey: '' });
   gc.skipped.clear();
   $('glog').innerHTML = '';
   if (screen === 'group') { vidParts.clear(); pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
@@ -3874,6 +3998,24 @@ const spaced = (n) => n.toLocaleString('en-GB').replace(/,/g, ' ');
 // the provider's own (Gary's colour pass, 03/12/26).
 const gLetter = (m) => (!m.name || m.name === (PROVIDERS[m.prov] || {}).name ? tileOf(m.prov) : m.name.trim()[0].toUpperCase());
 function gTileHtml(m, cls = '') { return `<span class="tile ${pv(m.prov)}${cls}" aria-hidden="true">${escHtml(gLetter(m))}</span>`; }
+// What a Fact-checker with web search looked for and the pages it cites (v0.32.0).
+const gWebText = (m) => (m.usage && m.usage.search ? searchText(m.usage.search) : m.job === 'factweb' ? 'no web search made' : '');
+function gSrcEl(m) {
+  const n = (m.usage && m.usage.search) || 0;
+  if (!n && !(m.srcs && m.srcs.length)) return null;
+  const d = document.createElement('div'); d.className = 'gsrc';
+  if (m.queries) { const q = document.createElement('div'); q.textContent = 'Searched for: ' + m.queries.join(' · '); d.appendChild(q); }
+  if (!m.srcs) { const p = document.createElement('div'); p.className = 'none'; p.textContent = 'It searched but linked no source, so nothing here is backed by a page.'; d.appendChild(p); return d; }
+  const ol = document.createElement('ol'); ol.setAttribute('aria-label', 'Sources');
+  for (const x of m.srcs) {
+    const li = document.createElement('li');
+    if (/^https?:\/\//i.test(x.url)) { const a = document.createElement('a'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = x.title; a.title = x.url; li.appendChild(a); } else li.textContent = x.title;
+    ol.appendChild(li);
+  }
+  d.appendChild(ol); return d;
+}
+// The same in a download: `link` writes one source.
+const gSrcNote = (m, link) => [m.usage && m.usage.search ? searchText(m.usage.search) + (m.queries ? ': ' + m.queries.join(', ') : '') : '', m.srcs ? 'sources: ' + m.srcs.map(link).join(', ') : m.usage && m.usage.search ? 'no source linked' : ''].filter(Boolean).join('; ');
 function gMsgEl(m) {
   const d = document.createElement('div');
   if (m.kind === 'round') { d.className = 'gdiv'; d.dataset.round = m.round; return d; }
@@ -3901,16 +4043,19 @@ function gMsgEl(m) {
     const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
     if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag" title="${escHtml(jd.spoke)}">${escHtml(jd.tag)}</span>`);
     if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag)}</span>`); }
-    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
+    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
     // Copy the whole reply as its raw text (Gary, 20/12/26), like Copy under an AI chat reply.
     if (m.text) {
       const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'quiet gcopy'; cp.textContent = 'Copy';
       cp.title = 'Copy the whole reply'; cp.setAttribute('aria-label', 'Copy ' + m.name + "'s whole reply");
-      cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(m.text); flash(cp, 'Copied', 'Copy'); } catch { /* blocked */ } });
+      const whole = m.text + (m.srcs ? '\n\nSources:\n' + m.srcs.map((x) => `${x.title}: ${x.url}`).join('\n') : '');
+      cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(whole); flash(cp, 'Copied', 'Copy'); } catch { /* blocked */ } });
       d.querySelector('.ghead').appendChild(cp);
     }
+    const src = gSrcEl(m);
+    if (src) d.querySelector('.body').appendChild(src);
     if (m.imgs || m.think || (m.others && m.others.length)) {
       const ex = document.createElement('div'); ex.className = 'extras';
       d.querySelector('.body').appendChild(ex); renderExtras(ex, m, true);
@@ -3920,9 +4065,10 @@ function gMsgEl(m) {
   d.className = 'gpill' + (m.kind === 'error' ? ' err' : m.kind === 'system' ? ' sys' : '');
   const p = document.createElement('span'); p.className = 'p';
   if (m.kind !== 'system') { const sq = document.createElement('span'); sq.className = 'sq ' + pv(m.prov); sq.setAttribute('aria-hidden', 'true'); p.appendChild(sq); }
-  p.append(m.kind === 'pass' ? `${m.name} read it and passed${quietOther(m.others) ? ` (${quietOther(m.others)})` : ''}` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
+  p.append(m.kind === 'pass' ? `${m.name} read it and passed${[m.usage && m.usage.search ? searchText(m.usage.search) : '', quietOther(m.others)].filter(Boolean).map((x) => ` (${x})`).join('')}` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text);
   if (m.detail) p.title = 'Details: ' + m.detail;
   d.appendChild(p);
+  if (m.kind === 'pass' && gSrcEl(m)) d.appendChild(gSrcEl(m));
   if (m.kind === 'pass' && (m.think || (m.others && m.others.length))) {
     const ex = document.createElement('div'); ex.className = 'extras';
     d.appendChild(ex); renderExtras(ex, m, true);
@@ -4008,6 +4154,7 @@ function gRenderBar() {
   $('gbar-final').hidden = !(st === 'finished' && nd && !tm);
   if (nd) $('gbar-final').textContent = nd.label;
   $('gbar-final').title = nd ? `${next[0].member.name} ${nd.does}` : '';
+  $('gbar').classList.toggle('searched', gSession.web.n > 0); // the search fee needs a line to itself
   $('gbar').classList.toggle('final-missed', !!(gc.finalNote && st === 'finished'));
 }
 $('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
@@ -4019,7 +4166,7 @@ function gChipWarn(m) {
   return why || credit ? `<span class="chip-warn"><span class="dot" aria-hidden="true"></span>${credit ? 'Out of credit' : 'Skipped'}</span>` : '';
 }
 // The label of the job or role a member holds now, for its chip.
-function gJobTag(m) { const d = gJobDef(gJob(m)); return d ? `<span class="crit-tag" title="${escHtml(d.holds)}">${escHtml(d.tag)}</span>` : ''; }
+function gJobTag(m) { const d = gJobDef(gJob(m)); return d ? `<span class="crit-tag" title="${escHtml(d.holds)}">${escHtml(d.chip || d.tag)}</span>` : ''; }
 function gRenderRow2() {
   $('gname-show').textContent = gs.groupName; $('gname-show').title = gs.groupName;
   $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1} ${pv(m.prov)}" data-id="${escHtml(m.id)}" title="${escHtml(m.name + ', ' + m.model)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
@@ -4100,8 +4247,8 @@ function renderSetup() {
   if (document.activeElement !== $('g-max')) $('g-max').value = gs.maxChars;
   if (document.activeElement !== $('g-human')) $('g-human').value = gs.humanName;
   if (document.activeElement !== $('g-cap')) $('g-cap').value = gs.callCap;
-  gRenderCritic(); gRenderFinal();
-  if ($('g-members').contains(document.activeElement) && document.activeElement.matches('input')) { gRenderMembersHead(); return; }
+  gRenderCritic(); gRenderFinal(); gRenderTurnRoles();
+  if ($('g-members').contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"])')) { gRenderMembersHead(); return; }
   const box = $('g-members'); box.innerHTML = '';
   gs.members.forEach((m, i) => {
     const slot = i + 1;
@@ -4109,7 +4256,7 @@ function renderSetup() {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'gs-mem';
       b.innerHTML = `${gTileHtml(m)}<span class="nm"></span>${gChipWarn(m)}<span class="md"></span>`;
       b.querySelector('.nm').textContent = m.name;
-      b.querySelector('.md').textContent = [m.model, gThinkText(m), gMemberCost(m.id)].filter(Boolean).join(' · ');
+      b.querySelector('.md').textContent = [m.role && gMode().roles.includes(m.role) && !gMode().locked(m) ? G_ROLES[m.role].name : '', m.model, gThinkText(m), gMemberCost(m.id)].filter(Boolean).join(' · ');
       b.setAttribute('aria-label', `Edit ${m.name}, ${m.model}`);
       b.addEventListener('click', () => { gOpenId = m.id; renderSetup(); gRenderRow2(); });
       box.appendChild(b); return;
@@ -4121,6 +4268,8 @@ function renderSetup() {
       '<select class="f-more mono" aria-label="More models" hidden></select>' +
       '<input type="text" class="f-custom mono" placeholder="Model id" aria-label="Model id" hidden>' +
       '<label class="gs-field f-thinkwrap">Thinking<select class="f-think"></select></label><div class="small gs-thinknote"></div>' +
+      '<label class="gs-field">Role<select class="f-role"></select></label><div class="small gs-rolenote"></div>' +
+      '<div class="f-searchwrap" hidden><label class="gs-check"><input type="checkbox" class="f-search">Search the web</label><div class="small gs-searchnote"></div></div>' +
       '<label class="gs-field">Persona (optional)<input type="text" class="f-persona" maxlength="300" placeholder="A retired teacher who loves to argue"></label>' +
       '<div class="small gs-cost"></div>' +
       '<button type="button" class="gs-remove">Remove from chat</button>';
@@ -4144,6 +4293,33 @@ function renderSetup() {
     };
     fillGThink();
     fThink.addEventListener('change', () => { m.think = fThink.value; gSave(); gRenderRow2(); });
+    const fRole = d.querySelector('.f-role'), fSearch = d.querySelector('.f-search');
+    const fillRole = () => {
+      const mode = gMode(), sum = gs.members.find((x) => x.role === 'sum' && x !== m), off = mode.locked(m) || !mode.roles.length;
+      fRole.innerHTML = '<option value="">None</option>' + Object.keys(G_ROLES).filter((k) => !G_ROLES[k].of).map((k) => {
+        const why = !mode.roles.includes(k) ? ` (not in ${mode.name})` : k === 'sum' && sum ? ` (${sum.name} has it)` : '';
+        return `<option value="${k}"${why ? ' disabled' : ''}>${escHtml(G_ROLES[k].name + why)}</option>`;
+      }).join('');
+      fRole.value = m.role || ''; fRole.disabled = off;
+      const rd = G_ROLES[m.role], back = m.role ? ' The role you picked comes back when that changes.' : '';
+      d.querySelector('.gs-rolenote').textContent = mode.locked(m) ? `${m.name} is the ${(gJobDef(mode.job(m)) || {}).name || 'job holder'} for the whole run, so it takes no role.${back}`
+        : !mode.roles.length ? `Every AI already has a job in ${mode.name} mode, so there are no roles.${back}`
+        : !rd ? 'A role shapes how this AI thinks. The mode decides how the room runs.'
+        : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
+      d.querySelector('.f-searchwrap').hidden = m.role !== 'fact';
+      const can = G_SEARCH.includes(m.prov);
+      fSearch.checked = gSearches(m); fSearch.disabled = off || !can;
+      d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. Up to 3 searches a turn at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
+        : m.prov === 'gemini' ? "Not for Gemini yet: Google gives no way to limit the searches in one call, and Gemini Helium is not confirmed to search. Gemini still checks from what it knows."
+        : `Only Claude and ChatGPT can search here. ${PROVIDERS[m.prov].name} still checks from what it knows.`;
+    };
+    fillRole();
+    fRole.addEventListener('change', () => {
+      if (fRole.value) m.role = fRole.value; else delete m.role;
+      delete m.search; // the tick is given to one Fact-checker, never carried over
+      gc.blocked = ''; gSave(); fillRole(); gRenderCritic(); gRenderTurnRoles(); gRender();
+    });
+    fSearch.addEventListener('change', () => { if (fSearch.checked) m.search = true; else delete m.search; gSave(); gRender(); });
     const cost = gMemberCost(m.id);
     d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
     const changed = () => { gSave(); gRenderRow2(); gRender(); };
@@ -4152,6 +4328,7 @@ function renderSetup() {
     fProv.addEventListener('change', () => {
       const wasDefault = m.name === PROVIDERS[m.prov].name;
       m.prov = fProv.value; m.model = PROVIDERS[m.prov].group;
+      delete m.search; // web search is ticked for one AI at a time, so another one starts without it
       if (wasDefault) m.name = PROVIDERS[m.prov].name;
       loadLive(m.prov); changed(); renderSetup();
     });
@@ -4200,7 +4377,7 @@ function gRenderCritic() {
   if (document.activeElement !== sel) {
     const now = (v) => gs.mode === 'critic' && gs.critic === v && gCriticId() ? ' (now ' + escHtml(gs.members.find((x) => x.id === gCriticId()).name) + ')' : '';
     sel.innerHTML = `<option value="round">Rotate each round${now('round')}</option><option value="rotate">Rotate each new topic${now('rotate')}</option>` +
-      gs.members.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
+      gs.members.map((m) => (m.role === 'sum' && gs.critic !== m.id ? `<option value="${escHtml(m.id)}" disabled>${escHtml(m.name)} (Summariser)</option>` : `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`)).join('');
     sel.value = gIdx(gs.critic) >= 0 || gs.critic === 'rotate' ? gs.critic : 'round';
   }
   if (document.activeElement !== $('g-critic-text')) $('g-critic-text').value = gs.criticText;
@@ -4214,7 +4391,14 @@ function gRenderFinal() {
   sel.value = gRewriter() ? gs.rewrite : '';
 }
 $('g-final').addEventListener('change', () => { gs.rewrite = $('g-final').value; gc.blocked = ''; gSave(); gRender(); });
-const gModeChanged = () => { gSave(); gRenderCritic(); gRender(); };
+// Rotate roles each round: greyed out until a role that turns is picked, or where the mode has no roles.
+function gRenderTurnRoles() {
+  const box = $('g-turnroles');
+  box.checked = !!gs.turnRoles;
+  box.disabled = !gs.turnRoles && !gs.members.some((m) => (G_ROLES[m.role] || {}).turns) || !gMode().roles.length;
+}
+$('g-turnroles').addEventListener('change', () => { if ($('g-turnroles').checked) gs.turnRoles = true; else delete gs.turnRoles; gSave(); renderSetup(); gRender(); });
+const gModeChanged = () => { gSave(); gRenderCritic(); renderSetup(); gRender(); };
 $('gmode').addEventListener('change', () => { gs.mode = $('gmode').value in G_MODES ? $('gmode').value : 'open'; gModeChanged(); });
 $('g-critic').addEventListener('change', () => { gs.critic = $('g-critic').value; gModeChanged(); });
 $('g-critic-text').addEventListener('input', () => { gs.criticText = $('g-critic-text').value.trim().slice(0, 1000) || G_CRITIC; gSave(); $('g-critic-reset').disabled = gs.criticText === G_CRITIC; });
@@ -4226,7 +4410,7 @@ function gMarkdown(now = new Date()) {
   const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const yaml = (v) => JSON.stringify(String(v));
   const spoken = gc.messages.filter((m) => m.kind === 'ai' || m.kind === 'human').length;
-  const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.persona ? '; persona: ' + m.persona : ''})`;
+  const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.role && gMode().roles.includes(m.role) && !gMode().locked(m) ? '; role: ' + G_ROLES[m.role].name + (m.role === 'fact' ? (gSearches(m) ? ' with web search' : ', no web search') : '') : ''}${m.persona ? '; persona: ' + m.persona : ''})`;
   const lines = [
     '---',
     `title: ${yaml('AI group chat: ' + gs.groupName)}`,
@@ -4246,6 +4430,7 @@ function gMarkdown(now = new Date()) {
     `- **Max characters per message:** ${gs.maxChars}`,
     `- **Mode now:** ${gMode().text()}`,
     ...(gs.mode === 'critic' || gc.messages.some((m) => m.job === 'critic') ? [`- **Critic instructions:** ${gs.criticText.replace(/\s*\n\s*/g, ' ')}`] : []),
+    ...(gs.turnRoles ? ['- **Roles:** rotate each round'] : []),
     ...(gRewriter() ? [`- **Final rewrite by:** ${gRewriter().name}`] : []),
     `- **Rounds:** ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`,
     '',
@@ -4254,7 +4439,7 @@ function gMarkdown(now = new Date()) {
   ];
   for (const m of gc.messages) {
     const t = hm(new Date(m.ts));
-    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', otherNote(m.others, true)].filter(Boolean).join('; ');
+    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
     if (m.kind === 'ai' && m.final) lines.push(`**${t} ${m.name} (${gCloserDef(m).mark}):**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
     else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
@@ -4286,7 +4471,7 @@ function gPdf() {
         (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + (partsLine(m.videos) ? `<div class="atts">${escHtml(partsLine(m.videos))}</div>` : '') + '</div>');
       continue;
     }
-    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', otherNote(m.others, true)].filter(Boolean).join(' ');
+    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', gSrcNote(m, (x) => `${x.title} (${x.url})`), otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
       out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${escHtml(gMark(m))}${m.final ? ` (${escHtml(gCloserDef(m).mark)})` : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
         printThink(m) + (m.text ? `<div class="text gtext">${escHtml(m.text)}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');

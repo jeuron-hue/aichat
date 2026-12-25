@@ -721,4 +721,62 @@ for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', '
   assert.ok(calls.some((c) => c.init?.method === 'POST' && typeof c.init.body !== 'undefined' && String(c.init.body).includes(LONG)), provider);
 }
 ok('a 96,000-character message reaches every provider whole');
+// Web search (v0.32.0): only when the page asks, Claude and ChatGPT only, 3 searches a call
+const A_SEARCH = (count, blocks) => ({ sse: [{ type: 'message_start', message: { usage: { input_tokens: 200 } } }, ...blocks,
+  { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: 5200, output_tokens: 90, ...(count == null ? {} : { server_tool_use: { web_search_requests: count } }) } }] });
+const aQuery = (q) => [{ type: 'content_block_start', content_block: { type: 'server_tool_use', name: 'web_search', input: {} } }, { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"que' } }, { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: `ry": "${q}"}` } }, { type: 'content_block_stop' }];
+const aFound = [{ type: 'content_block_start', content_block: { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://a.example/1', title: 'One' }] } }, { type: 'content_block_stop' }];
+const aErr = (code) => [{ type: 'content_block_start', content_block: { type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: code } } }, { type: 'content_block_stop' }];
+const aText = (t, ...cites) => [{ type: 'content_block_start', content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: t } }, ...cites.map((c) => ({ type: 'content_block_delta', delta: { type: 'citations_delta', citation: { type: 'web_search_result_location', ...c } } })), { type: 'content_block_stop' }];
+const ONE = { url: 'https://a.example/1', title: 'One' };
+FAILS['a-search'] = A_SEARCH(2, [...aText('Let me check.'), ...aQuery('thf bp'), ...aFound, ...aQuery('2-methf bp'), ...aFound, ...aText('THF boils at ', ONE), ...aText('66 C.', ONE, { url: 'javascript:alert(1)', title: 'bad' })]);
+calls.length = 0;
+out = await lines(await post({ provider: 'anthropic', model: 'a-search', search: true, messages: msgs }));
+assert.deepEqual(calls[0].body.tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]);
+assert.deepEqual(out, [{ t: 'Let me check.' }, { query: 'thf bp' }, { query: '2-methf bp' }, { t: '\n\n' }, { t: 'THF boils at ' }, { src: ONE }, { t: '66 C.' }, { done: true, usage: { in: 5200, out: 90, search: 2, pages: 5000 } }]);
+assert.deepEqual(usageRows().map((c) => [c.body.p_provider, c.body.p_model, c.body.p_in, c.body.p_out, c.body.p_estimated]), [['anthropic', 'a-search', 5200, 90, false], ['anthropic', 'a-search:search', 2, 0, false]]);
+assert.ok(!/thf|example/i.test(JSON.stringify(usageRows().map((c) => c.body))), 'no query or page in the usage rows');
+ok('Claude searches the web when asked: 3 at most, sources once each, the fee row and the page tokens counted');
+
+FAILS['a-search-bad'] = A_SEARCH(null, [...aQuery('x'), ...aErr('unavailable'), ...aQuery('y'), ...aFound, ...aQuery('z'), ...aErr('max_uses_exceeded'), ...aText('Done.')]);
+calls.length = 0;
+out = await lines(await post({ provider: 'anthropic', model: 'a-search-bad', search: true, messages: msgs }));
+assert.deepEqual(out.filter((x) => x.other).map((x) => x.other), ['a web search that failed (unavailable)', 'a web search past the limit of 3, not run']);
+assert.equal(out.at(-1).usage.search, 1);
+ok('a search that failed or was over the limit is named and carries no fee');
+
+FAILS['a-search-cut'] = { sse: [{ type: 'message_start', message: { usage: { input_tokens: 200 } } }, ...aQuery('x'), ...aFound, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }] };
+calls.length = 0;
+out = await lines(await post({ provider: 'anthropic', model: 'a-search-cut', search: true, messages: msgs }));
+assert.ok(out.at(-1).error);
+assert.deepEqual(usageRows().at(-1).body, { p_provider: 'anthropic', p_model: 'a-search-cut:search', p_in: 1, p_out: 0, p_estimated: true });
+ok('a reply that breaks off after a search still counts the search');
+
+const oCall = (action, status = 'completed') => [{ type: 'response.output_item.added', item: { type: 'web_search_call', status: 'in_progress' } }, { type: 'response.output_item.done', item: { type: 'web_search_call', status, action } }];
+const oCite = (url, title) => ({ type: 'response.output_text.annotation.added', annotation: { type: 'url_citation', url, title, start_index: 0, end_index: 4 } });
+FAILS['o-search'] = { sse: [...oCall({ type: 'search', query: 'thf bp', queries: ['thf bp', 'thf boiling point'] }), ...oCall({ type: 'open_page', url: 'https://b.example' }), ...oCall({ type: 'search', query: 'gone' }, 'failed'),
+  { type: 'response.output_text.delta', delta: 'THF: 66 C.' }, oCite('https://b.example/x', 'Bee'), oCite('https://b.example/x', 'Bee'), { type: 'response.completed', response: { usage: { input_tokens: 9001, output_tokens: 40 } } }] };
+calls.length = 0;
+out = await lines(await post({ provider: 'openai', model: 'o-search', search: true, messages: msgs }));
+assert.deepEqual([calls[0].body.tools, calls[0].body.max_tool_calls, calls[0].body.store], [[{ type: 'web_search' }], 3, false]);
+assert.deepEqual(out, [{ query: 'thf bp' }, { query: 'thf boiling point' }, { other: 'a web search that failed' }, { t: 'THF: 66 C.' }, { src: { url: 'https://b.example/x', title: 'Bee' } }, { done: true, usage: { in: 9001, out: 40, search: 1, pages: 9000 } }]);
+assert.deepEqual(usageRows().map((c) => [c.body.p_model, c.body.p_in]), [['o-search', 9001], ['o-search:search', 1]]);
+ok('ChatGPT searches the web when asked: only a search has a fee, opening a page has none');
+
+// Without search: no tool is offered, whatever the provider
+for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-helium'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['grok', 'spacexai/grok-4.7']]) for (const more of [{}, { search: false }]) {
+  calls.length = 0;
+  await (await post({ provider, model, messages: msgs, ...more })).text();
+  const sent = calls.find((c) => !c.url.includes('/rpc/')).body;
+  assert.ok(!('tools' in sent) && !('max_tool_calls' in sent), provider);
+}
+for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude and ChatGPT only/);
+assert.equal((await post({ provider: 'openai', model: 'm', search: 'yes', messages: msgs })).status, 400);
+ok('nothing searches the web without search: true, and the other AIs are refused it');
+
+FAILS['a-nosearch'] = { status: 400, body: '{"type":"error","error":{"type":"invalid_request_error","message":"Web search is not enabled for this organization."}}' };
+FAILS['o-nosearch'] = { status: 400, body: '{"error":{"message":"Hosted tool \'web_search\' is not supported with gpt-x.","type":"invalid_request_error","param":"tools"}}' };
+assert.equal((await (await post({ provider: 'anthropic', model: 'a-nosearch', search: true, messages: msgs })).json()).error, 'no_search');
+assert.equal((await (await post({ provider: 'openai', model: 'o-nosearch', search: true, messages: msgs })).json()).error, 'no_search');
+ok('a refused web search says so');
 console.log(`\n${n} checks passed`);

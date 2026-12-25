@@ -129,6 +129,16 @@ Click **Group chat** in the header (the title is a toggle). Both screens keep th
 
 If an AI runs out of credit (or has no key, or its model is gone), it says so once and sits out the rest of the run, and its chip says "Out of credit". Resume tries it again. Each round's divider shows its tokens and cost, and Set up shows each member's running cost. Download chat saves the group transcript as Markdown or PDF; New chat clears only the screen you are on.
 
+### Roles (v0.32.0)
+
+A role is a setting on one AI: open it in Set up and pick from **Role**. No role is the default. The mode decides how the room runs; a role decides how that one AI thinks.
+
+- **Steelman** makes the best case for the view the others dismiss. **Steelman swap** states another AI's position at its strongest before its own. **Devil's advocate** argues the opposite of the room.
+- **Fact-checker** checks logic, sums, contradictions and unsupported claims. Without web search it marks each one "looks wrong", "can't confirm" or "no problem seen", from what it knows. Any AI can do this.
+- **Search the web** is a tick box under Fact-checker, off unless you tick it, on Claude and ChatGPT only: at most 3 searches a turn, US$0.01 each plus the pages it reads as tokens in. Its sources show under the reply, and the status bar names the search fee and the page tokens in the session spend. Gemini's box is greyed out until one real call confirms it can search. Claude needs web search allowed in the Claude Console.
+- **Summariser** takes normal turns, then makes one extra call when the run ends: what is agreed, what is still open. One per chat.
+- **Rotate roles each round** moves the first three among the AIs. In Critic mode the critic has no role while it holds the seat.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
