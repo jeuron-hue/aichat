@@ -513,18 +513,6 @@ const shots = process.env.SHOTS;
   assert.match(lastOf(calls.at(-5)), /Zanzibar: and now/); assert.match(allOf(calls.at(-5)), /a real person/);
   ok('Debate team: nobody is told a person is in the room; the message is a Topic card, later ones are added to it, and Open is as before');
 
-  // the demo page: the same app, every reply made in the page, nothing sent
-  calls = []; await page.goto(base + '/demo.html'); await page.waitForSelector('#demo-flag');
-  await page.waitForFunction(() => typeof gs === 'object' && gs.members.length === 5);
-  assert.match(await text('#gbar'), /5 AIs · 3 rounds · up to 13 calls · Debate team mode/);
-  await page.evaluate(() => { gs.roundsBy = { debate: 1 }; });
-  await page.fill('#input', 'Tea beats coffee'); await page.click('#send');
-  await page.waitForFunction(() => gc.status === 'finished' && !gLooping, null, { timeout: 30000 });
-  assert.match(await text('#gbar'), /Verdict: the (FOR|AGAINST) team wins/);
-  assert.equal(calls.length, 0, 'no call left the page');
-  await shot('demo');
-  ok('The demo page runs a whole debate on fake replies and sends nothing');
-
   // the phone
   await open({ mode: 'debate', roundsBy: { debate: 1 }, members: five() }, { width: 390, height: 844 });
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; });

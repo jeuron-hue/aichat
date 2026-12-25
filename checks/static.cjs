@@ -29,15 +29,12 @@ function walk(dir, out = []) {
 const files = walk('');
 
 // ---------- files ----------
-const REQUIRED = ['index.html', 'demo.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
+const REQUIRED = ['index.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
   'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'checks/group-golden.cjs', 'checks/group-golden.json', 'checks/modes.test.cjs', 'price-run/README.md', 'price-run/apply.mjs'];
 const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll', 'price-run/known-models.json'];
 for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
 const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/') && !/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/.test(f));
 check(!extra.length, `no unexpected files${extra.length ? ': ' + extra.join(', ') : ''}`);
-
-// demo.html: fake replies only. It names no real address, and the calls it catches have one that cannot exist.
-check(!/supabase\.co|localStorage|apikey/i.test(read('demo.html')) && read('demo.html').includes("AC_FN_URL = 'https://demo.invalid/fn'"), 'demo.html calls no real address');
 
 // ---------- index.html ----------
 const html = read('index.html');
