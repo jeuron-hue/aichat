@@ -30,7 +30,7 @@ const files = walk('');
 
 // ---------- files ----------
 const REQUIRED = ['index.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
-  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'price-run/README.md', 'price-run/apply.mjs'];
+  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'checks/group-golden.cjs', 'checks/group-golden.json', 'price-run/README.md', 'price-run/apply.mjs'];
 const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll', 'price-run/known-models.json'];
 for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
 const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/') && !/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/.test(f));
@@ -126,9 +126,9 @@ for (const [name, t] of [['light', LIGHT], ['dark', DARK]]) {
 check(!lowText.length, `every text colour reaches 4.5:1 on its surfaces in both themes${lowText.length ? ': ' + lowText.join('; ') : ''}`);
 const pcSrc = (html.match(/const PROVIDER_COLOURS = \{([\s\S]*?)\n\};/) || [])[1] || '';
 const pcs = [...pcSrc.matchAll(/(\w+): \{ dark: \['(#\w{6})', '(#\w{6})'\], light: \['(#\w{6})', '(#\w{6})'\] \}/g)];
-const provKeys = [...html.matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
+const provKeys = [...((html.match(/\nconst PROVIDERS = \{([\s\S]*?)\n\};/) || [])[1] || '').matchAll(/^  (\w+): \{ name: '/gm)].map((m) => m[1]);
 const lowTile = pcs.filter(([, , dt, dl, lt, ll]) => ratio(dt, dl) < 4.5 || ratio(lt, ll) < 4.5 || ratio(dt, DARK.row2) < 4.5).map((m) => m[1]);
-check(pcs.length === 8 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
+check(pcs.length === 8 && provKeys.length > 0 && provKeys.every((k) => pcs.some((m) => m[1] === k)) && !lowTile.length, `one colour per provider in PROVIDER_COLOURS, letters 4.5:1 on their tiles, dark tiles 4.5:1 on row 2${lowTile.length ? ': ' + lowTile.join(', ') : ''}`);
 check(!/--ai[123]\b|\.tile\.a[123]\b|class="tile[^"]*\ba[123]\b/.test(html), 'no per-slot AI colours left (AI 1 amber, AI 2 violet replaced by provider colours)');
 // ---------- nothing paid for is dropped (v0.10.0, Gary 03/12/26) ----------
 check(/send\(\{ img: \{ mime, data \} \}\)/.test(fn) && /send\(\{ think: t \}\)/.test(fn) && /send\(\{ other: k \}\)/.test(fn), 'ac-chat passes on images, reasoning and other output parts');

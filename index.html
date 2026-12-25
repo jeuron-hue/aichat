@@ -893,7 +893,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.31.0';
+const APP_VERSION = '0.31.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3193,7 +3193,6 @@ const G_SKIP = { no_credit: 'out of credit', budget: 'Vercel budget used up', fr
 const G_CRITIC = 'You are the critic for this turn. Look only at claims made since the previous critic\'s turn (critic messages are marked "(critic)"). If there are none, or none is weak, reply PASS. Otherwise, in this order: (1) one new point no one has made yet, if you have one; (2) the single weakest of those claims and why; (3) one specific fact or test that would settle it. Do not soften criticism to keep the peace.';
 const G_CRITIC_V17 = 'You are the standing critic in this group. Each turn: (1) name the single weakest claim made so far and why, (2) state one specific fact or test that would settle it, (3) only agree with something if you add a point no one has made. If you have nothing new, reply PASS. Do not soften criticism to keep the peace.';
 const G_CAP = 40; // calls one send may make (Gary, 14/12/26); set in Set up
-const G_MODES = { open: 'Open', critic: 'Critic' };
 // Final rewrite (v0.29.0, Gary 20/12/26): when a run ends, the chosen member makes one extra call
 // with the full rewrite of the text under review. Disputed points keep the original wording (the
 // outside review Gary forwarded, 20/12/26), so the rewriter does not pick a side and call it agreed.
@@ -3204,6 +3203,84 @@ const G_FINAL = (src, words, from) => [
   '',
   src ? `Original text, from ${from}'s first message:\n<<<\n${src}\n>>>` : 'Original text: the text the group was asked to review, as given in the group notice or the first messages.',
 ].join('\n');
+// ---------- the mode engine (v0.31.1, Gary 25/12/26) ----------
+// A mode decides how the room runs; a role decides how one member thinks. A mode is a recipe in
+// G_MODES, and what it leaves out comes from G_BASE. The turn loop, the prompts, the call count and
+// the drawing ask the recipe and know no mode by name, so a new mode is a new entry here.
+// checks/group-golden.cjs holds Open and Critic to a recording made before the engine went in.
+//   order(r)        who speaks in round r, in speaking order (member ids)
+//   rounds()        how many rounds a run has
+//   job(member)     the core job this member holds now (a key of G_JOBS), or ''. A core job belongs
+//                   to its mode, and a member that holds one has no optional role meanwhile
+//   roles           the optional roles (keys of G_ROLES) a mode allows members with no core job
+//   sees(member, m) whether the member may read message m yet; a hidden one reaches it once it may
+//   keeps           whether each member carries its own earlier turns from call to call
+//   whole(member)   the reply is a result, or is handed on: never cut, and it keeps its paragraphs
+//   stop(r, said)   after round r: null to go on, or { text, bar } to end the run there and say why
+//   closers()       the calls made once a run is over, in order: [{ key of G_CLOSERS, member }]
+//   key(), line(was), text()   the seat now, the transcript's line when it changes, the download's
+const G_BASE = {
+  roles: [], keeps: true,
+  order: () => gs.members.map((m) => m.id),
+  rounds: () => gs.rounds,
+  job: () => '',
+  sees: () => true,
+  whole: () => false,
+  // All-PASS stop (Gary, 14/12/26): a round in which every AI passed and nobody else spoke ends
+  // the run there, without spending the rounds left.
+  stop: (r, said) => (said.length && said.every((x) => x.kind === 'pass') ? { text: `Every AI passed in round ${r}, so the run stopped there.`, bar: `Every AI passed in round ${r}` } : null),
+  closers: () => (gRewriter() ? [{ key: 'final', member: gRewriter() }] : []),
+};
+const G_MODES = {
+  open: { name: 'Open',
+    key: () => 'open', line: () => 'Mode: Open. Nobody holds the critic seat now.', text: () => 'Open' },
+  critic: { name: 'Critic',
+    order: (r) => {
+      const ms = gs.members, n = ms.length, k = gTurning() ? (r - 1) % n : 0;
+      return ms.map((_, i) => ms[(i + k) % n].id);
+    },
+    job: (member) => (member.id === gCriticId() ? 'critic' : ''),
+    key: () => (gCriticId() ? 'critic:' + gCriticId() : 'open'),
+    line: (was) => {
+      const m = gs.members[gIdx(gCriticId())];
+      if (!m) return G_MODES.open.line();
+      if (!gTurning()) return `Mode: Critic. ${m.name} is the standing critic from here on.`;
+      const names = gRoundOrder().map((x) => gs.members[gIdx(x)].name);
+      const order = `Round ${Math.max(1, gc.round)}: ${names.slice(0, -1).join(', ')}${names.length > 1 ? ', then ' : ''}${names.at(-1)} as critic.`;
+      return was === 'round' ? order : `Mode: Critic. The speaking order turns each round and the last speaker is the critic. ${order}`;
+    },
+    text: () => {
+      const m = gs.members[gIdx(gCriticId())];
+      return m ? `Critic, ${m.name} in the critic seat` + (gIdx(gs.critic) >= 0 ? '' : gs.critic === 'rotate' ? ' (rotates each new topic)' : ' (rotates each round)') : 'Open';
+    } },
+};
+for (const k of Object.keys(G_MODES)) G_MODES[k] = { ...G_BASE, ...G_MODES[k] };
+const gMode = () => G_MODES[gs.mode];
+// Core jobs, one or more per mode, and optional roles, a setting on a member. Both: `text` is the
+// instruction the member gets each turn, `note` a line that goes after it, `tag` its label on
+// screen, `mark` how the AIs and the download see it after the name.
+const G_JOBS = {
+  critic: { tag: 'CRITIC', mark: 'critic', spoke: 'Spoke from the critic seat', holds: 'Holds the critic seat', text: () => gs.criticText,
+    // Nothing new since the previous critic turn: say so, so the critic can pass (Gary, 14/12/26).
+    note: () => {
+      let i = gc.messages.length - 1;
+      while (i >= 0 && !(gc.messages[i].job === 'critic' && (gc.messages[i].kind === 'ai' || gc.messages[i].kind === 'pass'))) i--;
+      const fresh = gc.messages.slice(i + 1).some((x) => x.kind === 'ai' || x.kind === 'human');
+      return fresh ? '' : 'Nobody has made a new claim since the previous critic turn, so reply [pass].';
+    } },
+};
+const G_ROLES = {};
+// What a member is now: its core job, else its optional role where the mode allows it, else ''.
+const gJob = (member) => gMode().job(member) || (member.role in G_ROLES && gMode().roles.includes(member.role) ? member.role : '');
+const gJobDef = (key) => G_JOBS[key] || G_ROLES[key] || null;
+const gMark = (m) => (gJobDef(m.job) ? ` (${gJobDef(m.job).mark})` : '');
+// Calls made once a run is over. `lines` is the whole instruction, `room` the reply room in tokens.
+const G_CLOSERS = {
+  final: { label: 'Final rewrite', doing: 'is writing the final rewrite…', tag: 'FINAL REWRITE', mark: 'final rewrite',
+    spoke: 'The full rewrite of the original text, made once the run ended', does: 'makes the full rewrite of the original text now (1 call)',
+    lines: () => gFinalLines(), room: () => Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) },
+};
+const gCloserDef = (m) => G_CLOSERS[m.final] || G_CLOSERS.final;
 // The default name is plain on purpose (v0.29.2, Gary 24/12/26): every member's prompt carries the
 // group name, and a colourful one turns up in the replies.
 const G_DEFAULT = {
@@ -3240,12 +3317,12 @@ const gNotice = () => $('gnote-text').value.trim();
 
 // The chat itself, in page memory only.
 const gc = { gen: 0, status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, ctl: null, skipped: new Map(), allOut: false,
-  modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: false };
+  modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [] };
 // Rotate (Critic mode): the seat moves on with each new topic, that is each change of the group
 // notice and each New chat. The count lives in page memory only.
 let gTopic = 0;
 let gSeq = 0, gLooping = false, gReady = false, gsOpen = false, gOpenId = null;
-const gRt = new Map(); // member id -> { history, started, lastSeen, known }
+const gRt = new Map(); // member id -> { history, started, lastSeen, known, held }
 const gHas = () => gc.messages.some((m) => m.kind !== 'round');
 const gIdx = (id) => gs.members.findIndex((m) => m.id === id);
 const gRewriter = () => gs.members[gIdx(gs.rewrite)] || null;
@@ -3255,14 +3332,10 @@ const gSlot = (id) => { const i = gIdx(id); return i < 0 ? 'x' : String(i + 1); 
 // last speaker is the critic. Round 1: A B C D E, E criticises; round 2: B C D E A, A criticises.
 // So a different AI opens each round, and two critic turns never come back to back.
 const gTurning = () => gs.mode === 'critic' && gs.critic !== 'rotate' && gIdx(gs.critic) < 0;
-function gOrderIds(r) {
-  const ms = gs.members, n = ms.length, k = gTurning() ? (r - 1) % n : 0;
-  return ms.map((_, i) => ms[(i + k) % n].id);
-}
 // This round's order: fixed when the round starts, so a change in Set up waits for the next round.
 function gRoundOrder() {
   const r = Math.max(1, gc.round);
-  return (gc.orderRound === r ? gc.order : gOrderIds(r)).filter((id) => gIdx(id) >= 0);
+  return (gc.orderRound === r ? gc.order : gMode().order(r)).filter((id) => gIdx(id) >= 0);
 }
 function gCriticId() {
   if (gs.mode !== 'critic' || !gs.members.length) return null;
@@ -3272,28 +3345,19 @@ function gCriticId() {
   const n = gs.members.length;
   return gs.members[(n - 1 + gTopic) % n].id;
 }
-// Per-seat instructions, read every turn (Critic now; built so later modes can add their own).
-function gRole(member) { return member.id === gCriticId() ? gs.criticText : ''; }
 // Each switch of mode or critic goes in the transcript, so a download shows which rules each
 // part ran under. The AIs are told too. A chat that starts and stays Open shows no line.
 function gModeCheck() {
   const n = gNotice();
   if (gc.lastNotice !== null && n !== gc.lastNotice && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++;
   gc.lastNotice = n;
-  const id = gCriticId(), key = id ? 'critic:' + id : 'open';
+  const mode = gMode(), key = mode.key();
   if (key === gc.modeKey) return;
   const first = !gc.modeKey;
   gc.modeKey = key;
-  if (first && !id) return;
-  const m = id && gs.members.find((x) => x.id === id);
-  const perRound = id && gTurning();
-  const was = gc.lastMode; gc.lastMode = perRound ? 'round' : id ? 'critic' : 'open';
-  const names = gRoundOrder().map((x) => gs.members[gIdx(x)].name);
-  const order = `Round ${Math.max(1, gc.round)}: ${names.slice(0, -1).join(', ')}${names.length > 1 ? ', then ' : ''}${names.at(-1)} as critic.`;
-  gAdd({ kind: 'system', forAI: true, mode: true, text: !id ? 'Mode: Open. Nobody holds the critic seat now.'
-    : !perRound ? `Mode: Critic. ${m.name} is the standing critic from here on.`
-    : was === 'round' ? order
-    : `Mode: Critic. The speaking order turns each round and the last speaker is the critic. ${order}` });
+  if (first && key === 'open') return;
+  const was = gc.lastMode; gc.lastMode = key === 'open' ? 'open' : gTurning() ? 'round' : gs.mode;
+  gAdd({ kind: 'system', forAI: true, mode: true, text: mode.line(was) });
 }
 function gAdd(m) { m.id = ++gSeq; m.ts = Date.now(); m.round = gc.round; gc.messages.push(m); gRender(); return m; }
 
@@ -3341,19 +3405,23 @@ function gLine(m) {
   const att = m.atts && m.atts.length ? `${m.text ? ' ' : ''}[attached: ${m.atts.map((a) => a.name).join(', ')}]` : '';
   const made = m.imgs && m.imgs.length ? `${m.text ? ' ' : ''}[posted ${m.imgs.length === 1 ? 'an image' : m.imgs.length + ' images'}]` : '';
   const cut = partsLine(m.videos) ? ` [${partsLine(m.videos)}]` : '';
-  return m.name + (m.critic ? ' (critic)' : '') + (m.final ? ' (final rewrite)' : '') + ': ' + m.text + att + made + cut;
+  return m.name + gMark(m) + (m.final ? ` (${gCloserDef(m).mark})` : '') + ': ' + m.text + att + made + cut;
 }
-function gVisible(member, from) {
-  return gc.messages.slice(from).filter((m) => (m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI));
+// What a member has not read yet: `now` it may read this turn, `held` the mode keeps from it for
+// the time being. Its own messages are in its history already.
+function gUnread(member, rt) {
+  const now = [], held = [];
+  for (const m of [...(rt.held || []), ...gc.messages.slice(rt.lastSeen)]) {
+    if (!((m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI))) continue;
+    (gMode().sees(member, m) ? now : held).push(m);
+  }
+  return { now, held };
 }
 function gRoleLines(member) {
-  const r = gRole(member);
-  if (!r) return [];
-  // Nothing new since the previous critic turn: say so, so the critic can pass (Gary, 14/12/26).
-  let i = gc.messages.length - 1;
-  while (i >= 0 && !(gc.messages[i].critic && (gc.messages[i].kind === 'ai' || gc.messages[i].kind === 'pass'))) i--;
-  const fresh = gc.messages.slice(i + 1).some((x) => x.kind === 'ai' || x.kind === 'human');
-  return ['Your role in this group: ' + r, ...(fresh ? [] : ['Nobody has made a new claim since the previous critic turn, so reply [pass].']), ''];
+  const d = gJobDef(gJob(member));
+  if (!d) return [];
+  const note = d.note ? d.note(member) : '';
+  return ['Your role in this group: ' + d.text(member), ...(note ? [note] : []), ''];
 }
 // Word guide (Gary, 14/12/26, v0.20.0): the AIs are asked for words, not characters, so no paid
 // reasoning goes on counting; Max characters stays as the hard cut. 1,200 characters = 150 words.
@@ -3368,10 +3436,11 @@ function gFinalLines() {
   const src = gSource(), words = src ? src.split(/\s+/).filter(Boolean).length : 0;
   return [G_FINAL(src, words, gs.humanName)];
 }
-function gPrompt(member, rt, final = false) {
+// `unread` is what gUnread gave for this turn; `closer` is the closing call being made, if it is one.
+function gPrompt(member, rt, unread, closer = null) {
   const now = gSnapshot(member), max = gs.maxChars;
   if (!rt.started) {
-    const history = gCap(gVisible(member, 0));
+    const history = gCap(unread);
     return [
       `This is a group chat called "${now.groupName}".`,
       `You are the member "${member.name}".` + (member.persona ? ` Your persona: ${member.persona}` : ''),
@@ -3384,7 +3453,7 @@ function gPrompt(member, rt, final = false) {
       '',
       history.length ? 'Messages in the group so far:\n' + history.join('\n') : 'Nobody has said anything yet.',
       '',
-      ...(final ? gFinalLines() : [...gRoleLines(member), 'It is your turn to speak.']),
+      ...(closer ? closer.lines(member) : [...gRoleLines(member), 'It is your turn to speak.']),
     ].join('\n');
   }
   const k = rt.known || {};
@@ -3396,22 +3465,22 @@ function gPrompt(member, rt, final = false) {
   if (k.persona !== now.persona) notes.push(`[System] Your persona is now: ${now.persona || '(none)'}`);
   if (k.others !== now.others && !(gc.humanJoined && (k.others ? k.others + ', ' : '') + gs.humanName + ' (a real person)' === now.others))
     notes.push(`[System] The other members are now: ${now.others || '(nobody else)'}.`);
-  const fresh = gCap(gVisible(member, rt.lastSeen));
+  const fresh = gCap(unread);
   return [
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
     '',
-    ...(final ? gFinalLines() : [...gRoleLines(member), `Your turn. Aim for about ${gWords()} words; reply [pass] if you have nothing to say.`]),
+    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn. Aim for about ${gWords()} words; reply [pass] if you have nothing to say.`]),
   ].join('\n');
 }
 // Gary's attachments go to each member once, with the turn in which it first sees them: photos
 // and PDFs to a member that can see them (within the call size), text files as text.
-function gAttach(member, from) {
+function gAttach(member, unread) {
   const t = takes(member.prov, member.model);
   let budget = MAX_CALL_DATA;
   const parts = [], extra = [], vids = [];
   let nv = 0;
-  for (const m of gVisible(member, from)) {
+  for (const m of unread) {
     for (const v of m.videos || []) {
       if (!watches(member.prov)) extra.push(`[${m.name} shared the YouTube link ${v.url}. You cannot watch videos here (only Gemini can): do not describe what it shows as if you had seen it.]`);
       else if (gBadVid.has(v.id) || v.bad) extra.push(`[${m.name} shared ${v.url}, which Gemini could not watch.]`);
@@ -3446,7 +3515,8 @@ function gClean(raw, member) {
   return { text: t };
 }
 
-// The final rewrite keeps its paragraphs and is never cut at Max characters.
+// A result (the final rewrite, or a turn its mode calls whole) keeps its paragraphs and is never
+// cut at Max characters.
 function gCleanFinal(raw, member) {
   let t = String(raw || '').replace(/\[\s*pass\s*\]/gi, '').trim();
   t = t.replace(new RegExp('^(?:' + member.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\s*[：:]\\s*'), '');
@@ -3507,20 +3577,21 @@ async function gCall(member, messages, room = G_TOKENS) {
     if (gc.ctl === ctl) gc.ctl = null;
   }
 }
-async function gSpeak(member, final = false) {
-  const rt = gRt.get(member.id) || { history: [], started: false, lastSeen: 0, known: null };
+async function gSpeak(member, closer = null) {
+  const rt = (gMode().keeps && gRt.get(member.id)) || { history: [], started: false, lastSeen: 0, known: null, held: [] };
   gRt.set(member.id, rt);
-  const prompt = gPrompt(member, rt, final);
+  const { now: unread, held } = gUnread(member, rt);
+  const whole = !!closer || gMode().whole(member);
+  const prompt = gPrompt(member, rt, unread, closer);
   const seenUpTo = gc.messages.length;
-  const kept = gVisible(member, rt.started ? rt.lastSeen : 0).filter(gKeep);
+  const kept = unread.filter(gKeep);
   const known = gSnapshot(member);
-  const { parts, extra, vids } = gAttach(member, rt.started ? rt.lastSeen : 0);
+  const { parts, extra, vids } = gAttach(member, unread);
   const text = [prompt, ...extra].join('\n\n');
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   let r;
-  // A rewrite needs room for the whole text, whatever Max characters says.
-  const room = final ? Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) : G_TOKENS;
-  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], room); } catch (err) {
+  // A closing call may need more room than a chat message (a rewrite: the whole text).
+  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : G_TOKENS); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
     if (vs.length && err.kind === 'video_unavailable') {
@@ -3535,8 +3606,8 @@ async function gSpeak(member, final = false) {
   const n = r.imgs.length;
   rt.history.push({ role: 'user', content: prompt, human: kept.some((m) => m.kind === 'human'), own: kept.reduce((n, m) => n + gLine(m).length, 0) }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
-  rt.started = true; rt.lastSeen = seenUpTo; rt.known = known;
-  let c = final ? gCleanFinal(r.text, member) : gClean(r.text, member);
+  rt.started = true; rt.lastSeen = seenUpTo; rt.known = known; rt.held = held;
+  let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member);
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
   return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', ') };
 }
@@ -3551,17 +3622,15 @@ async function gLoop() {
       const members = gs.members;
       if (!members.length) { gc.status = 'paused'; gAdd({ kind: 'system', text: 'There are no AI members in the group. Add one in Set up.' }); break; }
       if (gc.round > gc.endRound) { await gFinal(); if (gc.gen === gen0) gc.status = 'finished'; break; }
-      if (gc.orderRound !== gc.round) { gc.order = gOrderIds(gc.round); gc.orderRound = gc.round; }
+      if (gc.orderRound !== gc.round) { gc.order = gMode().order(gc.round); gc.orderRound = gc.round; }
       if (gc.turn >= gc.order.length) {
-        // All-PASS stop (Gary, 14/12/26): a round in which every AI passed and nobody else spoke
-        // ends the run there, without spending the rounds left.
         const said = gc.messages.filter((x) => x.round === gc.round && (x.kind === 'ai' || x.kind === 'human' || x.kind === 'pass' || x.kind === 'error'));
-        const allPass = said.length > 0 && said.every((x) => x.kind === 'pass');
+        const stop = gMode().stop(gc.round, said);
         gc.turn = 0; gc.round++;
-        if (allPass && gc.round <= gc.endRound) {
+        if (stop && gc.round <= gc.endRound) {
           const left = gc.endRound - gc.round + 1;
-          gc.allPassed = gc.round - 1; gc.endRound = gc.round - 1; gc.status = 'finished';
-          gAdd({ kind: 'system', text: `Every AI passed in round ${gc.round - 1}, so the run stopped there. ${left} round${left === 1 ? '' : 's'} not spent.` });
+          gc.stopBar = stop.bar; gc.endRound = gc.round - 1; gc.status = 'finished';
+          gAdd({ kind: 'system', text: `${stop.text} ${left} round${left === 1 ? '' : 's'} not spent.` });
           gc.status = 'running'; await gFinal(); if (gc.gen === gen0) gc.status = 'finished';
           break;
         }
@@ -3582,7 +3651,7 @@ async function gLoop() {
       }
       if (gc.lastDiv !== gc.round) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
       gModeCheck();
-      const gen = gc.gen, slot = gSlot(m.id), critic = m.id === gCriticId();
+      const gen = gc.gen, slot = gSlot(m.id), job = gJob(m);
       gc.typing = m.id; gRender();
       gc.burst++; gSession.calls++;
       let r;
@@ -3590,7 +3659,7 @@ async function gLoop() {
       if (gen !== gc.gen) break; // New chat was pressed meanwhile
       gc.typing = null;
       if (r.kind === 'aborted') break;
-      const base = { senderId: m.id, name: m.name, prov: m.prov, model: m.model, slot, critic };
+      const base = { senderId: m.id, name: m.name, prov: m.prov, model: m.model, slot, job };
       if (r.err) {
         let kind = r.kind;
         if (kind === 'free_quota' && /\blimit: 0\b/.test(r.err.message || '')) kind = 'not_free';
@@ -3623,30 +3692,42 @@ async function gLoop() {
     if (gc.status === 'running' && !gc.held) setTimeout(gLoop, 0);
   }
 }
-// Final rewrite (v0.29.0): one extra call by the chosen member once a run ends. If it cannot be
-// made (the call cap, the member sitting out), the bar says so and Final rewrite makes it later.
-async function gFinal() {
-  const m = gRewriter();
-  if (!m || !gc.finalDue) return;
-  gc.finalDue = false; gc.finalNote = '';
-  if (gc.skipped.has(m.id)) { gc.finalNote = `Final rewrite not made: ${m.name} sat out (${gc.skipped.get(m.id)}). Press Final rewrite once that is fixed.`; return; }
-  if (gc.burst >= gc.burstCap) { gc.finalNote = `Final rewrite not made: this send reached its cap of ${gc.burstCap} call${gc.burstCap === 1 ? '' : 's'}. Press Final rewrite to make it now.`; return; }
+// The mode's closing calls, once a run is over (v0.29.0: the final rewrite). One that cannot be made
+// (the call cap, the member sitting out) is named in the bar, and its button makes it later.
+async function gFinal(only = null) {
+  if (!gc.finalDue) return;
+  const steps = gMode().closers().filter((c) => !only || only.includes(c.key));
+  if (!steps.length) return;
+  gc.finalDue = false; gc.finalNote = ''; gc.missed = [];
+  const gen = gc.gen, notes = [];
+  for (const { key, member } of steps) {
+    const note = await gClose(key, member);
+    if (gen !== gc.gen) return; // New chat was pressed meanwhile
+    if (note) { notes.push(note); gc.missed.push(key); }
+  }
+  gc.finalNote = notes.join(' ');
+}
+// Makes one closing call. Returns '' when it was made, else the bar's note.
+async function gClose(key, m) {
+  const d = G_CLOSERS[key], what = d.label.toLowerCase();
+  if (gc.skipped.has(m.id)) return `${d.label} not made: ${m.name} sat out (${gc.skipped.get(m.id)}). Press ${d.label} once that is fixed.`;
+  if (gc.burst >= gc.burstCap) return `${d.label} not made: this send reached its cap of ${gc.burstCap} call${gc.burstCap === 1 ? '' : 's'}. Press ${d.label} to make it now.`;
   const gen = gc.gen, slot = gSlot(m.id), endRound = gc.endRound;
-  gc.typing = m.id; gc.finalNow = true; gRender();
+  gc.typing = m.id; gc.finalNow = key; gRender();
   gc.burst++; gSession.calls++;
   let r;
-  try { r = await gSpeak(m, true); } catch (e) { r = { err: e, kind: e.kind || 'offline' }; }
-  if (gen !== gc.gen) return; // New chat was pressed meanwhile
-  gc.typing = null; gc.finalNow = false;
-  const base = { senderId: m.id, name: m.name, prov: m.prov, model: m.model, slot, critic: false, final: true };
-  let msg;
-  if (r.kind === 'aborted') gc.finalNote = 'Final rewrite stopped. Press Final rewrite to make it again.';
+  try { r = await gSpeak(m, d); } catch (e) { r = { err: e, kind: e.kind || 'offline' }; }
+  if (gen !== gc.gen) return ''; // New chat was pressed meanwhile
+  gc.typing = null; gc.finalNow = '';
+  const base = { senderId: m.id, name: m.name, prov: m.prov, model: m.model, slot, job: '', final: key };
+  let msg, note = '';
+  if (r.kind === 'aborted') note = `${d.label} stopped. Press ${d.label} to make it again.`;
   else if (r.err) {
-    msg = gAdd({ kind: 'error', ...base, text: 'final rewrite failed. ' + explain(r.kind, m.prov, m.model) + (r.err.partHint || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
-    gc.finalNote = 'Final rewrite failed. Press Final rewrite to try again.';
+    msg = gAdd({ kind: 'error', ...base, text: `${what} failed. ` + explain(r.kind, m.prov, m.model) + (r.err.partHint || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
+    note = `${d.label} failed. Press ${d.label} to try again.`;
   } else if (r.pass) {
-    msg = gAdd({ kind: 'error', ...base, text: 'the final rewrite came back empty.', usage: r.usage });
-    gc.finalNote = 'Final rewrite came back empty. Press Final rewrite to try again.';
+    msg = gAdd({ kind: 'error', ...base, text: `the ${what} came back empty.`, usage: r.usage });
+    note = `${d.label} came back empty. Press ${d.label} to try again.`;
   } else {
     const imgs = [];
     const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
@@ -3656,14 +3737,21 @@ async function gFinal() {
   if (msg) { msg.round = endRound; gRender(); }
   if (r.usage) { loadMonth(); gSession.use.push(...useParts(m.model, r.usage)); }
   renderChips();
+  return note;
 }
-// The Final rewrite button: makes (or remakes) the rewrite after a finished run, as one send.
+// What the closing button makes: the calls still missing, else the last one again.
+function gCloseNext() {
+  const all = gMode().closers(), miss = all.filter((c) => gc.missed.includes(c.key));
+  return miss.length ? miss : all.slice(-1);
+}
+// The closing button (Final rewrite): makes, or remakes, the call after a finished run, as one send.
 async function gFinalNow() {
-  if (gc.status !== 'finished' || gLooping || !gRewriter()) return;
+  const next = gCloseNext();
+  if (gc.status !== 'finished' || gLooping || !next.length) return;
   if (gs.callCap < 1) return;
   gc.burst = 0; gc.burstCap = gs.callCap; gc.blocked = ''; gc.finalDue = true;
   gLooping = true;
-  try { await gFinal(); } finally { gLooping = false; gc.typing = null; gc.finalNow = false; gRender(); }
+  try { await gFinal(next.map((c) => c.key)); } finally { gLooping = false; gc.typing = null; gc.finalNow = ''; gRender(); }
 }
 // The group screen's draft: the message box and tray while on it, the saved draft while away.
 function gTypingHold() {
@@ -3681,18 +3769,18 @@ function gBurst(kind) {
   const n = gs.members.length;
   if (!n) return 0;
   if ($('gstep').checked) return 1;
-  const f = gRewriter() ? 1 : 0; // the final rewrite's extra call, when the send reaches the end of the run
+  const f = gMode().closers().length; // the closing calls, when the send reaches the end of the run
   if ($('gstepr').checked) {
-    const last = gc.status === 'idle' ? gs.rounds === 1 : gc.status === 'finished' ? kind === 'send' || gMore() === 1 : gc.round >= gc.endRound;
+    const last = gc.status === 'idle' ? gMode().rounds() === 1 : gc.status === 'finished' ? kind === 'send' || gMore() === 1 : gc.round >= gc.endRound;
     return (gc.status === 'paused' && gc.turn > 0 ? Math.max(0, gc.order.length - gc.turn) : n) + (last ? f : 0); // to the end of this round
   }
-  if (kind === 'send') return (gc.status === 'idle' ? n * gs.rounds : n) + f; // a first message starts the full run (v0.26.2)
+  if (kind === 'send') return (gc.status === 'idle' ? n * gMode().rounds() : n) + f; // a first message starts the full run (v0.26.2)
   if (gc.status === 'paused') return Math.max(0, gc.order.length - gc.turn) + Math.max(0, gc.endRound - gc.round) * n + f;
-  return n * (gc.status === 'finished' ? gMore() : gs.rounds) + f;
+  return n * (gc.status === 'finished' ? gMore() : gMode().rounds()) + f;
 }
 // Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
 // goes on only to that total; once the total is reached, another full set.
-function gMore() { return gc.endRound > 0 && gc.endRound < gs.rounds ? gs.rounds - gc.endRound : gs.rounds; }
+function gMore() { return gc.endRound > 0 && gc.endRound < gMode().rounds() ? gMode().rounds() - gc.endRound : gMode().rounds(); }
 // True when the action may go; otherwise the bar says why and nothing is called.
 function gCapOk(kind) {
   const c = gBurst(kind);
@@ -3713,9 +3801,9 @@ function gSessionText() {
 function gStart() {
   if (!gs.members.length) { gOpenSetup(true); return; }
   if (!gCapOk('run')) return;
-  gc.held = false; gc.allPassed = 0; gc.stepped = null; gc.roundPaused = 0;
+  gc.held = false; gc.stopBar = ''; gc.stepped = null; gc.roundPaused = 0;
   if (gc.status !== 'paused') { gc.finalDue = true; gc.finalNote = ''; }
-  if (gc.status === 'idle') { gc.round = 1; gc.turn = 0; gc.endRound = gs.rounds; gc.status = 'running'; }
+  if (gc.status === 'idle') { gc.round = 1; gc.turn = 0; gc.endRound = gMode().rounds(); gc.status = 'running'; }
   else if (gc.status === 'paused') { gc.skipped.clear(); gc.allOut = false; gc.status = 'running'; }
   else if (gc.status === 'finished') { gc.skipped.clear(); gc.endRound = gc.round - 1 + gMore(); gc.status = 'running'; }
   gLoop(); gRender();
@@ -3725,7 +3813,11 @@ function gEnd() {
   if (gc.status !== 'paused' || gc.typing) return;
   if (gc.turn > 0) { gc.round++; gc.turn = 0; } // a round cut short still counts as run
   gc.endRound = Math.max(1, gc.round - 1); gc.status = 'finished'; gc.stepped = null; gc.roundPaused = 0; gc.allOut = false; gc.blocked = '';
-  if (gc.finalDue && gRewriter()) gc.finalNote = 'Stopped before the final rewrite. Press Final rewrite to make it.';
+  if (gc.finalDue) {
+    const steps = gMode().closers();
+    gc.missed = steps.map((c) => c.key);
+    gc.finalNote = steps.map((c) => G_CLOSERS[c.key].label).map((l) => `Stopped before the ${l.toLowerCase()}. Press ${l} to make it.`).join(' ');
+  }
   gc.finalDue = false;
   gRender();
 }
@@ -3736,7 +3828,7 @@ function gNew() {
   for (const m of gc.messages) { for (const a of m.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(m); }
   gRt.clear(); gBadVid.clear();
   if (gHas() && gs.mode === 'critic' && gs.critic === 'rotate') gTopic++; // a New chat is a new topic
-  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: false });
+  Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, stopBar: '', order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: '', missed: [] });
   gc.skipped.clear();
   $('glog').innerHTML = '';
   if (screen === 'group') { vidParts.clear(); pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
@@ -3760,8 +3852,8 @@ function gSend() {
   gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: takeVids(text) });
   renderVidbar();
   gToBottom();
-  if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gs.rounds; gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
-  else if (gc.status === 'finished') { gc.allPassed = 0; gc.endRound = gc.round; gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
+  if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gMode().rounds(); gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
+  else if (gc.status === 'finished') { gc.stopBar = ''; gc.endRound = gc.round; gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
   gUnhold();
   gRender();
 }
@@ -3806,8 +3898,9 @@ function gMsgEl(m) {
     d.className = 'gmsg ' + pv(m.prov);
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
-    if (m.critic) d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag" title="Spoke from the critic seat">CRITIC</span>');
-    if (m.final) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag final-tag" title="The full rewrite of the original text, made once the run ended">FINAL REWRITE</span>'); }
+    const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
+    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag" title="${escHtml(jd.spoke)}">${escHtml(jd.tag)}</span>`);
+    if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag)}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
@@ -3881,11 +3974,11 @@ function gRenderBar() {
   const what = [];
   let round, btn;
   const calls = (k) => { const c = gBurst(k); return `up to ${c} call${c === 1 ? '' : 's'}`; };
-  const fm = gRewriter();
-  if (st === 'idle') { round = 'Not started'; what.push(`${gs.members.length} AI${gs.members.length === 1 ? '' : 's'} · ${gs.rounds} rounds · ${calls('run')}` + (gs.mode === 'critic' ? ' · Critic mode' : '') + (fm ? ` · final rewrite by ${fm.name}` : '')); btn = 'Start'; }
+  const mode = gMode(), next = gCloseNext(), nd = next.length ? G_CLOSERS[next[0].key] : null, doing = G_CLOSERS[gc.finalNow];
+  if (st === 'idle') { round = 'Not started'; what.push(`${gs.members.length} AI${gs.members.length === 1 ? '' : 's'} · ${mode.rounds()} rounds · ${calls('run')}` + (gs.mode === 'open' ? '' : ` · ${mode.name} mode`) + mode.closers().map((c) => ` · ${G_CLOSERS[c.key].label.toLowerCase()} by ${c.member.name}`).join('')); btn = 'Start'; }
   else if (st === 'running') {
-    round = gc.finalNow ? 'Final rewrite' : `Round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Pause';
-    if (tm) what.push(gc.finalNow ? `${tm.name} is writing the final rewrite…` : `${tm.name} is typing…`);
+    round = doing ? doing.label : `Round ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`; btn = 'Pause';
+    if (tm) what.push(doing ? `${tm.name} ${doing.doing}` : `${tm.name} is typing…`);
     if (gc.held) what.push('Waiting while you type. Send or clear the box to go on.');
     else if (tm && gTypingHold()) what.push('The next turn waits while you type.');
   }
@@ -3898,8 +3991,8 @@ function gRenderBar() {
     if (!tm && !gc.allOut) what.push(`Resume: ${calls('run')}`);
   } else {
     round = `Finished · ${gc.endRound} round${gc.endRound === 1 ? '' : 's'}`;
-    if (tm && gc.finalNow) what.push(`${tm.name} is writing the final rewrite…`);
-    if (gc.allPassed) what.push(`Every AI passed in round ${gc.allPassed}`);
+    if (tm && doing) what.push(`${tm.name} ${doing.doing}`);
+    if (gc.stopBar) what.push(gc.stopBar);
     what.push(`Next: ${calls('run')}`);
     const mr = gMore(); btn = `${mr} more round${mr === 1 ? '' : 's'}`; }
   if (!gc.allOut) what.push(...gSkipText());
@@ -3912,8 +4005,9 @@ function gRenderBar() {
   $('gbar-btn').textContent = btn;
   $('gbar-btn').disabled = st === 'idle' && !gs.members.length;
   $('gbar-end').hidden = !(st === 'paused' && !tm);
-  $('gbar-final').hidden = !(st === 'finished' && fm && !tm);
-  $('gbar-final').title = fm ? `${fm.name} makes the full rewrite of the original text now (1 call)` : '';
+  $('gbar-final').hidden = !(st === 'finished' && nd && !tm);
+  if (nd) $('gbar-final').textContent = nd.label;
+  $('gbar-final').title = nd ? `${next[0].member.name} ${nd.does}` : '';
   $('gbar').classList.toggle('final-missed', !!(gc.finalNote && st === 'finished'));
 }
 $('gbar-btn').addEventListener('click', () => { if (gc.status === 'running') gPause(); else gStart(); });
@@ -3924,13 +4018,15 @@ function gChipWarn(m) {
   const credit = why === 'out of credit' || isBroke(m.prov, m.model);
   return why || credit ? `<span class="chip-warn"><span class="dot" aria-hidden="true"></span>${credit ? 'Out of credit' : 'Skipped'}</span>` : '';
 }
+// The label of the job or role a member holds now, for its chip.
+function gJobTag(m) { const d = gJobDef(gJob(m)); return d ? `<span class="crit-tag" title="${escHtml(d.holds)}">${escHtml(d.tag)}</span>` : ''; }
 function gRenderRow2() {
   $('gname-show').textContent = gs.groupName; $('gname-show').title = gs.groupName;
   $('gchips').innerHTML = gs.members.map((m, i) => `<button type="button" class="gchip m${i + 1} ${pv(m.prov)}" data-id="${escHtml(m.id)}" title="${escHtml(m.name + ', ' + m.model)}" aria-controls="gsetup" aria-expanded="${gsOpen && gOpenId === m.id}">` +
-    `${gTileHtml(m)}<span class="chip-name">${escHtml(m.name)}</span>${m.id === gCriticId() ? '<span class="crit-tag" title="Holds the critic seat">CRITIC</span>' : ''}<span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
+    `${gTileHtml(m)}<span class="chip-name">${escHtml(m.name)}</span>${gJobTag(m)}<span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
   $('gcount').textContent = `${gs.members.length} of ${G_MAX} AIs`;
   $('grow2').classList.toggle('many', gs.members.length > 4); // more than 4 AIs: chips drop the model id (it shows on hover)
-  $('gread').textContent = `${gs.rounds} rounds · about ${gWords()} words · ${gs.callCap} calls max` + (gRewriter() ? ' · final rewrite' : '');
+  $('gread').textContent = `${gMode().rounds()} rounds · about ${gWords()} words · ${gs.callCap} calls max` + gMode().closers().map((c) => ' · ' + G_CLOSERS[c.key].label.toLowerCase()).join('');
   if (document.activeElement !== $('gmode')) $('gmode').value = gs.mode;
   $('gtiles').innerHTML = gs.members.map((m) => gTileHtml(m)).join('') + CHEVRON;
   $('gtiles').setAttribute('aria-label', `Members: ${gs.members.map((m) => m.name).join(', ') || 'none'}. Tap to set up the group`);
@@ -4125,10 +4221,6 @@ $('g-critic-text').addEventListener('input', () => { gs.criticText = $('g-critic
 $('g-critic-reset').addEventListener('click', () => { gs.criticText = G_CRITIC; $('g-critic-text').value = G_CRITIC; gSave(); $('g-critic-reset').disabled = true; });
 
 // ---------- Download chat: the group transcript as Markdown, in the format server.js wrote ----------
-function gModeText() {
-  const id = gCriticId(), m = id && gs.members.find((x) => x.id === id);
-  return m ? `Critic, ${m.name} in the critic seat` + (gIdx(gs.critic) >= 0 ? '' : gs.critic === 'rotate' ? ' (rotates each new topic)' : ' (rotates each round)') : 'Open';
-}
 function gMarkdown(now = new Date()) {
   const dmy = (d) => `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${String(d.getFullYear()).slice(2)}`;
   const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
@@ -4152,8 +4244,8 @@ function gMarkdown(now = new Date()) {
     `- **Members:** ${gs.members.map(label).join('; ')}`,
     `- **You:** ${gs.humanName}${gc.humanJoined ? ' (spoke in the chat)' : ' (watched only)'}`,
     `- **Max characters per message:** ${gs.maxChars}`,
-    `- **Mode now:** ${gModeText()}`,
-    ...(gs.mode === 'critic' || gc.messages.some((m) => m.critic) ? [`- **Critic instructions:** ${gs.criticText.replace(/\s*\n\s*/g, ' ')}`] : []),
+    `- **Mode now:** ${gMode().text()}`,
+    ...(gs.mode === 'critic' || gc.messages.some((m) => m.job === 'critic') ? [`- **Critic instructions:** ${gs.criticText.replace(/\s*\n\s*/g, ' ')}`] : []),
     ...(gRewriter() ? [`- **Final rewrite by:** ${gRewriter().name}`] : []),
     `- **Rounds:** ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`,
     '',
@@ -4164,8 +4256,8 @@ function gMarkdown(now = new Date()) {
     const t = hm(new Date(m.ts));
     const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
-    if (m.kind === 'ai' && m.final) lines.push(`**${t} ${m.name} (final rewrite):**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
-    else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${m.critic ? ' (critic)' : ''}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
+    if (m.kind === 'ai' && m.final) lines.push(`**${t} ${m.name} (${gCloserDef(m).mark}):**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
+    else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}${partsLine(m.videos) ? ` _(${partsLine(m.videos)})_` : ''}`, '');
     else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*${extra ? ` _(${extra})_` : ''}`, '');
     else if (m.kind === 'error') lines.push(`*${t} ${m.name} couldn't reply: ${m.text}*`, '');
@@ -4182,7 +4274,7 @@ function gDownload() {
 function gPdf() {
   if (!gHas()) return;
   const now = new Date();
-  const out = [`<h1>${escHtml(gs.groupName)}</h1><p class="sub">Group chat, saved ${escHtml(when(now))} · ${escHtml(gs.members.map((m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model})`).join(', '))} · Mode now: ${escHtml(gModeText())}</p>`];
+  const out = [`<h1>${escHtml(gs.groupName)}</h1><p class="sub">Group chat, saved ${escHtml(when(now))} · ${escHtml(gs.members.map((m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model})`).join(', '))} · Mode now: ${escHtml(gMode().text())}</p>`];
   if (gNotice()) out.push(`<div class="box"><b>Group notice</b>${escHtml(gNotice())}</div>`);
   for (const m of gc.messages) {
     const t = hhmm(m.ts);
@@ -4196,7 +4288,7 @@ function gPdf() {
     }
     const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
-      out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${m.critic ? ' (critic)' : ''}${m.final ? ' (final rewrite)' : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
+      out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${escHtml(gMark(m))}${m.final ? ` (${escHtml(gCloserDef(m).mark)})` : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
         printThink(m) + (m.text ? `<div class="text gtext">${escHtml(m.text)}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
       continue;
     }
