@@ -482,6 +482,7 @@ const shots = process.env.SHOTS;
   reply = judge('WINNER: FOR');
   await page.setInputFiles('#pick-file', { name: 'facts.txt', mimeType: 'text/plain', buffer: Buffer.from('Tea has caffeine') });
   await page.waitForFunction(() => pending.length === 1);
+  await toss(true); // the FOR team opens, so the first call goes to an AI that cannot watch the video
   await page.fill('#input', 'Tea beats coffee https://www.youtube.com/watch?v=abcdefghijk'); await page.evaluate(() => { $('gstepr').checked = true; });
   await page.click('#send'); await settle();
   await page.evaluate(() => { $('gstepr').checked = false; });
@@ -536,7 +537,7 @@ const shots = process.env.SHOTS;
   assert.equal(who(), 'abc');
   for (const c of calls) {
     assert.equal(seen(c), '', 'nobody sees another reason in the round');
-    assert.match(lastOf(c), /Host: Move the plant to flow by June/);
+    assert.match(lastOf(c), /\nTopic: Move the plant to flow by June/);
     assert.match(lastOf(c), /Your role in this group: pre-mortem\. It is six months from now and the plan has failed badly\./);
     assert.doesNotMatch(lastOf(c).replace('Do not reply [pass].', ''), /\[pass\]/);
     assert.doesNotMatch(lastOf(c), /Devil's advocate/);
@@ -561,7 +562,7 @@ const shots = process.env.SHOTS;
   assert.equal(calls.length, 1); assert.equal(await page.$eval('#gmode option[value="open"]', (o) => o.disabled), true, 'no switching halfway, which would break the blind');
   await page.evaluate(() => { $('gstep').checked = false; });
   await page.fill('#input', 'the lab is in Tuas'); await page.click('#send'); await go();
-  assert.equal(calls.length, 3); assert.match(lastOf(calls[1]), /Host: the lab is in Tuas/); assert.equal(seen(calls[2]), '');
+  assert.equal(calls.length, 3); assert.match(lastOf(calls[1]), /Added to the topic: the lab is in Tuas/); assert.equal(seen(calls[2]), '');
   await page.click('#newchat'); await page.click('#gsetup-btn'); await member(0);
   assert.equal(await page.isDisabled('.f-role'), true); assert.match(await text('.gs-rolenote'), /^Every AI already has a job in Pre-mortem mode, so there are no roles\./);
   assert.equal(await page.isHidden('#g-options-wrap'), true); assert.equal(await text('#g-modebox-head'), 'PRE-MORTEM');
@@ -657,7 +658,7 @@ const shots = process.env.SHOTS;
   assert.deepEqual(calls.map(has), ['', '1', '2', '2'], 'each sees only the latest version');
   assert.match(allOf(calls[3]), /F \(fact-checker, no web search\): notes 3/); assert.match(lastOf(calls[3]), /The Fact-checker's notes on it are above too/);
   for (const c of calls) {
-    assert.equal(c.messages.length, 1, 'nobody carries its own earlier turns'); assert.match(lastOf(c), /Host: Write a notice about the lab closing/);
+    assert.equal(c.messages.length, 1, 'nobody carries its own earlier turns'); assert.match(lastOf(c), /\nTask: Write a notice about the lab closing/);
     assert.match(lastOf(c), /- Post the whole text you are asked for/); assert.doesNotMatch(lastOf(c), /words at most/);
   }
   assert.deepEqual(await tags(), [['A', 'DRAFT'], ['B', 'IMPROVED'], ['F', 'FACT-CHECK, NO SEARCH'], ['C', 'FINAL VERSION']]);
@@ -671,7 +672,7 @@ const shots = process.env.SHOTS;
   await page.fill('#input', 'Shorter, please'); await page.click('#send'); await settle();
   assert.equal(who().slice(4), 'abfc');
   assert.deepEqual(calls.slice(4).map(has), ['4', '5', '6', '6']);
-  assert.match(lastOf(calls[4]), /There is a version already, C's, above\. Work from it: do what Host has asked for since/);
+  assert.match(lastOf(calls[4]), /There is a version already, C's, above\. Work from it: do what has been added to the task since/);
   for (const c of calls.slice(4)) { assert.match(lastOf(c), /lab closing/); assert.match(lastOf(c), /Shorter, please/); }
   await page.selectOption('#gmode', 'open'); await page.evaluate(() => { gs.members[2].role = undefined; delete gs.members[2].role; });
   await page.fill('#input', 'Any last thoughts?'); await page.click('#send'); await settle();
@@ -777,7 +778,7 @@ const shots = process.env.SHOTS;
   reply = vreply;
   await page.fill('#input', 'What should I know about THF?'); await page.click('#send'); await settle();
   assert.equal(vkinds(), 'Acc'); assert.ok(calls.every((c) => !('search' in c)), "a Fact-checker's tick from another mode does not carry over to Verify");
-  assert.match(lastOf(calls[1]), /A has answered Host; its latest answer is above, marked "\(answer\)"[\s\S]*Never say that anything is verified, confirmed or proven/); assert.match(allOf(calls[1]), /A \(answer\): answer 1\n\nfact[\s\S]*end 1/);
+  assert.match(lastOf(calls[1]), /A has answered the topic; its latest answer is above, marked "\(answer\)"[\s\S]*Never say that anything is verified, confirmed or proven/); assert.match(allOf(calls[1]), /A \(answer\): answer 1\n\nfact[\s\S]*end 1/);
   assert.deepEqual(await tags(), [['A', 'ANSWER'], ['B', 'CHECK, NO SEARCH'], ['C', 'CHECK, NO SEARCH']]);
   assert.deepEqual(await page.evaluate(() => gc.messages.filter((m) => m.marks).map((m) => m.marks)), [{ wrong: 1, unsure: 1, fine: 1 }, { wrong: 0, unsure: 0, fine: 2 }]);
   assert.match(await text('#gbar'), /Finished · 1 round · 1 of 2 checkers marked something “looks wrong”; 1 can't confirm something · Next/);
@@ -787,7 +788,7 @@ const shots = process.env.SHOTS;
   await page.click('#gbar-btn'); await settle();
   assert.equal(vkinds().slice(3), 'Acc'); assert.match(lastOf(calls[3]), /B \(checker, no web search\)[\s\S]*Post your answer again, in full and corrected/);
   await page.fill('#input', 'And 2-MeTHF?'); await page.click('#send'); await settle();
-  assert.equal(vkinds().slice(6), 'Acc'); assert.match(lastOf(calls[6]), /Answer Host's latest message in full/);
+  assert.equal(vkinds().slice(6), 'Acc'); assert.match(lastOf(calls[6]), /Answer the latest message marked "Added to the topic" in full/);
   assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Answers:\*\* A\n- \*\*Check:\*\* B \(no web search\), C \(no web search\)/);
   ok('Verify: one answers whole, the others only check, nobody searches, and a further round corrects the answer');
 
@@ -825,6 +826,62 @@ const shots = process.env.SHOTS;
   reply = vreply; await page.fill('#input', 'Q'); await page.click('#send'); await settle();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('verify-phone');
   ok('Verify fits a phone');
+
+  // ---------- nobody in the room (v0.41.0): Pre-mortem, Jury, Relay and Verify, as in Debate team ----------
+  const trio = (role) => [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'deepseek'), ...(role ? [AI('f', 'qwen', { role })] : [])];
+  const nobody = (list, why) => { alone(list, why); assert.doesNotMatch(list.map((c) => c.system + '\n' + allOf(c)).join('\n'), /\b(person|people|user|owner|he|his|him|she|her)\b/i, why); };
+  const said = { premortem: () => ({ t: 'cause' }), jury: (b) => ({ t: /juror\. /.test(lastOf(b)) ? `VERDICT: ${b.model === 'ma' ? 'No' : 'Yes'}\nCONFIDENCE: 70%` : 'reason' }), relay: (b) => ({ t: 'version from ' + b.model }), verify: (b) => ({ t: vjob(b) === 'A' ? 'answer' : 'looks wrong: this' }) };
+  for (const [mode, first, more, thing] of [['premortem', 'Topic', 'Added to the topic', 'topic'], ['jury', 'Topic', 'Added to the topic', 'topic'], ['relay', 'Task', 'Added to the task', 'task'], ['verify', 'Topic', 'Added to the topic', 'topic']]) {
+    // a fresh chat: message, a second round, a message added, with a file and a video
+    await open({ mode, humanName: 'Zanzibar', members: trio(mode === 'relay' && 'fact') });
+    assert.equal(await page.getAttribute('#input', 'placeholder'), `Add to the ${thing}…`); assert.equal(await text('#gheard'), 'The AIs are not told that you are here.');
+    reply = said[mode];
+    await page.setInputFiles('#pick-file', { name: 'facts.txt', mimeType: 'text/plain', buffer: Buffer.from('Tea has caffeine') });
+    await page.waitForFunction(() => pending.length === 1);
+    await page.fill('#input', 'Is tea good https://www.youtube.com/watch?v=abcdefghijk'); await page.click('#send'); await settle();
+    const k = calls.length;
+    await page.fill('#input', 'Only count cost'); await page.click('#send'); await settle();
+    await page.click('#gbar-btn'); await settle();
+    assert.ok(calls.length > k + 3); nobody(calls, mode);
+    assert.match(lastOf(calls[0]), new RegExp(`\\n${first}: Is tea good`)); assert.match(lastOf(calls[0]), new RegExp(`The ${thing} shared the YouTube link`)); assert.match(lastOf(calls[0]), new RegExp(`\\[File facts\\.txt from the ${thing}\\]\\nTea has caffeine`));
+    assert.match(lastOf(calls[k]), new RegExp(`\\n${more}: Only count cost`));
+    if (mode !== 'verify') assert.match(lastOf(calls[0]), new RegExp(`in the group notice, in the message marked "${first}" \\(later ones are marked "${more}"\\) or in attached files\\.`));
+    assert.deepEqual(await page.$$eval('#glog .gtopic .who', (e) => e.map((x) => x.textContent)), [first, more]);
+    const rec = await page.evaluate(() => gMarkdown());
+    assert.match(rec, new RegExp(`\\d\\d:\\d\\d ${first}:\\*\\* Is tea good`)); assert.match(rec, /\*\*You:\*\* not in the room/); assert.doesNotMatch(rec, /Zanzibar/);
+    if (mode === 'relay') { await page.evaluate(() => { $('glog').scrollTop = 0; }); await shot('relay-task'); }
+    // back in Open he is introduced as ever
+    let j = calls.length; await page.selectOption('#gmode', 'open'); await page.fill('#input', 'thanks all'); await page.click('#send'); await settle();
+    assert.match(lastOf(calls[j]), /There is also a real person in the group, "Zanzibar", who just spoke for the first time\./); assert.match(lastOf(calls[j]), /Zanzibar: thanks all/);
+    // from Open: what he wrote there is the topic when he only presses Start, and stays so when he adds to it
+    await open({ mode: 'open', humanName: 'Zanzibar', rounds: 1, members: trio(mode === 'relay' && 'fact') });
+    reply = said.premortem; await page.fill('#input', 'Is tea good'); await page.click('#send'); await settle();
+    await page.fill('#input', 'and cheap'); await page.click('#send'); await settle();
+    await page.selectOption('#gmode', mode); reply = said[mode]; j = calls.length;
+    await page.click('#gbar-btn'); await settle(); nobody(calls.slice(j), mode + ' after Open');
+    assert.match(lastOf(calls[j]), new RegExp(`\\n${first}: Is tea good[\\s\\S]*\\n${more}: and cheap`));
+    j = calls.length; await page.fill('#input', 'and hot'); await page.click('#send'); await settle(); nobody(calls.slice(j), mode + ', added to');
+    assert.match(lastOf(calls[j]), new RegExp(`\\n${more}: and hot`));
+    // with a message of its own, that is the topic and the old ones are only what came before
+    await page.click('#newchat'); await page.selectOption('#gmode', 'open'); reply = said.premortem; await page.fill('#input', 'Is tea good'); await page.click('#send'); await settle();
+    await page.selectOption('#gmode', mode); reply = said[mode]; j = calls.length;
+    await page.fill('#input', 'Is milk good'); await page.click('#send'); await settle(); nobody(calls.slice(j), mode + ', its own topic');
+    assert.match(allOf(calls[j]), new RegExp(`\\nEarlier in this chat: Is tea good[\\s\\S]*\\n${first}: Is milk good`));
+  }
+  ok('Pre-mortem, Jury, Relay and Verify: nobody is told a person is in the room; messages are Topic or Task cards, and Open is as before');
+
+  // one such mode after another: each has its own topic; Interview still knows him
+  await open({ mode: 'jury', humanName: 'Zanzibar', members: [...five()] });
+  reply = said.jury; await page.fill('#input', 'Buy it?'); await page.click('#send'); await settle();
+  await page.selectOption('#gmode', 'debate'); reply = judge('WINNER: FOR'); let at = calls.length;
+  await page.fill('#input', 'Tea beats coffee'); await page.click('#send'); await settle(); nobody(calls.slice(at), 'Debate team after Jury');
+  assert.match(allOf(calls[at]), /\nTopic: Tea beats coffee/);
+  await page.selectOption('#gmode', 'relay'); reply = said.relay; at = calls.length; await page.click('#gbar-btn'); await settle();
+  assert.match(lastOf(calls[at]), /\nTask: Buy it\?[\s\S]*\nAdded to the task: Tea beats coffee/); nobody(calls.slice(at), 'Relay after both');
+  await page.selectOption('#gmode', 'interview'); reply = (b, l, i) => ({ t: chat(b, l, i) }); at = calls.length;
+  await page.fill('#input', 'Help me pick a laptop'); await page.click('#send'); await settle();
+  assert.match(lastOf(calls[at]), /There is also a real person in the group, "Zanzibar"/); assert.match(lastOf(calls[at]), /Zanzibar wants help with something/); assert.match(lastOf(calls[at]), /Zanzibar: Help me pick a laptop/);
+  ok('Each mode without a person has its own topic, and Interview still knows who it is asking');
 
   // ---------- Persona and roles (v0.38.1) ----------
   const FIRST = /Your persona gives you a viewpoint and a tone, no more\. Where it clashes with your role in this turn, the role wins\./;

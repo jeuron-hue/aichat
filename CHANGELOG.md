@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.41.0, 25/12/26 1847 hrs
+- Group chat: you are no longer in the room in Verify, Pre-mortem, Jury and Relay, as in Debate team (Gary, 25/12/26). The AIs are not told that a person is there and never get your name. Your first message is a Topic card, later ones are "Added to the topic"; in Relay they are the Task and "Added to the task". Files and YouTube links come from the topic or task too.
+- If you switch to one of these four modes and only press Start, what you wrote earlier in the chat is the topic. A message sent in the mode becomes its own topic, and the older ones read "Earlier in this chat". Each mode has its own topic, so a debate after a jury starts with a new one.
+- Interview still knows it is asking you. Open and Critic are unchanged.
+- No ac-chat change.
+
 ## v0.40.1, 25/12/26 1837 hrs
 - The demo page (demo.html) is taken down (Gary, 25/12/26). Its address now gives page not found. Nothing else changes.
 - No ac-chat change.

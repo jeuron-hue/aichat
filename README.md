@@ -152,9 +152,13 @@ Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FO
 - **You are not in the room.** The AIs are not told that a person is there and never get your name. Your first message goes in as the Topic, later ones as "Added to the topic". For a clean start press New chat first: what AIs said to you in another mode of the same chat stays in the chat.
 - The Final rewrite and the critic settings are greyed out here.
 
+### You are not in the room (v0.41.0)
+
+In Debate team, Pre-mortem, Jury, Relay and Verify the AIs are not told that a person is there, and never get your name. Your first message goes in as the Topic, later ones as "Added to the topic"; in Relay they are the Task and "Added to the task". If you switch to one of these modes and only press Start, what you wrote earlier in the chat is the topic (Debate team always needs a topic of its own). For a clean start press New chat first: what AIs said to you in another mode of the same chat stays in the chat. In Open, Critic and Interview you are in the room as before.
+
 ### Pre-mortem (v0.34.0)
 
-Pick **Pre-mortem** under Mode and give the plan, in the group notice or as your message. Every AI is told that the plan failed six months from now and says why. Nobody sees the others' reasons until all have answered, so they cannot copy each other. One round, one call per AI. "1 more round" asks for causes nobody has named yet. To talk the reasons over, set Mode to Open: the AIs have them all by then. Raise Max characters for fuller reasons; 200 is about 25 words. No roles, Final rewrite or critic in this mode.
+Pick **Pre-mortem** under Mode and give the plan, in the group notice or as your message. Every AI is told that the plan failed six months from now and says why. Nobody sees the others' reasons until all have answered, so they cannot copy each other. One round, one call per AI. "1 more round" asks for causes nobody has named yet. To talk the reasons over, set Mode to Open: the AIs have them all by then. You are not in the room (see above). Raise Max characters for fuller reasons; 200 is about 25 words. No roles, Final rewrite or critic in this mode.
 
 ### Jury (v0.35.0)
 
