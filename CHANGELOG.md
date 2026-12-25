@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.36.0, 25/12/26 1524 hrs
+- Group chat: Relay, a new mode (Gary, 14/12/26 and 25/12/26). The first AI drafts a text, the next ones improve it, and the last one finalises it. Each sees your request and the latest version, nothing earlier. It needs at least 3 AIs.
+- In Set up you can pick who drafts and who finalises, and add a Fact-checker as an extra step. Its notes go to the last step with the version. It searches the web only if you tick its box.
+- Versions are never cut at Max characters and keep their paragraphs. A further message, such as "shorter, please", runs the steps again from the latest version.
+- If a step fails, the next AI works from the last good version, and the bar says when nothing was finalised.
+- A YouTube link is still sent to Gemini once only, also in this mode.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.35.0, 25/12/26 1518 hrs
 - Group chat: Jury, a new mode (Gary, 14/12/26 and 25/12/26). Every AI votes on your question and says how sure it is, without seeing the other votes. Then the tally is shown, and only the AIs in the minority explain. If all agree, it stops there; with no single leader, everyone who voted explains. It needs at least 3 AIs.
 - The verdicts are Yes and No, or up to 6 of your own, typed in Set up. They are not saved.

@@ -164,6 +164,18 @@ Pick **Jury** under Mode and give the question, in the group notice or as your m
 
 The verdicts are Yes and No. For others, name up to 6 in Set up, with commas between them. A reply that names none of them is shown and not counted, and the tally says whose. The calls are one per AI, plus one per dissenter. No roles, Final rewrite or critic in this mode.
 
+### Relay (v0.36.0)
+
+Pick **Relay** under Mode and say what to write, in the group notice or as your message. It needs at least 3 AIs.
+
+1. The first AI drafts the text.
+2. The next ones improve it, one after another.
+3. The last one finalises it. Its reply is tagged FINAL VERSION; Copy takes the whole text.
+
+Each AI sees your request and the latest version, nothing earlier. Versions are never cut at Max characters. In Set up, under RELAY, you can pick who drafts and who finalises, and add a Fact-checker, whose notes go to the last step with the version. The calls are one per AI.
+
+To change the result, send a message such as "shorter, please": the steps run again from the latest version. If a step fails, the next one works from the last good version, and the bar says when nothing was finalised. This is not AI chat's relay, where two AIs answer each other.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).

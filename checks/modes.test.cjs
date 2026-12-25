@@ -520,6 +520,77 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('jury-phone');
   ok('Jury fits a phone');
 
+  // ---------- Relay (v0.36.0) ----------
+  const step = (b) => (lastOf(b).match(/Your role in this group: (drafter|improver|finaliser|Fact-checker)/) || [])[1] || '';
+  const ver = (b, l, k) => ({ t: step(b) === 'Fact-checker' ? `notes ${k}: price "can't confirm"` : `version ${k} from ${b.model}\n\n${'long line. '.repeat(60)}end ${k}` });
+  const has = (b) => [...allOf(b).matchAll(/version (\d+) from/g)].map((x) => x[1]).join();
+  await open({ mode: 'relay', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('f', 'qwen', { role: 'fact' }), AI('c', 'deepseek')] });
+  assert.match(await text('#gbar'), /4 AIs · 1 round · up to 4 calls · Relay mode/);
+  assert.match(await text('#gchips'), /DRAFTS.*IMPROVES.*FACT-CHECK.*FINALISES/);
+  assert.match(await text('#gread'), /1 round · full text · 40 calls max/);
+  await page.click('#gbar-btn'); assert.match(await text('#gbar'), /Say what to write in the group notice/); assert.equal(calls.length, 0);
+  reply = ver;
+  await page.fill('#input', 'Write a notice about the lab closing'); await page.click('#send'); await settle();
+  assert.equal(who(), 'abfc');
+  assert.deepEqual(calls.map(step), ['drafter', 'improver', 'Fact-checker', 'finaliser']);
+  assert.deepEqual(calls.map(has), ['', '1', '2', '2'], 'each sees only the latest version');
+  assert.match(allOf(calls[3]), /F \(fact-checker, no web search\): notes 3/); assert.match(lastOf(calls[3]), /The Fact-checker's notes on it are above too/);
+  for (const c of calls) {
+    assert.equal(c.messages.length, 1, 'nobody carries its own earlier turns'); assert.match(lastOf(c), /Host: Write a notice about the lab closing/);
+    assert.match(lastOf(c), /- Post the whole text you are asked for/); assert.doesNotMatch(lastOf(c), /words at most/);
+  }
+  assert.deepEqual(await tags(), [['A', 'DRAFT'], ['B', 'IMPROVED'], ['F', 'FACT-CHECK, NO SEARCH'], ['C', 'FINAL VERSION']]);
+  assert.match(await page.$$eval('#glog .gmsg .gbub', (e) => e.at(-1).textContent), /^version 4 from mc\n\nlong line[\s\S]*end 4$/, 'never cut at Max characters');
+  assert.match(await text('#gbar'), /Finished · 1 round · Final version by C/);
+  await shot('relay');
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Steps:\*\* A drafts, B improves, F checks the facts, C finalises\n[\s\S]*C \(final version\):\*\*\n\nversion 4 from mc\n\nlong/);
+  ok('Relay: draft, improve, check, finalise; each sees only the latest version, whole, and the notes reach the last step');
+
+  // another pass works from the final version, with every message of Gary's; then Open has it all
+  await page.fill('#input', 'Shorter, please'); await page.click('#send'); await settle();
+  assert.equal(who().slice(4), 'abfc');
+  assert.deepEqual(calls.slice(4).map(has), ['4', '5', '6', '6']);
+  assert.match(lastOf(calls[4]), /There is a version already, C's, above\. Work from it: do what Host has asked for since/);
+  for (const c of calls.slice(4)) { assert.match(lastOf(c), /lab closing/); assert.match(lastOf(c), /Shorter, please/); }
+  await page.selectOption('#gmode', 'open'); await page.evaluate(() => { gs.members[2].role = undefined; delete gs.members[2].role; });
+  await page.fill('#input', 'Any last thoughts?'); await page.click('#send'); await settle();
+  assert.equal(has(calls[8]), '1,2,4,5,6,8', 'back in Open an AI reads every version, its own too');
+  ok('Relay: a further pass starts from the final version, and Open can pick the chat up');
+
+  // a failed drafter: the next AI writes it; a failed finaliser is said so; a long version is not dropped
+  await open({ mode: 'relay', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'deepseek')] });
+  reply = (b) => (b.model === 'ma' ? { error: 'offline' } : b.model === 'mc' ? { error: 'offline' } : { t: 'version 2 from mb ' + 'x'.repeat(30000) });
+  await page.fill('#input', 'Write it'); await page.click('#send'); await settle();
+  assert.match(lastOf(calls[1]), /No version has reached you, because the steps before you failed, so write it yourself from the task\./);
+  assert.ok(lastOf(calls[2]).includes('x'.repeat(30000)));
+  assert.ok(calls[2].max_tokens === undefined || calls[2].max_tokens >= 17000);
+  assert.match(await text('#gbar'), /Not finalised: the latest version is B's/);
+  ok('Relay: a failed step is made up for or named, and a long version goes on whole');
+
+  // Set up: who drafts, checks and finalises; a video goes to Gemini once
+  await open({ mode: 'relay', members: [AI('a', 'anthropic'), AI('b', 'gemini', { role: 'devil' }), AI('c', 'deepseek'), AI('d', 'openai')] });
+  await page.click('#gsetup-btn');
+  await page.selectOption('#g-step-draft', 'd'); await page.selectOption('#g-step-final', 'a'); await page.selectOption('#g-step-fact', 'c');
+  assert.deepEqual(await page.evaluate(() => gSteps().map(([m, k]) => m.id + k)), ['ddraft', 'bimprove', 'cfact', 'afinalise']);
+  await member(1); assert.match(await text('.gs-rolenote'), /^B is an improver for the whole run, so it takes no role\. The role you picked comes back when that changes\. The steps, the Fact-checker's too, are picked under RELAY\./);
+  await page.evaluate(() => { $('gsetup').scrollTop = $('g-modebox').offsetTop - 70; }); await shot('relay-setup');
+  reply = ver;
+  await page.fill('#input', 'Summarise https://www.youtube.com/watch?v=dQw4w9WgXcQ'); await page.click('#send'); await settle();
+  await page.fill('#input', 'Again'); await page.click('#send'); await settle();
+  const video = (b) => JSON.stringify(b.messages).includes('"type":"video"');
+  assert.deepEqual(calls.map(video), [false, true, false, false, false, false, false, false], 'the video is sent once');
+  assert.match(lastOf(calls[5]), /You watched https:\/\/www\.youtube\.com\S+ in an earlier turn\. It is not sent again/);
+  await page.selectOption('#g-step-draft', 'c'); assert.deepEqual(await page.evaluate(() => gSteps().map(([m, k]) => m.id + k)), ['cdraft', 'bimprove', 'dimprove', 'afinalise']);
+  assert.equal(await page.evaluate(() => gs.members[1].role), 'devil');
+  await open({ mode: 'relay', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('f', 'qwen', { role: 'fact' })] });
+  assert.match(await text('#gbar'), /Relay needs 3 AIs: one to draft, one to improve, one to finalise, on top of the Fact-checker\. Add 1 in Set up\./);
+  ok('Relay: the steps are picked in Set up, and a YouTube video is sent to an AI only once');
+
+  await open({ mode: 'relay', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'deepseek')] }, { width: 390, height: 844 });
+  reply = ver; await page.fill('#input', 'Write it'); await page.click('#send'); await settle();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('relay-phone');
+  ok('Relay fits a phone');
+
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
   console.log(`\n${n} checks passed`);

@@ -729,7 +729,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <span class="gname" id="gname-show"></span>
     <span class="gchips" id="gchips"></span>
     <span class="mono gcount" id="gcount"></span>
-    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option></select></label>
+    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option></select></label>
     <span class="mono gread" id="gread"></span>
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
@@ -879,6 +879,11 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <div id="g-modebox" hidden>
       <div class="gs-sec" id="g-modebox-head"></div>
       <label class="gs-field" id="g-options-wrap" hidden>Verdicts to choose from<input type="text" id="g-options" maxlength="250" placeholder="Yes, No"></label>
+      <div id="g-steps" hidden>
+        <label class="gs-field">Drafted by<select id="g-step-draft"></select></label>
+        <label class="gs-field">Fact-checked by (optional)<select id="g-step-fact"></select></label>
+        <label class="gs-field">Finalised by<select id="g-step-final"></select></label>
+      </div>
       <p class="gs-note" id="g-modebox-note"></p>
     </div>
     <div id="g-debate" hidden>
@@ -945,7 +950,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.35.0';
+const APP_VERSION = '0.36.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3303,6 +3308,8 @@ const G_VERDICT = () => {
 //   sees(member, m) whether the member may read message m yet; a hidden one reaches it once it may
 //   keeps           whether each member carries its own earlier turns from call to call
 //   whole(member)   the reply is a result, or is handed on: never cut, and it keeps its paragraphs
+//   room(member)    the reply room of a turn, in tokens
+//   seats           what Set up says about where the mode's jobs are given out
 //   stop(r, said)   after round r: null to go on, or { text, bar } to end the run there and say why
 //   closers()       the calls made once a run is over, in order: [{ key of G_CLOSERS, member }]
 //   key(), line(was), text()   the seat now, the transcript's line when it changes, the download's
@@ -3344,7 +3351,7 @@ const G_BASE = {
   note: () => '', noCloser: () => '', result: () => '', about: () => [],
   job: () => '',
   sees: () => true,
-  whole: () => false,
+  whole: () => false, room: () => G_TOKENS, seats: '',
   // All-PASS stop (Gary, 14/12/26): a round in which every AI passed and nobody else spoke ends
   // the run there, without spending the rounds left.
   stop: (r, said) => (said.length && said.every((x) => x.kind === 'pass') ? { text: `Every AI passed in round ${r}, so the run stopped there.`, bar: `Every AI passed in round ${r}` } : null),
@@ -3379,6 +3386,7 @@ const G_MODES = {
       return m ? `Critic, ${m.name} in the critic seat` + (gIdx(gs.critic) >= 0 ? '' : gs.critic === 'rotate' ? ' (rotates each new topic)' : ' (rotates each round)') : 'Open';
     } },
   debate: { name: 'Debate team', roles: ['fact'], max: 10, fixed: true, own: 3, rewrites: false, critic: false,
+    seats: ' Seats, the Fact-checker\'s too, are picked under DEBATE TEAM.',
     intro: 'Two teams of 2 to 4 AIs argue one topic: one team says yes, the other no. A judge picks the winner at the end. Write the topic in Set up and press Start, or send it as a message.',
     // The teams take turns, one speaker each, and take turns to open a round. The Fact-checker comes
     // last in the round, so its last check stands before the judge speaks.
@@ -3473,9 +3481,54 @@ const G_MODES = {
     key: () => 'jury', text: () => 'Jury',
     about: () => [['Verdicts to choose from', gOptions().join(', ')]],
     line: () => `Mode: Jury. Everyone votes on ${gs.humanName}'s question without seeing the other votes, then the tally is shown and only the minority explains. Verdicts to choose from: ${gOptions().join(', ')}.` },
+  // Relay (v0.36.0, Gary's definition of 14/12/26): A drafts, B improves, C finalises, each seeing only
+  // the last version. Nobody carries its own earlier turns, but what Gary wrote reaches every step.
+  relay: { name: 'Relay', roles: ['fact'], fixed: true, own: 1, keeps: false, rewrites: false, critic: false,
+    seats: ' The steps, the Fact-checker\'s too, are picked under RELAY.',
+    intro: 'The AIs write one text in turn: the first drafts it, the next ones improve it, the last one finalises it. Each sees only the latest version. Say what to write in the group notice and press Start, or send it as a message.',
+    note: () => 'Each AI sees your request and the latest version, nothing earlier. With a Fact-checker, its notes on that version go to the last step too. One round is one pass through all the steps; one more round, or a message such as “shorter, please”, starts again from the latest version. Versions are never cut at Max characters. Files and photos you send go to every step. No other roles, Final rewrite or critic here.',
+    ready: () => { const f = gSteps().some(([, k]) => k === 'fact') ? 1 : 0, n = gs.members.length; return n - f < 3 ? `Relay needs 3 AIs: one to draft, one to improve, one to finalise${f ? ', on top of the Fact-checker' : ''}. Add ${3 + f - n} in Set up.` : ''; },
+    needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Say what to write in the group notice, or send it as your message.'),
+    order: () => gSteps().map(([m]) => m.id),
+    job: (member) => { const k = gStepOf(member); return k === 'fact' ? '' : k; },
+    locked: (member) => gStepOf(member) !== 'fact',
+    mayPass: (member) => gStepOf(member) === 'fact',
+    whole: () => true,
+    room: () => { const v = gVersion(); return Math.max(G_TOKENS, Math.ceil(Math.max(v ? v.text.length : 0, gSource().length) / 2) + 2000); },
+    sees: (member, m) => { const v = gVersion(); return m.kind !== 'ai' || m === v || (!!v && m.id > v.id && ['fact', 'factweb'].includes(m.job)); },
+    closers: () => [],
+    result: () => { const v = gVersion(); return !v ? '' : v.job === 'finalise' && v.round === gc.endRound ? `Final version by ${v.name}` : `Not finalised: the latest version is ${v.name}'s`; },
+    key: () => 'relay:' + gSteps().map(([m, k]) => `${m.name}=${k}`).join(';'), text: () => 'Relay',
+    about: () => [['Steps', gSteps().map(([m, k]) => `${m.name} ${G_STEP_DOES[k]}`).join(', ')]],
+    line: () => `Mode: Relay. ${gSteps().map(([m, k]) => `${m.name} ${G_STEP_DOES[k]}`).join(', ')}. Each sees only the latest version.` },
 };
+const G_STEP_DOES = { draft: 'drafts', improve: 'improves', fact: 'checks the facts', finalise: 'finalises' };
 for (const k of Object.keys(G_MODES)) G_MODES[k] = { ...G_BASE, ...G_MODES[k] };
 const gMode = () => G_MODES[gs.mode];
+// ---------- Relay: the steps ----------
+// The first AI drafts, the last finalises and those between improve, unless Gary picks the first or the
+// last (`step` on the member). One Fact-checker may be a step of its own, just before the last.
+const G_VERSIONS = ['draft', 'improve', 'finalise'];
+function gSteps() {
+  const ms = gs.members, fact = ms.find((m) => m.role === 'fact' && !m.step) || null, core = ms.filter((m) => m !== fact);
+  const last = core.find((m) => m.step === 'finalise') || core.filter((m) => m.step !== 'draft').at(-1);
+  const first = core.find((m) => m.step === 'draft' && m !== last) || core.find((m) => m !== last);
+  const mid = core.filter((m) => m !== first && m !== last);
+  return [[first, 'draft'], ...mid.map((m) => [m, 'improve']), [fact, 'fact'], [last, 'finalise']].filter(([m]) => m);
+}
+const gStepOf = (member) => (gSteps().find(([m]) => m === member) || [])[1] || '';
+const gVersion = () => gc.messages.findLast((m) => m.kind === 'ai' && G_VERSIONS.includes(m.job)) || null;
+function gRelayText(step, member) {
+  const v = gVersion(), h = gs.humanName, names = gSteps().filter(([, k]) => k !== 'fact');
+  const what = `The task is what ${h} has asked for, in the group notice, in messages or in attached files.`;
+  const only = 'Post only the text itself, in full and ready to use: no preface, no notes, no word on what you changed. Do not invent facts. Do not reply [pass].';
+  const notes = v && gc.messages.some((m) => m.id > v.id && m.kind === 'ai' && ['fact', 'factweb'].includes(m.job))
+    ? ' The Fact-checker\'s notes on it are above too: correct what they mark "looks wrong", and take out or soften what they mark "can\'t confirm" unless it comes from ' + h + '.' : '';
+  const from = v ? ` The latest version is ${v.senderId === member.id ? 'your own' : v.name + "'s"}, above; you see no earlier one.${notes}` : ' No version has reached you, because the steps before you failed, so write it yourself from the task.';
+  if (step === 'draft') return `drafter, the first step of a relay. ${what} ${v ? `There is a version already, ${v.name}'s, above. Work from it: do what ${h} has asked for since, and otherwise make it better.${notes}` : 'Write the first full draft.'} After you, ${names.slice(1).map(([m]) => m.name).join(', then ')} will work on it, each seeing only the latest version. ${only}`;
+  if (step === 'improve') return `improver, a middle step of a relay. ${what}${from}${v ? ' Improve it: correct what is wrong, clear up what is unclear, add what the task asks for and it lacks, and keep what already works. Do not make it longer than it needs to be.' : ''} ${only}`;
+  return `finaliser, the last step of a relay. ${what}${from}${v ? ' Turn it into the finished text: check it against the task, correct any mistake left, cut what is not needed, and make the wording even from start to end.' : ''} ${only}`;
+}
 // ---------- Jury: the verdicts to choose from, reading one, and the count ----------
 // Page memory only, like the question itself. Yes and No unless Gary names at least two others.
 function gOptions() {
@@ -3573,6 +3626,9 @@ const G_JOBS = {
     return `juror, explaining your verdict. You voted "${mine}", and ${gc.jury.lead ? `the jury's answer is "${gc.jury.lead}"` : 'the jury has no single answer'}; the tally is above. Give your strongest reason for "${mine}" and the one thing the others may have missed. ` +
       'Do not change your verdict just because you were outvoted. If you now think you were wrong, say so and say what changed your mind. Do not invent facts. Do not reply [pass].';
   } },
+  draft: { name: 'Drafter', is: 'the drafter', tag: 'DRAFT', chip: 'DRAFTS', mark: 'draft', spoke: 'The first step of the relay', holds: 'Drafts the text', text: (m) => gRelayText('draft', m) },
+  improve: { name: 'Improver', is: 'an improver', tag: 'IMPROVED', chip: 'IMPROVES', mark: 'improved version', spoke: 'A middle step of the relay: it saw only the version before', holds: 'Improves the latest version', text: (m) => gRelayText('improve', m) },
+  finalise: { name: 'Finaliser', is: 'the finaliser', tag: 'FINAL VERSION', chip: 'FINALISES', mark: 'final version', spoke: 'The last step of the relay: it saw only the version before', holds: 'Turns the latest version into the finished text', text: (m) => gRelayText('finalise', m) },
   drawn: { name: 'Debater', is: 'a debater', tag: 'SIDE NOT DRAWN YET', chip: 'DRAWN AT START', mark: 'debater', spoke: '', holds: 'On one of the teams: the sides are drawn at random when the debate starts', text: () => 'debater.' },
 };
 // Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
@@ -3659,6 +3715,7 @@ function gSanitize(s) {
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
   const seen = new Set();
   let summed = false, judged = false; // one Summariser and one judge per chat
+  const stepped = new Set(); // one drafter, one finaliser
   const mode = typeof s.mode === 'string' && Object.hasOwn(G_MODES, s.mode) ? s.mode : 'open';
   const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MODES[mode].max).map((m, i) => {
     let id = typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : 'm' + Math.random().toString(36).slice(2, 8);
@@ -3669,10 +3726,12 @@ function gSanitize(s) {
     if (role === 'sum') summed = true;
     const side = ['for', 'against', 'judge'].includes(m.side) && !(m.side === 'judge' && judged) ? m.side : '';
     if (side === 'judge') judged = true;
+    const step = ['draft', 'finalise'].includes(m.step) && !stepped.has(m.step) ? m.step : '';
+    if (step) stepped.add(step);
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
       think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null,
-      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}) };
+      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}), ...(step ? { step } : {}) };
   });
   const by = Object.keys(G_MODES).filter((k) => G_MODES[k].own && s.roundsBy && s.roundsBy[k]).map((k) => [k, num(s.roundsBy[k], G_MODES[k].own, 1, 100)]);
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
@@ -3755,7 +3814,7 @@ function gSnapshot(member) {
 // seen yet: whatever Gary wrote, and a final rewrite, always goes in full and does not count
 // towards G_HISTORY_CHARS, so a long paste is never lost and never pushes out the replies around
 // it. The other lines fill the limit from the newest back; the note stands where older ones were cut.
-const gKeep = (m) => m.kind === 'human' || !!m.final;
+const gKeep = (m) => m.kind === 'human' || !!m.final || !!m.whole;
 function gCap(msgs) {
   const lines = msgs.map(gLine);
   let total = 0, i = lines.length;
@@ -3790,11 +3849,12 @@ function gLine(m) {
   return m.name + gMark(m) + (m.final ? ` (${gCloserDef(m).mark})` : '') + ': ' + m.text + att + made + cut + srcs;
 }
 // What a member has not read yet: `now` it may read this turn, `held` the mode keeps from it for
-// the time being. Its own messages are in its history already.
+// the time being. Its own messages are in its history already, but for those it wrote in a mode that
+// keeps no history (`loose`).
 function gUnread(member, rt) {
   const now = [], held = [];
   for (const m of [...(rt.held || []), ...gc.messages.slice(rt.lastSeen)]) {
-    if (!((m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI))) continue;
+    if (!((m.kind === 'ai' && (m.senderId !== member.id || m.loose)) || m.kind === 'human' || (m.kind === 'system' && m.forAI))) continue;
     (gMode().sees(member, m) ? now : held).push(m);
   }
   return { now, held };
@@ -3820,7 +3880,7 @@ function gFinalLines() {
 }
 // `unread` is what gUnread gave for this turn; `closer` is the closing call being made, if it is one.
 function gPrompt(member, rt, unread, closer = null) {
-  const now = gSnapshot(member), pass = gMode().mayPass(member), fit = closer && closer.uncut ? (l) => l.map(gLine) : gCap;
+  const now = gSnapshot(member), pass = gMode().mayPass(member), fit = closer && closer.uncut ? (l) => l.map(gLine) : gCap, full = !closer && gMode().whole(member);
   if (!rt.started) {
     const history = fit(unread);
     return [
@@ -3829,7 +3889,7 @@ function gPrompt(member, rt, unread, closer = null) {
       `Other members in the group: ${now.others || '(nobody else yet)'}.`,
       `Group notice: ${now.announcement || '(none)'}`,
       'Rules:',
-      `- Post one message per turn, about ${gWords()} words at most (much longer messages are cut off), casual and natural like texting in a chat app.`,
+      full ? '- Post the whole text you are asked for, with its line breaks. There is no word limit, and it is not cut.' : `- Post one message per turn, about ${gWords()} words at most (much longer messages are cut off), casual and natural like texting in a chat app.`,
       '- Output only the message itself: no name prefix, no quotation marks, no explanations.',
       ...(pass ? ['- If you do not want to say anything, reply with just [pass] (seen, no reply).'] : []),
       '',
@@ -3853,7 +3913,7 @@ function gPrompt(member, rt, unread, closer = null) {
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
     '',
-    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn. Aim for about ${gWords()} words${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
+    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn.${full ? '' : ` Aim for about ${gWords()} words`}${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
   ].join('\n');
 }
 // Gary's attachments go to each member once, with the turn in which it first sees them: photos
@@ -3867,6 +3927,7 @@ function gAttach(member, unread) {
     for (const v of m.videos || []) {
       if (!watches(member.prov)) extra.push(`[${m.name} shared the YouTube link ${v.url}. You cannot watch videos here (only Gemini can): do not describe what it shows as if you had seen it.]`);
       else if (gBadVid.has(v.id) || v.bad) extra.push(`[${m.name} shared ${v.url}, which Gemini could not watch.]`);
+      else if (v.sent && v.sent.has(member.id)) extra.push(`[You watched ${v.url} in an earlier turn. It is not sent again, so work from what the messages say about it.]`);
       else if (nv++ < MAX_VIDEOS) {
         parts.push(videoPart(v)); vids.push(v);
         if (isPart(v)) extra.push(`[Of the video ${v.url}, only the part ${partText(v)} is attached, so that part is all you can see and hear. Give times as they are in the full video.]`);
@@ -3967,8 +4028,10 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
   }
 }
 async function gSpeak(member, closer = null) {
-  const rt = (gMode().keeps && gRt.get(member.id)) || { history: [], started: false, lastSeen: 0, known: null, held: [] };
-  gRt.set(member.id, rt);
+  // A mode that keeps nothing starts each turn from a blank sheet and leaves the member's own history
+  // as it was, for the modes that do keep it.
+  const keeps = gMode().keeps, rt = (keeps && gRt.get(member.id)) || { history: [], started: false, lastSeen: 0, known: null, held: [] };
+  if (keeps) gRt.set(member.id, rt);
   const { now: unread, held } = gUnread(member, rt);
   const whole = !!closer || gMode().whole(member);
   const prompt = gPrompt(member, rt, unread, closer);
@@ -3980,7 +4043,7 @@ async function gSpeak(member, closer = null) {
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   let r;
   // A closing call may need more room than a chat message (a rewrite: the whole text).
-  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : G_TOKENS, !closer && gJob(member) === 'factweb'); } catch (err) {
+  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : gMode().room(member), !closer && gJob(member) === 'factweb'); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
     if (vs.length && err.kind === 'video_unavailable') {
@@ -3992,6 +4055,7 @@ async function gSpeak(member, closer = null) {
     if (vs.length && err.kind === 'free_quota' && !/\blimit: 0\b/.test(err.message || '')) err.kind = 'video_quota';
     throw err;
   }
+  for (const v of vids) (v.sent = v.sent || new Set()).add(member.id); // a video goes to an AI once
   const n = r.imgs.length;
   rt.history.push({ role: 'user', content: prompt, human: kept.some((m) => m.kind === 'human'), own: kept.reduce((n, m) => n + gLine(m).length, 0) }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
@@ -3999,7 +4063,7 @@ async function gSpeak(member, closer = null) {
   let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member);
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
   const read = closer ? {} : gMode().read(member, String(r.text));
-  return { ...c, read, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
+  return { ...c, read: { ...read, ...(whole && !closer ? { whole: true } : {}), ...(keeps ? {} : { loose: true }) }, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
 }
 
 // ---------- taking turns ----------
@@ -4347,6 +4411,7 @@ function gMsgEl(m) {
     d.querySelector('.who').textContent = m.name;
     const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
     if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(jd.spoke)}">${escHtml(m.vote ? gVoteTag(m.vote) : jd.tag)}</span>`);
+    if (m.whole) d.classList.add('gfinal');
     if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag + (m.win ? `: ${m.win.toUpperCase()} WINS` : ''))}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
@@ -4484,7 +4549,7 @@ function gRenderRow2() {
     `${gTileHtml(m)}<span class="chip-name">${escHtml(m.name)}</span>${gJobTag(m)}<span class="chip-model">${escHtml(m.model)}</span>${gChipWarn(m)}</button>`).join('');
   $('gcount').textContent = `${gs.members.length} of ${gMode().max} AIs`;
   $('grow2').classList.toggle('many', gs.members.length > 4); // more than 4 AIs: chips drop the model id (it shows on hover)
-  $('gread').textContent = `${gRoundsText()} · about ${gWords()} words · ${gs.callCap} calls max` + gMode().closers().map((c) => ' · ' + G_CLOSERS[c.key].label.toLowerCase()).join('');
+  $('gread').textContent = `${gRoundsText()} · ${gs.members.every((m) => gMode().whole(m)) ? 'full text' : `about ${gWords()} words`} · ${gs.callCap} calls max` + gMode().closers().map((c) => ' · ' + G_CLOSERS[c.key].label.toLowerCase()).join('');
   if (document.activeElement !== $('gmode')) $('gmode').value = gs.mode;
   $('gmode-wrap').title = `${gMode().name}: ${gMode().intro}`;
   // A mode that cannot be picked now is greyed out, with the reason after its name.
@@ -4622,7 +4687,7 @@ function renderSetup() {
       }).join('');
       fRole.value = m.role || ''; fRole.disabled = off || !!set;
       const rd = G_ROLES[m.role], back = m.role ? ' The role you picked comes back when that changes.' : '';
-      d.querySelector('.gs-rolenote').textContent = mode.locked(m) ? `${m.name} is ${(gJobDef(mode.job(m)) || {}).is || 'the ' + ((gJobDef(mode.job(m)) || {}).name || 'job holder')} for the whole run, so it takes no role.${back}${gs.mode === 'debate' && !gc.debate ? ' Seats, the Fact-checker\'s too, are picked under DEBATE TEAM.' : ''}`
+      d.querySelector('.gs-rolenote').textContent = mode.locked(m) ? `${m.name} is ${(gJobDef(mode.job(m)) || {}).is || 'the ' + ((gJobDef(mode.job(m)) || {}).name || 'job holder')} for the whole run, so it takes no role.${back}${gs.mode === 'debate' && gc.debate ? '' : mode.seats}`
         : !mode.roles.length ? `Every AI already has a job in ${mode.name} mode, so there are no roles.${back}`
         : !rd ? 'A role shapes how this AI thinks. The mode decides how the room runs.'
         : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
@@ -4726,9 +4791,31 @@ function gRenderModebox() {
   $('g-modebox').hidden = !note;
   $('g-modebox-head').textContent = gMode().name.toUpperCase();
   $('g-modebox-note').textContent = note;
+  const live = gc.status === 'running' || gc.status === 'paused';
   $('g-options-wrap').hidden = gs.mode !== 'jury';
-  $('g-options').disabled = gc.status === 'running' || gc.status === 'paused'; // one vote, one set of verdicts
+  $('g-options').disabled = live; // one vote, one set of verdicts
+  $('g-steps').hidden = gs.mode !== 'relay';
+  if (gs.mode !== 'relay') return;
+  const steps = gSteps(), at = (k) => (steps.find(([, x]) => x === k) || [])[0];
+  for (const k of ['draft', 'finalise', 'fact']) {
+    const sel = $(k === 'finalise' ? 'g-step-final' : 'g-step-' + k), now = at(k);
+    sel.disabled = live;
+    if (document.activeElement === sel) continue;
+    sel.innerHTML = `<option value="">${k === 'fact' ? 'Nobody' : `Automatic${now ? `: ${escHtml(now.name)}` : ''}`}</option>` + gs.members.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
+    sel.value = now && (k === 'fact' || now.step === k) ? now.id : '';
+  }
 }
+for (const [id, k] of [['g-step-draft', 'draft'], ['g-step-final', 'finalise'], ['g-step-fact', 'fact']]) $(id).addEventListener('change', () => {
+  const m = gs.members[gIdx($(id).value)];
+  if (k === 'fact') {
+    for (const x of gs.members) if (x.role === 'fact' && x !== m) { delete x.role; delete x.search; }
+    if (m) { delete m.step; if (m.role !== 'fact') { m.role = 'fact'; delete m.search; } }
+  } else {
+    for (const x of gs.members) if (x.step === k) delete x.step;
+    if (m) { m.step = k; if (m.role === 'fact') { delete m.role; delete m.search; } }
+  }
+  $(id).blur(); gc.blocked = ''; gSave(); renderSetup(); gRender();
+});
 $('g-options').addEventListener('input', () => gRender());
 // Debate team: the topic (page memory only, like the group notice), who sits where, and the draw.
 function gRenderDebate() {
@@ -4821,7 +4908,7 @@ function gMarkdown(now = new Date()) {
     const t = hm(new Date(m.ts));
     const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
-    if (m.kind === 'ai' && m.final) lines.push(`**${t} ${m.name} (${gCloserDef(m).mark}):**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
+    if (m.kind === 'ai' && (m.final || m.whole)) lines.push(`**${t} ${m.name}${m.final ? ` (${gCloserDef(m).mark})` : gMark(m)}:**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
     else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}${partsLine(m.videos) ? ` _(${partsLine(m.videos)})_` : ''}`, '');
     else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*${extra ? ` _(${extra})_` : ''}`, '');
