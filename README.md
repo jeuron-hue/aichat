@@ -135,7 +135,7 @@ A role is a setting on one AI: open it in Set up and pick from **Role**. No role
 
 - **Steelman** makes the best case for the view the others dismiss. **Steelman swap** states another AI's position at its strongest before its own. **Devil's advocate** argues the opposite of the room.
 - **Fact-checker** checks logic, sums, contradictions and unsupported claims. Without web search it marks each one "looks wrong", "can't confirm" or "no problem seen", from what it knows. Any AI can do this.
-- **Search the web** is a tick box under Fact-checker, off unless you tick it, on Claude and ChatGPT only: at most 3 searches a turn, US$0.01 each plus the pages it reads as tokens in. Its sources show under the reply, and the status bar names the search fee and the page tokens in the session spend. Gemini's box is greyed out until one real call confirms it can search. Claude needs web search allowed in the Claude Console.
+- **Search the web** is a tick box under Fact-checker, off unless you tick it, on Claude, ChatGPT and Gemini Helium: at most 3 searches a turn, US$0.01 each plus the pages it reads as tokens in. Gemini Helium is only asked for 3, because Google has no way to limit it, and costs US$0.014 a search at full price (5,000 a month are free). Its sources show under the reply, and the status bar names the search fee and the page tokens in the session spend. Claude needs web search allowed in the Claude Console.
 - **Summariser** takes normal turns, then makes one extra call when the run ends: what is agreed, what is still open. One per chat.
 - **Rotate roles each round** moves the first three among the AIs. In Critic mode the critic has no role while it holds the seat.
 
@@ -196,7 +196,7 @@ Pick **Verify** under Mode and ask your question, in the group notice or as your
 
 Press **1 more round** to have the answer corrected and checked again. Answers and checks are never cut at Max characters. The calls are one per AI each round. If no answer comes back, no check is paid for.
 
-Nobody searches the web unless you allow it. To let a checker search, open that member in Set up and tick **Search the web** (Claude and ChatGPT only, up to 3 searches a turn, with sources under the reply and the cost in the session spend). This tick is separate from the Fact-checker's. Without it, a check goes by what the AI knows, so "no problem seen" is not proof.
+Nobody searches the web unless you allow it. To let a checker search, open that member in Set up and tick **Search the web** (Claude, ChatGPT and Gemini Helium, up to 3 searches a turn, which Google cannot enforce for Gemini, with sources under the reply and the cost in the session spend). This tick is separate from the Fact-checker's. Without it, a check goes by what the AI knows, so "no problem seen" is not proof.
 
 ## YouTube videos (v0.11.0)
 
