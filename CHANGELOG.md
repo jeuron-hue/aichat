@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.42.0, 25/12/26 2218 hrs
+- Verify: the rules in your question win over aichat's (Gary, 25/12/26). The checkers go by its rules and facts first, and by what they know only where the question does not limit them. The same goes for a checker that may search the web, and the AI that answers is told that your rules come first.
+- Verify: the checks are blind. Each checker sees only the answer, never another check, in a further round too. The AI that answers still reads all the checks before it corrects its answer.
+- Verify: you see all the checks together, once the last one is in. Until then a line says how many are in. If you stop the run, those already in are shown. A check that fails is shown at once.
+- Jury: every blind vote has a third line, REASON, with one sentence (Gary, 25/12/26). The votes show once everyone has voted, and the tally lists each AI's reason, also when all agree. The minority still explains in full afterwards.
+- Download chat leaves out votes or checks that are not shown yet, and says how many.
+- No ac-chat change.
+
 ## v0.41.0, 25/12/26 1847 hrs
 - Group chat: you are no longer in the room in Verify, Pre-mortem, Jury and Relay, as in Debate team (Gary, 25/12/26). The AIs are not told that a person is there and never get your name. Your first message is a Topic card, later ones are "Added to the topic"; in Relay they are the Task and "Added to the task". Files and YouTube links come from the topic or task too.
 - If you switch to one of these four modes and only press Start, what you wrote earlier in the chat is the topic. A message sent in the mode becomes its own topic, and the older ones read "Earlier in this chat". Each mode has its own topic, so a debate after a jury starts with a new one.

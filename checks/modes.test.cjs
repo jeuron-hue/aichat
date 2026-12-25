@@ -578,19 +578,21 @@ const shots = process.env.SHOTS;
   await open({ mode: 'jury', members: ['a', 'b', 'c', 'd'].map((k, i) => AI(k, ['anthropic', 'gemini', 'qwen', 'deepseek'][i], k === 'a' ? { role: 'devil' } : {})) });
   assert.match(await text('#gbar'), /4 AIs · 2 rounds · up to 8 calls · Jury mode/);
   await page.click('#gbar-btn'); assert.match(await text('#gbar'), /Put the question in the group notice/); assert.equal(calls.length, 0);
-  reply = votes({ a: 'VERDICT: Yes\nCONFIDENCE: 80%', b: '**Verdict:** No.\n**Confidence:** 55%', c: 'VERDICT: YES CONFIDENCE: 0.9', d: 'Verdict: yes\nConfidence: 70' });
+  reply = votes({ a: 'VERDICT: Yes\nCONFIDENCE: 80%\nREASON: It pays back in a year.', b: '**Verdict:** No.\n**Confidence:** 55%\n**Reason:** The verdict: yes camp ignores\nthe confidence: 10% repair record.**', c: 'VERDICT: YES CONFIDENCE: 0.9 REASON: We need <b>two</b>', d: 'Verdict: yes\nConfidence: 70' });
   await page.fill('#input', 'Should we buy the reactor?'); await page.click('#send'); await settle();
   assert.equal(who(), 'abcd' + 'b', 'four votes, then only the dissenter');
   for (const c of calls.slice(0, 4)) {
     assert.doesNotMatch(allOf(c), /\): VERDICT|\*\*Verdict/i, 'votes are blind');
-    assert.match(lastOf(c), /VERDICT: one of these, word for word: Yes \/ No\nCONFIDENCE: /);
+    assert.match(lastOf(c), /VERDICT: one of these, word for word: Yes \/ No\nCONFIDENCE: .*\nREASON: your main reason, in one sentence\nSay no more than that/); assert.match(lastOf(c), /exactly these three lines/);
     assert.doesNotMatch(lastOf(c), /Devil's advocate/);
   }
   const last = lastOf(calls[4]);
-  assert.match(last, /\[System\] Tally\. Yes: 3 \(A 80%, C 90%, D 70%\)\. No: 1 \(B 55%\)\. The jury says Yes, 3 to 1\. Now only the minority explains: B\./);
+  assert.match(last, /\[System\] Tally\. Yes: 3 \(A 80%, C 90%, D 70%\)\. No: 1 \(B 55%\)\. The jury says Yes, 3 to 1\. Now only the minority explains in full: B\./);
   assert.match(last, /You voted "No", and the jury's answer is "Yes"; the tally is above\./);
   assert.deepEqual(await tags(), [['A', 'YES · 80% SURE'], ['B', 'NO · 55% SURE'], ['C', 'YES · 90% SURE'], ['D', 'YES · 70% SURE'], ['B', 'EXPLAINS']]);
-  assert.match(await text('.gtally'), /^TALLYYes3A 80%, C 90%, D 70%No1B 55%$/);
+  assert.match(await text('.gtally'), /^TALLYYes3A 80%: It pays back in a year\.C 90%: We need <b>two<\/b>D 70%, gave no reasonNo1B 55%: The verdict: yes camp ignores the confidence: 10% repair record\.$/);
+  assert.match(last, /A \(juror\): VERDICT: Yes CONFIDENCE: 80% REASON: It pays back in a year\./, 'the one who explains has read the reasons');
+  assert.match((await lines())[0], /with a reason in one sentence\. Then the tally is shown with the reasons, and only the minority explains in full\./);
   assert.match(await text('#gbar'), /Finished · 2 rounds · The jury says Yes, 3 to 1 · Next: up to 8 calls/);
   await shot('jury');
   assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Verdicts to choose from:\*\* Yes, No\n[\s\S]*\[System\] Tally\. Yes: 3/);
@@ -608,10 +610,24 @@ const shots = process.env.SHOTS;
   reply = (b, l) => (b.model === 'md' ? { error: 'offline' } : votes({ a: 'VERDICT: Yes\nCONFIDENCE: 51%', b: 'VERDICT: No\nCONFIDENCE: 52%', c: 'It depends on the price.' })(b, l));
   await page.fill('#input', 'And at half the price?'); await page.click('#send'); await settle();
   assert.equal(who().slice(9), 'abcd' + 'ab');
-  assert.match((await lines()).join('\n'), /The jury is split, 1 to 1\. Not counted, because no clear verdict came: C, D\. Now everyone who voted explains: A, B\./);
+  assert.match((await lines()).join('\n'), /The jury is split, 1 to 1\. Not counted, because no clear verdict came: C, D\. Now everyone who voted explains in full: A, B\./);
   assert.ok((await tags()).some((t) => t.join() === 'C,NO CLEAR VERDICT'));
   assert.match(lastOf(calls[13]), /the jury has no single answer/);
   ok('Jury: all agreed ends the run, a split makes everyone explain, and a vote that cannot be read is named, not guessed');
+
+  // the votes stay off the screen until all are in, with the tally; a failed one shows at once
+  await open({ mode: 'jury', members: ['a', 'b', 'c', 'd'].map((k, i) => AI(k, ['anthropic', 'gemini', 'qwen', 'deepseek'][i])) });
+  reply = (b, l) => (b.model === 'mb' ? { error: 'offline' } : votes({ a: 'VERDICT: Yes\nCONFIDENCE: 80%\nREASON: ra', c: 'VERDICT: Yes\nCONFIDENCE: 90%\nREASON: rc', d: 'VERDICT: Yes\nCONFIDENCE: 70%\nREASON: rd' })(b, l));
+  await page.evaluate(() => { $('gstep').checked = true; }); await page.fill('#input', 'Q?'); await page.click('#send'); await settle();
+  assert.equal((await tags()).length, 0); assert.match(await text('#gwaiting'), /^In so far: 1 of 4 votes\. You see them together, with the tally, when the last one is in, or if you stop the run\.$/); await shot('jury-waiting');
+  await go(); await go(); assert.equal((await tags()).length, 0); assert.match(await text('#gwaiting'), /2 of 4/); assert.match(await text('#glog'), /B couldn't reply/);
+  const early = await page.evaluate(() => gMarkdown()); assert.match(early, /\*\*Not in this file:\*\* 2 replies already in, held back until the round is over\./); assert.doesNotMatch(early, /REASON: ra/);
+  await page.evaluate(() => { $('gstep').checked = false; }); await go();
+  assert.equal(who(), 'abcd', 'all agree, so nobody explains'); assert.equal(await page.$('#gwaiting'), null);
+  assert.deepEqual(await page.$$eval('#glog .gmsg .who, #glog .gpill.err, #glog .gtally', (e) => e.map((x) => (x.className === 'gtally' ? 'tally' : x.textContent[0]))), ['A', 'B', 'C', 'D', 'tally'], 'each at its own place');
+  assert.match(await text('.gtally'), /A 80%: raC 90%: rcD 70%: rdNot counted/);
+  assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Not in this file/);
+  ok('Jury: votes and reasons show together once all have voted, also when all agree; a failed vote shows at once');
 
   // own verdicts, one starting with another; Stop between the vote and the reasons
   await open({ mode: 'jury', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'qwen')] });
@@ -779,18 +795,39 @@ const shots = process.env.SHOTS;
   await page.fill('#input', 'What should I know about THF?'); await page.click('#send'); await settle();
   assert.equal(vkinds(), 'Acc'); assert.ok(calls.every((c) => !('search' in c)), "a Fact-checker's tick from another mode does not carry over to Verify");
   assert.match(lastOf(calls[1]), /A has answered the topic; its latest answer is above, marked "\(answer\)"[\s\S]*Never say that anything is verified, confirmed or proven/); assert.match(allOf(calls[1]), /A \(answer\): answer 1\n\nfact[\s\S]*end 1/);
+  const CHECK = /\(checker, |boiling point of THF|formula\n2\./;
+  for (const c of [calls[1], calls[2]]) {
+    assert.doesNotMatch(allOf(c), CHECK, 'the checks are blind'); assert.match(lastOf(c), /You check blind: you see only the answer, never another check\./);
+    assert.match(lastOf(c), /Its own rules come first and win over the ones here\. Check each claim against the rules and the facts given there first\. Go by what you know only where the topic does not limit you: if it says to use only its own facts, do the same\. You cannot look anything up\./);
+  }
+  assert.match(lastOf(calls[0]), /Rules that the topic sets come first and win over the ones here\./);
   assert.deepEqual(await tags(), [['A', 'ANSWER'], ['B', 'CHECK, NO SEARCH'], ['C', 'CHECK, NO SEARCH']]);
   assert.deepEqual(await page.evaluate(() => gc.messages.filter((m) => m.marks).map((m) => m.marks)), [{ wrong: 1, unsure: 1, fine: 1 }, { wrong: 0, unsure: 0, fine: 2 }]);
   assert.match(await text('#gbar'), /Finished · 1 round · 1 of 2 checkers marked something “looks wrong”; 1 can't confirm something · Next/);
   assert.match(await page.$$eval('#glog .gmsg .gbub', (e) => e[1].textContent), /looks wrong[\s\S]*formula\.$/); await shot('verify');
-  assert.match((await lines()).join('\n'), /Mode: Verify\. A answers, and the others only check its claims: B \(no web search\), C \(no web search\)\./);
+  assert.match((await lines()).join('\n'), /Mode: Verify\. A answers, and the others only check its claims, each without seeing another check: B \(no web search\), C \(no web search\)\./);
   // one more round corrects it; a new question is answered
   await page.click('#gbar-btn'); await settle();
-  assert.equal(vkinds().slice(3), 'Acc'); assert.match(lastOf(calls[3]), /B \(checker, no web search\)[\s\S]*Post your answer again, in full and corrected/);
+  assert.equal(vkinds().slice(3), 'Acc'); assert.match(lastOf(calls[3]), /B \(checker, no web search\)[\s\S]*C \(checker, no web search\)[\s\S]*Post your answer again, in full and corrected/);
+  assert.match(allOf(calls[4]), /answer 4/); assert.doesNotMatch(lastOf(calls[4]), CHECK, 'nor the checks of an earlier round'); assert.doesNotMatch(allOf(calls[5]), /boiling point of THF/); assert.doesNotMatch(allOf(calls[4]), /formula\n2\./);
   await page.fill('#input', 'And 2-MeTHF?'); await page.click('#send'); await settle();
   assert.equal(vkinds().slice(6), 'Acc'); assert.match(lastOf(calls[6]), /Answer the latest message marked "Added to the topic" in full/);
   assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Answers:\*\* A\n- \*\*Check:\*\* B \(no web search\), C \(no web search\)/);
   ok('Verify: one answers whole, the others only check, nobody searches, and a further round corrects the answer');
+
+  // the checks stay off the screen until all are in; Stop shows what there is; Open then has them all
+  await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'openai')] });
+  reply = vreply; await page.evaluate(() => { $('gstep').checked = true; }); await page.fill('#input', 'THF?'); await page.click('#send'); await settle();
+  assert.deepEqual((await tags()).map((t) => t[0]), ['A']); assert.equal(await page.$('#gwaiting'), null);
+  await go(); assert.deepEqual((await tags()).map((t) => t[0]), ['A']); assert.match(await text('#gwaiting'), /^In so far: 1 of 2 checks\. You see them together when the last one is in, or if you stop the run\.$/); await shot('verify-waiting');
+  await go();
+  assert.deepEqual((await tags()).map((t) => t[0]), ['A', 'B', 'C']); assert.equal(calls.length, 3); assert.equal(await page.$('#gwaiting'), null, 'paused after the last check: all are in, so all show');
+  await go(); assert.equal(await page.evaluate(() => gc.status), 'finished'); assert.equal(calls.length, 3);
+  await go(); await go(); assert.equal((await tags()).length, 4); await page.click('#gbar-end');
+  assert.equal((await tags()).length, 5); assert.equal(await page.$('#gwaiting'), null); assert.equal(calls.length, 5);
+  await page.evaluate(() => { $('gstep').checked = false; }); await page.selectOption('#gmode', 'open'); await page.fill('#input', 'So?'); await page.click('#send'); await settle();
+  assert.match(lastOf(calls[6]), /C \(checker, no web search\)/, 'in Open B reads the check it was kept from');
+  ok('Verify: the checks are blind, and show together once all are in or the run is stopped');
 
   // the tick: off by default, one AI at a time, Claude and ChatGPT only, never for the one who answers
   await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'openai'), AI('c', 'gemini')] });
@@ -801,7 +838,7 @@ const shots = process.env.SHOTS;
   assert.match(await text('#gchips'), /CHECKS, WEB/);
   reply = (b, l, k) => (vjob(b) === 'w' ? { lines: [{ query: 'THF boiling point' }, { src: { url: 'https://example.org/thf', title: 'THF data' } }], t: 'source found: boiling point', usage: { in: 900, out: 10, search: 1, pages: 800 } } : { t: vjob(b) === 'A' ? 'answer' : 'All good to me.' });
   await page.fill('#input', 'THF?'); await page.click('#send'); await settle();
-  assert.equal(vkinds(), 'Awc'); assert.deepEqual(calls.map((c) => c.search === true), [false, true, false]); assert.match(lastOf(calls[1]), /at most 3 times this turn/);
+  assert.equal(vkinds(), 'Awc'); assert.deepEqual(calls.map((c) => c.search === true), [false, true, false]); assert.match(lastOf(calls[1]), /Search the web, or go by what you know, only where the topic does not limit you: if it says to use only its own facts, do the same and do not search\. You may search the web, at most 3 times this turn/);
   assert.deepEqual((await tags())[1], ['B', 'CHECK, WEB']); assert.match(await text('#gbar'), /No checker marked anything “looks wrong”; no clear marks from C[\s\S]*of which web search: 1 web search US\$/);
   assert.match(await text('#glog'), /Searched for: THF boiling point/);
   await page.selectOption('#g-answers', 'b'); assert.equal(await page.evaluate(() => 'vsearch' in gs.members[1]), false);
