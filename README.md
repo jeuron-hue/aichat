@@ -196,9 +196,9 @@ Pick **Interview** under Mode and say what it is about, in the group notice or a
 
 Pick **Verify** under Mode and ask your question, in the group notice or as your message. It needs at least 2 AIs.
 
-1. One AI answers: the first member, or the one you pick in Set up under VERIFY.
-2. Each of the others only checks its claims, and marks each one "looks wrong", "can't confirm" or "no problem seen". No checker sees another check, and you see them all together once the last one is in (v0.42.0).
-3. The bar says how many checkers marked something as wrong.
+1. One AI answers in numbered claims: the first member, or the one you pick in Set up under VERIFY.
+2. Each of the others checks every claim, one line for each number, and marks it "looks wrong", "can't confirm" or "no problem seen". No checker sees another check, and you see them all together once the last one is in (v0.42.0).
+3. A table under the checks has a row for each claim and a column for each checker (v0.43.0). "Not checked" means that a checker left the claim out, grouped it with others or gave another mark; aichat never guesses one. The bar names the claims marked "looks wrong" and who marked them. The table is in Download chat too, and no AI is sent it.
 
 Rules in your question win over the mode's own. The checkers go by its rules and facts first, and by what they know only where it does not limit them. So "use only the facts below" holds for them too.
 

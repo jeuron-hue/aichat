@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.43.0, 25/12/26 2258 hrs
+- Verify: the AI that answers numbers its claims 1, 2, 3 and so on, unless your question already asks for numbered claims (Gary, 25/12/26). The corrected answer in a further round does the same.
+- Verify: each checker writes one line for every claim, in number order: the number, one of the three marks, then the reason. The limit of 8 lines is gone, and no claim may be skipped or grouped. For each claim it asks two things: does it match the facts, and do the facts support the conclusion.
+- Verify: a table under the checks shows every claim and what each checker marked it. A claim that a checker left out, grouped with others, marked twice or gave a mark of its own reads "not checked". Nothing is guessed. The table is in Download chat (.md and PDF) too, and no AI is sent it.
+- Verify: the result line names the claims marked "looks wrong" and who marked them, and says how many marks are missing.
+- No other mode changed. No ac-chat change.
+
 ## v0.42.0, 25/12/26 2218 hrs
 - Verify: the rules in your question win over aichat's (Gary, 25/12/26). The checkers go by its rules and facts first, and by what they know only where the question does not limit them. The same goes for a checker that may search the web, and the AI that answers is told that your rules come first.
 - Verify: the checks are blind. Each checker sees only the answer, never another check, in a further round too. The AI that answers still reads all the checks before it corrects its answer.
