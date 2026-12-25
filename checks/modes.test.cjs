@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }); return res.end(); }
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => mock(JSON.parse(b), res)); return;
   }
-  const f = path.join(ROOT, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
+  const f = path.join(ROOT, req.url.split('?')[0] === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': { '.html': 'text/html', '.js': 'text/javascript' }[path.extname(f)] || 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
@@ -746,6 +746,19 @@ const shots = process.env.SHOTS;
   await page.selectOption('.f-role', ''); assert.equal(await page.isDisabled('.f-persona'), false); assert.equal(await page.inputValue('.f-persona'), 'Pirate');
   assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).members[1].persona), 'Pirate');
   ok("Persona is greyed out and unsent for the judge, the Fact-checker and Verify's checkers, and comes back");
+
+  // ---------- Gemini search test address (v0.38.2) ----------
+  const gem = { rounds: 1, members: [AI('a', 'gemini', { role: 'fact', model: 'gemini-helium' }), AI('b', 'gemini', { model: 'gemini-4-hydrogen' }), AI('c')] };
+  await open(gem); await page.click('#gsetup-btn'); await member(0);
+  assert.equal(await page.isDisabled('.f-search'), true, 'greyed out on the normal address');
+  await page.evaluate(() => { gs.members[0].search = true; }); await go(); assert.ok(calls.every((c) => !('search' in c)), 'a forced tick sends nothing either');
+  await open(gem); await page.goto(base + '/?gemini-search-test=1'); await page.waitForSelector('#app:not([hidden])'); await page.click('#tab-group'); await page.click('#gsetup-btn'); await member(0);
+  assert.equal(await page.isDisabled('.f-search'), false); assert.equal(await page.isChecked('.f-search'), false, 'still off until it is ticked');
+  assert.match(await text('.gs-searchnote'), /^Off unless you tick it\. It is asked for at most 3 searches a turn, but Google cannot hold it to that, at US\$0\.0140? each/);
+  await page.check('.f-search'); await go();
+  assert.deepEqual(calls.map((c) => c.search === true), [true, false, false]);
+  await member(1); await page.selectOption('.f-role', 'fact'); assert.equal(await page.isDisabled('.f-search'), true, 'Helium only');
+  ok('Gemini search: greyed out on the normal address; the test address opens it for Helium only, off until ticked');
 
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
