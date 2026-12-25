@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.34.0, 25/12/26 1512 hrs
+- Group chat: Pre-mortem, a new mode (Gary, 14/12/26 and 25/12/26). Every AI is told that your plan failed six months from now and says why. Nobody sees the others' reasons until every AI has answered.
+- The plan is what you put in the group notice or send as a message, files included. Without one, Start says so and spends nothing.
+- One round, one call per AI. A further round adds only causes nobody has named yet. Set Mode to Open afterwards to talk the reasons over.
+- Roles, the Final rewrite and the critic settings are greyed out in this mode. Mode cannot be changed while a run is on, so the reasons stay hidden.
+- Set up explains the mode in its own box, and says so when Max characters is short for it.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.33.0, 25/12/26 1508 hrs
 - Group chat: Debate team, a new mode (Gary, 20/12/26 and 25/12/26). Two teams of 2 to 4 AIs argue one topic: one says yes, the other no. A judge reads the whole debate, speaks once at the end and must name a winner, which shows on its message and in the status bar. It needs at least 5 AIs and takes up to 10 (other modes stay at 8).
 - The topic goes in Set up, or is your first message. It is not saved. Topic and seats stay fixed until New chat.
