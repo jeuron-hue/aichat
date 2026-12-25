@@ -958,7 +958,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.40.1';
+const APP_VERSION = '0.41.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1632,7 +1632,7 @@ function renderSlots() {
   $('add2').hidden = two;
   $('modeseg').hidden = !two;
   $('app').classList.toggle('wide', two && mode === 'side');
-  $('input').placeholder = screen === 'group' ? (gMode().person ? 'Jump in…' : 'Add to the topic…') : two ? 'Message both AIs' : 'Message';
+  $('input').placeholder = screen === 'group' ? gHint() : two ? 'Message both AIs' : 'Message';
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   // Relay controls (v0.11.2): ask the AI that did not speak last to reply to the one that did,
   // and, once AI 2 has spoken, another full round (AI 1, then AI 2).
@@ -3343,16 +3343,20 @@ const G_VERDICT = () => {
 //   person          whether the AIs may know that a person is in the room. false: nothing they are sent
 //                   names Gary or a host, his messages go in under the name card() gives them (the first
 //                   as the topic), and what they were told of him in another mode is kept from them
+//   words           what a mode without a person calls his first message, the later ones, and the thing
+//   card(fresh)     the name his next message gets; fresh: it starts the mode's first run in this chat
+//   adopts          what he wrote before the mode began is its topic, as long as he has sent no other
 //   stuck(), stuckText   whether the run cannot go on (AIs sitting out), and what the bar says
 //   intro, note()   what the empty chat says; how the mode works, for its box in Set up
 //   rewrites, critic     whether the Final rewrite and the critic settings apply
 //   noCloser(), result(), about()   the bar's note when a closing call has no AI to make it, the bar's
 //                   outcome of a finished run, and extra header lines for the download
-const G_TOPIC = 'Topic', G_ADDED = 'Added to the topic';
+const G_TOPIC = 'Topic', G_ADDED = 'Added to the topic', G_EARLIER = 'Earlier in this chat';
 const G_BASE = {
   roles: [], keeps: true, locked: () => false, rests: '', spins: () => false,
   order: () => gs.members.map((m) => m.id),
-  person: true, card: () => (gc.messages.some((m) => m.card) ? G_ADDED : G_TOPIC),
+  person: true, words: [G_TOPIC, G_ADDED, 'topic'], adopts: false,
+  card: (fresh) => gMode().words[fresh && !gc.messages.some((m) => m.card === gs.mode) ? 0 : 1],
   max: G_MAX, fixed: false, rewrites: true, critic: true,
   own: 0,
   rounds: () => (gMode().own ? (gs.roundsBy || {})[gs.mode] || gMode().own : gs.rounds),
@@ -3408,7 +3412,7 @@ const G_MODES = {
   debate: { name: 'Debate team', roles: ['fact'], max: 10, fixed: true, own: 3, rewrites: false, critic: false,
     // Gary is not in the room (v0.40.0, 25/12/26). A topic typed in Set up is the topic, so then every
     // message of his adds to it.
-    person: false, card: () => (gc.debate && !gc.debate.where ? G_ADDED : G_BASE.card()),
+    person: false, card: (fresh) => (gc.debate && !gc.debate.where ? G_ADDED : G_BASE.card(fresh)),
     seats: ' Seats, the Fact-checker\'s too, are picked under DEBATE TEAM.',
     intro: 'Two teams of 2 to 4 AIs argue one topic: one team says yes, the other no. A judge picks the winner at the end. Write the topic in Set up and press Start, or send it as a message.',
     // The teams alternate strictly, across rounds too (v0.40.0, Gary 25/12/26): a coin toss picks the
@@ -3476,7 +3480,7 @@ const G_MODES = {
     about: () => (gc.debate ? [['Debate topic', gc.debate.topic.replace(/\s*\n\s*/g, ' ')], ...['for', 'against', 'judge'].map((s) => [G_JOBS[s].name, gSeated(s).map((m) => m.name).join(', ') || '(none)']), ['Sides', G_DRAWN[gc.debate.drawn]], ['Opened by', `the ${gc.debate.opens.toUpperCase()} team, by coin toss`]] : []) },
   // Pre-mortem (v0.34.0, Gary's definition of 14/12/26): the plan failed in six months, each AI says
   // why, blind. The answers of one round stay hidden from the others until the round is over.
-  premortem: { name: 'Pre-mortem', fixed: true, own: 1, rewrites: false, critic: false,
+  premortem: { name: 'Pre-mortem', person: false, adopts: true, fixed: true, own: 1, rewrites: false, critic: false,
     intro: 'Assume your plan has failed six months from now. Each AI says why, without seeing what the others say. Put the plan in the group notice and press Start, or send it as a message.',
     note: () => 'Each AI is told the plan failed six months from now and says why. Nobody sees the others\' reasons until every AI has given its own. The plan is what you put in the group notice or send as a message. One round is enough; in a further round they have read the first reasons and add only new ones.' +
       (gs.maxChars < 400 ? ` Max characters is ${gs.maxChars}, about ${gWords()} words. Raise it below for fuller reasons.` : '') + ' No roles, Final rewrite or critic here.',
@@ -3490,7 +3494,7 @@ const G_MODES = {
     line: () => 'Mode: Pre-mortem. Everyone assumes the plan has failed six months from now and says why. Nobody sees the others\' reasons until every AI has given its own.' },
   // Jury (v0.35.0, Gary's definition of 14/12/26): a blind verdict with a confidence, the tally shown,
   // and only the dissenters explain.
-  jury: { name: 'Jury', fixed: true, own: 2, setRun: true, rewrites: false, critic: false,
+  jury: { name: 'Jury', person: false, adopts: true, fixed: true, own: 2, setRun: true, rewrites: false, critic: false,
     intro: 'Each AI votes on your question without seeing the other votes, and says how sure it is. Then the tally is shown, and only the AIs in the minority explain. Put the question in the group notice and press Start, or send it as a message.',
     note: () => 'First every AI votes and says how sure it is, without seeing the other votes. Then the tally is shown, and only the AIs in the minority explain, one call each. With no single leader, everyone explains. If all agree, it stops there. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
     rounds: () => 2, setRounds: () => {},
@@ -3519,10 +3523,10 @@ const G_MODES = {
     result: () => (gc.jury && gc.jury.bar) || '',
     key: () => 'jury', text: () => 'Jury',
     about: () => [['Verdicts to choose from', gOptions().join(', ')]],
-    line: () => `Mode: Jury. Everyone votes on ${gs.humanName}'s question without seeing the other votes, then the tally is shown and only the minority explains. Verdicts to choose from: ${gOptions().join(', ')}.` },
+    line: () => `Mode: Jury. Everyone votes on the question without seeing the other votes, then the tally is shown and only the minority explains. Verdicts to choose from: ${gOptions().join(', ')}.` },
   // Relay (v0.36.0, Gary's definition of 14/12/26): A drafts, B improves, C finalises, each seeing only
   // the last version. Nobody carries its own earlier turns, but what Gary wrote reaches every step.
-  relay: { name: 'Relay', roles: ['fact'], fixed: true, own: 1, keeps: false, rewrites: false, critic: false,
+  relay: { name: 'Relay', person: false, adopts: true, words: ['Task', 'Added to the task', 'task'], roles: ['fact'], fixed: true, own: 1, keeps: false, rewrites: false, critic: false,
     seats: ' The steps, the Fact-checker\'s too, are picked under RELAY.',
     intro: 'The AIs write one text in turn: the first drafts it, the next ones improve it, the last one finalises it. Each sees only the latest version. Say what to write in the group notice and press Start, or send it as a message.',
     note: () => 'Each AI sees your request and the latest version, nothing earlier. With a Fact-checker, its notes on that version go to the last step too. One round is one pass through all the steps; one more round, or a message such as “shorter, please”, starts again from the latest version. Versions are never cut at Max characters. Files and photos you send go to every step. No other roles, Final rewrite or critic here.',
@@ -3571,7 +3575,7 @@ const G_MODES = {
     line: () => (gGone() ? `${gs.humanName} said go. The questions are over, and everyone now answers.` : `Mode: Interview. Everyone only asks ${gs.humanName} questions, one each a round, until ${gs.humanName} says go.`) },
   // Verify (v0.38.0, Gary's definition of 14/12/26): one AI answers, the others only check its claims.
   // A further round, with nothing new from Gary, corrects the answer and checks it again.
-  verify: { name: 'Verify', fixed: true, own: 1, rewrites: false, critic: false,
+  verify: { name: 'Verify', person: false, adopts: true, fixed: true, own: 1, rewrites: false, critic: false,
     intro: 'One AI answers your question, and the others only check its claims. Put the question in the group notice and press Start, or send it as a message.',
     note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”. Nobody searches the web unless you allow it: open a Claude, ChatGPT or Gemini Helium member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
     ready: () => (gs.members.length < 2 ? 'Verify needs at least 2 AIs: one to answer and one to check. Add 1 in Set up.' : ''),
@@ -3605,14 +3609,14 @@ const gAnswerer = () => gs.members.find((m) => m.answers) || gs.members[0];
 const gCheckWeb = (m) => m !== gAnswerer() && m.vsearch === true && gCanSearch(m);
 const gCheckers = () => gs.members.filter((m) => m !== gAnswerer());
 const gAnswerText = () => {
-  const h = gs.humanName, i = gc.messages.findLastIndex((m) => m.kind === 'ai' && m.job === 'verify'), asked = gc.messages.slice(i + 1).some((m) => m.kind === 'human');
+  const i = gc.messages.findLastIndex((m) => m.kind === 'ai' && m.job === 'verify'), asked = gc.messages.slice(i + 1).findLast((m) => m.kind === 'human');
   const how = 'Put each claim plainly, with its numbers and units, and say where you are not sure. The word limit does not apply to this message, but do not pad it: about 250 words, more only if the question needs it. Do not invent facts or sources. Do not reply [pass].';
-  if (i < 0 || asked) return `the one who answers. ${i < 0 ? `What ${h} wants to know is in the group notice or in ${h}'s messages. Give your full answer.` : `Answer ${h}'s latest message in full. If it is about your earlier answer, take in what the checkers marked there.`} The other members will check your claims and do nothing else. ${how}`;
+  if (i < 0 || asked) return `the one who answers. ${i < 0 ? `What you have to answer is ${gWhere()}. Give your full answer.` : `Answer the latest message marked "${gBy(asked)}" in full. If it is about your earlier answer, take in what the checkers marked there.`} The other members will check your claims and do nothing else. ${how}`;
   return `the one who answers. The other members have checked your last answer, and their marks are above. Post your answer again, in full and corrected: put right what they showed to be wrong, and take out or soften what nobody could confirm. Where you still think a marked claim is right, keep it and say why in a few words. ${how}`;
 };
 function gCheckText(web) {
-  const a = gAnswerer().name, h = gs.humanName, last = web ? '"source found"' : '"no problem seen"';
-  return `checker, with${web ? '' : 'out'} web search. ${a} has answered ${h}; its latest answer is above, marked "(answer)". You only check the claims in it: facts, figures, sums, logic, and whether it answers what was asked. Do not write an answer of your own, and leave style alone. ` +
+  const a = gAnswerer().name, last = web ? '"source found"' : '"no problem seen"';
+  return `checker, with${web ? '' : 'out'} web search. ${a} has answered the topic; its latest answer is above, marked "(answer)". You only check the claims in it: facts, figures, sums, logic, and whether it answers what was asked. Do not write an answer of your own, and leave style alone. ` +
     (web ? 'You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. ' : 'You cannot look anything up, so go by what you know. ') +
     `Write one line for each claim that matters, at most 8 lines, the most serious first. Start each line with exactly one of these marks: "looks wrong", "can't confirm", ${last}. Then name the claim in a few words and give the reason, and where you know what is right, say it. ` +
     (web ? 'Use "source found" only for a claim that a page you found this turn backs up, and cite that page. ' : 'Never say that anything is verified, confirmed or proven: you have not looked it up. ') +
@@ -3642,6 +3646,9 @@ function gInterviewText(ask) {
 const G_STEP_DOES = { draft: 'drafts', improve: 'improves', fact: 'checks the facts', finalise: 'finalises' };
 for (const k of Object.keys(G_MODES)) G_MODES[k] = { ...G_BASE, ...G_MODES[k] };
 const gMode = () => G_MODES[gs.mode];
+const gHint = () => (gMode().person ? 'Jump in…' : `Add to the ${gMode().words[2]}…`); // the message box
+// Where the AIs find what they work on, in a mode without a person in the room.
+const gWhere = () => { const [first, more] = gMode().words; return `in the group notice, in the message marked "${first}" (later ones are marked "${more}") or in attached files`; };
 // ---------- Relay: the steps ----------
 // The first AI drafts, the last finalises and those between improve, unless Gary picks the first or the
 // last (`step` on the member). One Fact-checker may be a step of its own, just before the last.
@@ -3656,13 +3663,13 @@ function gSteps() {
 const gStepOf = (member) => (gSteps().find(([m]) => m === member) || [])[1] || '';
 const gVersion = () => gc.messages.findLast((m) => m.kind === 'ai' && G_VERSIONS.includes(m.job)) || null;
 function gRelayText(step, member) {
-  const v = gVersion(), h = gs.humanName, names = gSteps().filter(([, k]) => k !== 'fact');
-  const what = `The task is what ${h} has asked for, in the group notice, in messages or in attached files.`;
+  const v = gVersion(), names = gSteps().filter(([, k]) => k !== 'fact');
+  const what = `The task is ${gWhere()}.`;
   const only = 'Post only the text itself, in full and ready to use: no preface, no notes, no word on what you changed. Do not invent facts. Do not reply [pass].';
   const notes = v && gc.messages.some((m) => m.id > v.id && m.kind === 'ai' && ['fact', 'factweb'].includes(m.job))
-    ? ' The Fact-checker\'s notes on it are above too: correct what they mark "looks wrong", and take out or soften what they mark "can\'t confirm" unless it comes from ' + h + '.' : '';
+    ? ' The Fact-checker\'s notes on it are above too: correct what they mark "looks wrong", and take out or soften what they mark "can\'t confirm" unless it comes from the task.' : '';
   const from = v ? ` The latest version is ${v.senderId === member.id ? 'your own' : v.name + "'s"}, above; you see no earlier one.${notes}` : ' No version has reached you, because the steps before you failed, so write it yourself from the task.';
-  if (step === 'draft') return `drafter, the first step of a relay. ${what} ${v ? `There is a version already, ${v.name}'s, above. Work from it: do what ${h} has asked for since, and otherwise make it better.${notes}` : 'Write the first full draft.'} After you, ${names.slice(1).map(([m]) => m.name).join(', then ')} will work on it, each seeing only the latest version. ${only}`;
+  if (step === 'draft') return `drafter, the first step of a relay. ${what} ${v ? `There is a version already, ${v.name}'s, above. Work from it: do what has been added to the task since, and otherwise make it better.${notes}` : 'Write the first full draft.'} After you, ${names.slice(1).map(([m]) => m.name).join(', then ')} will work on it, each seeing only the latest version. ${only}`;
   if (step === 'improve') return `improver, a middle step of a relay. ${what}${from}${v ? ' Improve it: correct what is wrong, clear up what is unclear, add what the task asks for and it lacks, and keep what already works. Do not make it longer than it needs to be.' : ''} ${only}`;
   return `finaliser, the last step of a relay. ${what}${from}${v ? ' Turn it into the finished text: check it against the task, correct any mistake left, cut what is not needed, and make the wording even from start to end.' : ''} ${only}`;
 }
@@ -3752,14 +3759,14 @@ const G_JOBS = {
   against: { name: 'Against', is: 'on the AGAINST team', tag: 'AGAINST', cls: ' tag-against', mark: 'AGAINST team', spoke: 'Argued against the topic', holds: 'On the AGAINST team: argues against the topic', text: (m) => gDebaterText('against', m) },
   judge: { name: 'Judge', neutral: true, is: 'the judge', tag: 'JUDGE', mark: 'judge', spoke: 'The judge', holds: 'The judge: speaks once, at the end, and picks the winner', text: () => 'judge.' },
   premortem: { name: 'Pre-mortem', tag: 'PRE-MORTEM', chip: '', mark: 'pre-mortem', spoke: 'Said why the plan failed, without seeing the others\' reasons', holds: '', text: () => {
-    const plan = `The plan is what ${gs.humanName} has put to the group, in the group notice, in messages or in attached files.`;
+    const plan = `The plan is ${gWhere()}.`;
     if (gAgain('premortem')) return `pre-mortem, a further round. It is six months from now and the plan has failed. ${plan} You can now read the reasons the others gave earlier. Give the most likely cause that nobody has named yet, and how it brought the plan down. If the plan has changed since, start afresh with the plan as it is now. You still cannot see what the others say in this round. If you have no new cause, reply [pass].`;
     return `pre-mortem. It is six months from now and the plan has failed badly. ${plan} Looking back, say why it failed. You answer blind: nobody sees the others' reasons until every AI has given its own. ` +
       'Start with the single most likely cause and how it brought the plan down, tied to a detail of this plan. With room left, add the early sign that could already have been seen today, then a second cause. ' +
       'Do not say whether the plan is good, do not soften it and do not offer fixes. Do not invent facts about the plan: where you have to assume something, say so. Do not reply [pass].';
   } },
   juror: { name: 'Juror', tag: 'VERDICT', chip: '', mark: 'juror', spoke: 'Voted without seeing the other votes', holds: '', text: () =>
-    `juror. The question is the one ${gs.humanName} has put to the group, in the group notice, in messages or in attached files. You vote blind: nobody sees another vote until everyone has voted. ` +
+    `juror. The question is ${gWhere()}. You vote blind: nobody sees another vote until everyone has voted. ` +
     `${gAgain('juror') ? 'This is a new vote. Go by everything said so far, and change your verdict only if a reason convinced you, not because you were outvoted. ' : ''}` +
     `Reply with exactly these two lines and nothing else:\nVERDICT: one of these, word for word: ${gOptions().join(' / ')}\nCONFIDENCE: how sure you are that this verdict is right, from 0% to 100%\n` +
     'Do not explain: only the AIs in the minority will be asked to. You must pick one even if you are unsure, and let the confidence show the doubt. Do not reply [pass].' },
@@ -3962,7 +3969,19 @@ function gRoleCheck() {
   gAdd({ kind: 'system', forAI: true, mode: true, text: key ? `Roles now. ${key}.` : 'Roles now: none.' });
 }
 // Whose message it is, as the AIs read it: never Gary's name in a mode without a person in the room.
-const gBy = (m) => (m.kind === 'human' && !m.card && !gMode().person ? 'Earlier in this chat' : m.name);
+// `m.card` is the mode a card was sent in. A card of this mode keeps its name; what Gary wrote in
+// another mode is this one's topic where the mode adopts it and he has sent no topic of its own.
+function gBy(m) {
+  const { person, words, adopts } = gMode();
+  if (m.kind !== 'human' || person || m.card === gs.mode) return m.name;
+  if (!adopts || gc.messages.some((x) => x.card === gs.mode && x.name === words[0])) return G_EARLIER;
+  return words[gc.messages.find((x) => x.kind === 'human') === m ? 0 : 1];
+}
+// The same for a file, a photo or a video that came with it: "The topic shared the YouTube link".
+function gFrom(m) {
+  const by = gBy(m), words = gMode().person ? m.card && G_MODES[m.card].words : gMode().words;
+  return words && words.slice(0, 2).includes(by) ? 'The ' + words[2] : by;
+}
 function gAdd(m) { if (m.kind === 'system') m.told = gMode().person; m.id = ++gSeq; m.ts = Date.now(); m.round = gc.round; gc.messages.push(m); gRender(); return m; }
 
 // ---------- the prompts (from server.js) ----------
@@ -4090,7 +4109,7 @@ function gAttach(member, unread) {
   const parts = [], extra = [], vids = [];
   let nv = 0;
   for (const m of unread) {
-    const by = m.card ? 'The topic' : gBy(m);
+    const by = gFrom(m);
     for (const v of m.videos || []) {
       if (!watches(member.prov)) extra.push(`[${by} shared the YouTube link ${v.url}. You cannot watch videos here (only Gemini can): do not describe what it shows as if you had seen it.]`);
       else if (gBadVid.has(v.id) || v.bad) extra.push(`[${by} shared ${v.url}, which Gemini could not watch.]`);
@@ -4101,7 +4120,7 @@ function gAttach(member, unread) {
       }
     }
     for (const a of m.atts || []) {
-      if (a.kind === 'text') { extra.push(`[File ${a.name} from ${m.card ? 'the topic' : by}]\n${a.text}\n[End of ${a.name}]`); continue; }
+      if (a.kind === 'text') { extra.push(`[File ${a.name} from ${by.replace(/^The (?=topic$|task$)/, 'the ')}]\n${a.text}\n[End of ${a.name}]`); continue; }
       const ok = a.kind === 'image' ? t.image : t.pdf;
       if (ok && a.data.length <= budget) {
         budget -= a.data.length;
@@ -4493,7 +4512,7 @@ function gSend() {
   if (!vidPartsOk(text)) return;
   const starts = (gc.status === 'idle' || gc.status === 'finished') && gs.members.length > 0;
   if (starts && (!gModeOk(text) || !gCapOk('send'))) return;
-  const perSend = gMode().perSend();
+  const perSend = gMode().perSend(), fresh = gMode().fresh();
   if (starts) gBegin(text);
   $('input').value = ''; grow(); renderSend();
   const atts = pending; pending = [];
@@ -4503,7 +4522,7 @@ function gSend() {
     gAdd({ kind: 'system', forAI: true, text: `There is also a real person in the group, "${gs.humanName}", who just spoke for the first time.` });
   }
   gModeCheck();
-  gMode().heard(gAdd({ kind: 'human', senderId: 'human', ...(gMode().person ? { name: gs.humanName } : { name: gMode().card(), card: true }), text, atts, videos: takeVids(text) }));
+  gMode().heard(gAdd({ kind: 'human', senderId: 'human', ...(gMode().person ? { name: gs.humanName } : { name: gMode().card(fresh), card: gs.mode }), text, atts, videos: takeVids(text) }));
   renderVidbar();
   gToBottom();
   if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gMode().rounds(); gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
@@ -4738,7 +4757,7 @@ function gRenderRow2() {
     const to = G_MODES[o.value], why = o.value === gs.mode ? '' : live && (to.fixed || gMode().fixed) ? 'stop the run first' : gs.members.length > to.max ? `takes up to ${to.max} AIs` : '';
     o.disabled = !!why; o.textContent = to.name + (why ? ` (${why})` : '');
   }
-  if (screen === 'group') $('input').placeholder = gMode().person ? 'Jump in…' : 'Add to the topic…';
+  if (screen === 'group') $('input').placeholder = gHint();
   $('gtiles').innerHTML = gs.members.map((m) => gTileHtml(m)).join('') + CHEVRON;
   $('gtiles').setAttribute('aria-label', `Members: ${gs.members.map((m) => m.name).join(', ') || 'none'}. Tap to set up the group`);
   $('gsetup-btn').setAttribute('aria-expanded', String(gsOpen)); $('gtiles').setAttribute('aria-expanded', String(gsOpen));
