@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.38.0, 25/12/26 1533 hrs
+- Group chat: Verify, a new mode (Gary, 14/12/26 and 25/12/26). One AI answers, and the others only check its claims, marking each one "looks wrong", "can't confirm" or "no problem seen". The bar says how many checkers marked something as wrong.
+- One more round has the answer corrected and checked again. Set up picks who answers.
+- Nobody searches the web unless you tick it for a checker in Set up. It is a separate tick from the Fact-checker's, off by default, for Claude and ChatGPT only, with 3 searches a turn at most.
+- If no answer comes back, no check is made or paid for. A check that failed or gave no clear mark is named.
+- This is the last of the Group chat modes asked for on 25/12/26. Blind panel is not built.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.37.0, 25/12/26 1529 hrs
 - Group chat: Interview, a new mode (Gary, 14/12/26 and 25/12/26). The AIs only ask you questions, one each a round, until you say go. Then every AI gives its answer, never cut at Max characters.
 - Say go with the new Go button, or by sending "go", alone or as the last sentence of a message. What is in the message box goes along with the button.

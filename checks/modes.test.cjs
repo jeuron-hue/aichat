@@ -644,6 +644,67 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); assert.equal(await page.isVisible('#gbar-go'), true); await shot('interview-phone');
   ok('Interview fits a phone');
 
+  // ---------- Verify (v0.38.0) ----------
+  const vjob = (b) => (/Your role in this group: the one who answers/.test(lastOf(b)) ? 'A' : /Your role in this group: checker, without web search/.test(lastOf(b)) ? 'c' : /Your role in this group: checker, with web search/.test(lastOf(b)) ? 'w' : '?');
+  const vkinds = () => calls.map(vjob).join('');
+  const checks = { mb: "- \"looks wrong\": boiling point of THF is 66 °C, not 56.\n- “Can’t confirm”: the price.\nno problem seen: the formula.", mc: '1. No problem seen: the formula\n2. No problem seen: the density' };
+  const vreply = (b, l, k) => ({ t: vjob(b) === 'A' ? `answer ${k}\n\n${'fact. '.repeat(90)}end ${k}` : checks[b.model] });
+  await open({ mode: 'verify', maxChars: 200, members: [AI('a', 'anthropic', { role: 'fact', search: true }), AI('b', 'gemini', { role: 'devil' }), AI('c', 'openai', { role: 'fact', search: true })] });
+  assert.match(await text('#gbar'), /3 AIs · 1 round · up to 3 calls · Verify mode/); assert.match(await text('#gread'), /1 round · full text/);
+  assert.match(await text('#gchips'), /ANSWERS.*CHECKS.*CHECKS/);
+  await page.click('#gbar-btn'); assert.match(await text('#gbar'), /Put the question in the group notice/); assert.equal(calls.length, 0);
+  reply = vreply;
+  await page.fill('#input', 'What should I know about THF?'); await page.click('#send'); await settle();
+  assert.equal(vkinds(), 'Acc'); assert.ok(calls.every((c) => !('search' in c)), "a Fact-checker's tick from another mode does not carry over to Verify");
+  assert.match(lastOf(calls[1]), /A has answered Host; its latest answer is above, marked "\(answer\)"[\s\S]*Never say that anything is verified, confirmed or proven/); assert.match(allOf(calls[1]), /A \(answer\): answer 1\n\nfact[\s\S]*end 1/);
+  assert.deepEqual(await tags(), [['A', 'ANSWER'], ['B', 'CHECK, NO SEARCH'], ['C', 'CHECK, NO SEARCH']]);
+  assert.deepEqual(await page.evaluate(() => gc.messages.filter((m) => m.marks).map((m) => m.marks)), [{ wrong: 1, unsure: 1, fine: 1 }, { wrong: 0, unsure: 0, fine: 2 }]);
+  assert.match(await text('#gbar'), /Finished · 1 round · 1 of 2 checkers marked something “looks wrong”; 1 can't confirm something · Next/);
+  assert.match(await page.$$eval('#glog .gmsg .gbub', (e) => e[1].textContent), /looks wrong[\s\S]*formula\.$/); await shot('verify');
+  assert.match((await lines()).join('\n'), /Mode: Verify\. A answers, and the others only check its claims: B \(no web search\), C \(no web search\)\./);
+  // one more round corrects it; a new question is answered
+  await page.click('#gbar-btn'); await settle();
+  assert.equal(vkinds().slice(3), 'Acc'); assert.match(lastOf(calls[3]), /B \(checker, no web search\)[\s\S]*Post your answer again, in full and corrected/);
+  await page.fill('#input', 'And 2-MeTHF?'); await page.click('#send'); await settle();
+  assert.equal(vkinds().slice(6), 'Acc'); assert.match(lastOf(calls[6]), /Answer Host's latest message in full/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Answers:\*\* A\n- \*\*Check:\*\* B \(no web search\), C \(no web search\)/);
+  ok('Verify: one answers whole, the others only check, nobody searches, and a further round corrects the answer');
+
+  // the tick: off by default, one AI at a time, Claude and ChatGPT only, never for the one who answers
+  await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'openai'), AI('c', 'gemini')] });
+  await page.click('#gsetup-btn'); await member(0); assert.equal(await page.isHidden('.f-searchwrap'), true);
+  await member(2); assert.equal(await page.isDisabled('.f-search'), true); assert.match(await text('.gs-searchnote'), /^Not for Gemini yet/);
+  await member(1); assert.equal(await page.isChecked('.f-search'), false); assert.equal(await page.isDisabled('.f-role'), true); assert.match(await text('.gs-rolenote'), /^B is a checker for the whole run, so it takes no role\./);
+  await page.check('.f-search'); await page.evaluate(() => { $('gsetup').scrollTop = $('g-modebox').offsetTop - 330; }); await shot('verify-setup');
+  assert.match(await text('#gchips'), /CHECKS, WEB/);
+  reply = (b, l, k) => (vjob(b) === 'w' ? { lines: [{ query: 'THF boiling point' }, { src: { url: 'https://example.org/thf', title: 'THF data' } }], t: 'source found: boiling point', usage: { in: 900, out: 10, search: 1, pages: 800 } } : { t: vjob(b) === 'A' ? 'answer' : 'All good to me.' });
+  await page.fill('#input', 'THF?'); await page.click('#send'); await settle();
+  assert.equal(vkinds(), 'Awc'); assert.deepEqual(calls.map((c) => c.search === true), [false, true, false]); assert.match(lastOf(calls[1]), /at most 3 times this turn/);
+  assert.deepEqual((await tags())[1], ['B', 'CHECK, WEB']); assert.match(await text('#gbar'), /No checker marked anything “looks wrong”; no clear marks from C[\s\S]*of which web search: 1 web search US\$/);
+  assert.match(await text('#glog'), /Searched for: THF boiling point/);
+  await page.selectOption('#g-answers', 'b'); assert.equal(await page.evaluate(() => 'vsearch' in gs.members[1]), false);
+  await page.selectOption('#gmode', 'open'); await page.evaluate(() => { gs.members[1].vsearch = true; gs.members[1].role = 'fact'; });
+  await page.fill('#input', 'Hm'); await page.click('#send'); await settle(); assert.ok(calls.slice(3).every((c) => !c.search), 'a tick in Verify does not carry over either');
+  const vs = await page.evaluate(() => gSanitize({ mode: 'verify', members: [{ id: 'a', prov: 'anthropic', name: 'A', answers: true, vsearch: true }, { id: 'b', prov: 'gemini', name: 'B', answers: true, vsearch: true }, { id: 'c', prov: 'openai', name: 'C', vsearch: true }] }).members.map((m) => [m.answers === true, m.vsearch === true]));
+  assert.deepEqual(vs, [[true, false], [false, false], [false, true]]);
+  ok('Verify searches the web only through a tick of its own, on one checker at a time');
+
+  // no answer: nothing is checked and nothing spent; a check that fails is named
+  await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'gemini', { answers: true }), AI('c', 'deepseek')] });
+  reply = (b) => (b.model === 'mb' ? { error: 'offline' } : { t: 'x' });
+  await page.fill('#input', 'Q'); await page.click('#send'); await settle();
+  assert.equal(who(), 'b'); assert.match(await text('#gbar'), /No answer came back, so nothing was checked/);
+  reply = (b) => (b.model === 'ma' ? { error: 'offline' } : { t: b.model === 'mb' ? 'answer' : 'looks wrong: all of it' });
+  await page.click('#gbar-btn'); await settle(); assert.equal(who(), 'bbac');
+  assert.match(await text('#gbar'), /1 of 1 checker marked something “looks wrong”; 1 of 2 checks came back/);
+  await open({ mode: 'verify', members: [AI('a')] }); assert.match(await text('#gbar'), /Verify needs at least 2 AIs/);
+  ok('Verify: a failed answer costs no checks, and a missing check is said so');
+
+  await open({ mode: 'verify', members: [AI('a'), AI('b', 'gemini'), AI('c', 'openai')] }, { width: 390, height: 844 });
+  reply = vreply; await page.fill('#input', 'Q'); await page.click('#send'); await settle();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('verify-phone');
+  ok('Verify fits a phone');
+
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
   console.log(`\n${n} checks passed`);

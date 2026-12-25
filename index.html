@@ -729,7 +729,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <span class="gname" id="gname-show"></span>
     <span class="gchips" id="gchips"></span>
     <span class="mono gcount" id="gcount"></span>
-    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option><option value="interview">Interview</option></select></label>
+    <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option><option value="interview">Interview</option><option value="verify">Verify</option></select></label>
     <span class="mono gread" id="gread"></span>
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
@@ -885,6 +885,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
         <label class="gs-field">Fact-checked by (optional)<select id="g-step-fact"></select></label>
         <label class="gs-field">Finalised by<select id="g-step-final"></select></label>
       </div>
+      <label class="gs-field" id="g-answers-wrap" hidden>Answered by<select id="g-answers"></select></label>
       <p class="gs-note" id="g-modebox-note"></p>
     </div>
     <div id="g-debate" hidden>
@@ -951,7 +952,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.37.0';
+const APP_VERSION = '0.38.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3325,6 +3326,8 @@ const G_VERDICT = () => {
 //   more(), perSend()   rounds that "more rounds" runs, and that a message brings after a finished run
 //   read(member, raw)   what the reply says that the mode counts, kept on the message (a vote)
 //   after(r)        round r is over: what the mode adds to the transcript then, before stop is asked
+//   idle(member)    the member's turn is dropped, with no call, because there is nothing for it to do
+//   tick(member)    where the member's web search tick is kept ('' if it has none in this mode)
 //   heard(m)        Gary's message m has just gone into the chat; picked(): he has just picked the mode
 //   go()            whether the bar offers the Go button
 //   since()         rounds this chat had run before the mode began
@@ -3349,6 +3352,7 @@ const G_BASE = {
   more: () => { const all = gMode().rounds(), done = gc.endRound - gMode().since(); return done > 0 && done < all ? all - done : all; },
   perSend: () => (gMode().fresh() ? gMode().rounds() : 1),
   read: () => ({}), after: () => {}, setRun: false, heard: () => {}, picked: () => {}, go: () => false,
+  idle: () => false, tick: (member) => (member.role === 'fact' ? 'search' : ''),
   stuck: () => gs.members.every((m) => gc.skipped.has(m.id)), stuckText: 'Every member is out of credit or failing. Fix it, then Resume.',
   intro: 'Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.',
   note: () => '', noCloser: () => '', result: () => '', about: () => [],
@@ -3533,7 +3537,64 @@ const G_MODES = {
     },
     key: () => 'interview' + (gGone() ? ':go' : ''), text: () => 'Interview',
     line: () => (gGone() ? `${gs.humanName} said go. The questions are over, and everyone now answers.` : `Mode: Interview. Everyone only asks ${gs.humanName} questions, one each a round, until ${gs.humanName} says go.`) },
+  // Verify (v0.38.0, Gary's definition of 14/12/26): one AI answers, the others only check its claims.
+  // A further round, with nothing new from Gary, corrects the answer and checks it again.
+  verify: { name: 'Verify', fixed: true, own: 1, rewrites: false, critic: false,
+    intro: 'One AI answers your question, and the others only check its claims. Put the question in the group notice and press Start, or send it as a message.',
+    note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”. Nobody searches the web unless you allow it: open a Claude or ChatGPT member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
+    ready: () => (gs.members.length < 2 ? 'Verify needs at least 2 AIs: one to answer and one to check. Add 1 in Set up.' : ''),
+    needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Put the question in the group notice, or send it as your message.'),
+    order: () => [gAnswerer(), ...gCheckers()].map((m) => m.id),
+    job: (member) => (member === gAnswerer() ? 'verify' : gCheckWeb(member) ? 'checkweb' : 'check'),
+    locked: () => true, mayPass: () => false, whole: () => true, room: () => 4000,
+    tick: (member) => (member === gAnswerer() ? '' : 'vsearch'),
+    // No answer in this round (the call failed, or that AI sits out): nothing to check, nothing spent.
+    idle: (member) => member !== gAnswerer() && !gc.messages.some((m) => m.kind === 'ai' && m.job === 'verify' && m.round === gc.round),
+    read: (member, raw) => (member === gAnswerer() ? {} : { marks: gReadMarks(raw) }),
+    closers: () => [],
+    result: () => {
+      const said = gc.messages.filter((m) => m.kind === 'ai' && m.round === gc.endRound), checks = said.filter((m) => m.marks);
+      if (!said.some((m) => m.job === 'verify')) return 'No answer came back, so nothing was checked';
+      if (!checks.length) return 'The answer was not checked: no check came back';
+      const n = (k) => checks.filter((m) => m.marks[k]).length, blank = checks.filter((m) => !m.marks.wrong && !m.marks.unsure && !m.marks.fine), want = gCheckers().length;
+      return [n('wrong') ? `${n('wrong')} of ${checks.length} checker${checks.length === 1 ? '' : 's'} marked something “looks wrong”` : 'No checker marked anything “looks wrong”',
+        n('unsure') ? `${n('unsure')} can't confirm something` : '',
+        blank.length ? `no clear marks from ${blank.map((m) => m.name).join(', ')}` : '',
+        checks.length < want ? `${checks.length} of ${want} checks came back` : ''].filter(Boolean).join('; ');
+    },
+    key: () => 'verify:' + gAnswerer().name + ':' + gCheckers().map((m) => m.name + (gCheckWeb(m) ? '+' : '')).join(','), text: () => 'Verify',
+    about: () => [['Answers', (gAnswerer() || {}).name || '(none)'], ['Check', gCheckers().map((m) => m.name + (gCheckWeb(m) ? ' (may search the web)' : ' (no web search)')).join(', ') || '(none)']],
+    line: () => `Mode: Verify. ${gAnswerer().name} answers, and the others only check its claims: ${gCheckers().map((m) => m.name + (gCheckWeb(m) ? ' (may search the web)' : ' (no web search)')).join(', ')}.` },
 };
+// ---------- Verify: who answers, and the marks ----------
+// The member Gary picked, else the first. The others check it. A checker searches the web only with a
+// tick of its own (`vsearch`), kept apart from a Fact-checker's, so no tick carries over (Gary, 25/12/26).
+const gAnswerer = () => gs.members.find((m) => m.answers) || gs.members[0];
+const gCheckWeb = (m) => m !== gAnswerer() && m.vsearch === true && G_SEARCH.includes(m.prov);
+const gCheckers = () => gs.members.filter((m) => m !== gAnswerer());
+const gAnswerText = () => {
+  const h = gs.humanName, i = gc.messages.findLastIndex((m) => m.kind === 'ai' && m.job === 'verify'), asked = gc.messages.slice(i + 1).some((m) => m.kind === 'human');
+  const how = 'Put each claim plainly, with its numbers and units, and say where you are not sure. The word limit does not apply to this message, but do not pad it: about 250 words, more only if the question needs it. Do not invent facts or sources. Do not reply [pass].';
+  if (i < 0 || asked) return `the one who answers. ${i < 0 ? `What ${h} wants to know is in the group notice or in ${h}'s messages. Give your full answer.` : `Answer ${h}'s latest message in full. If it is about your earlier answer, take in what the checkers marked there.`} The other members will check your claims and do nothing else. ${how}`;
+  return `the one who answers. The other members have checked your last answer, and their marks are above. Post your answer again, in full and corrected: put right what they showed to be wrong, and take out or soften what nobody could confirm. Where you still think a marked claim is right, keep it and say why in a few words. ${how}`;
+};
+function gCheckText(web) {
+  const a = gAnswerer().name, h = gs.humanName, last = web ? '"source found"' : '"no problem seen"';
+  return `checker, with${web ? '' : 'out'} web search. ${a} has answered ${h}; its latest answer is above, marked "(answer)". You only check the claims in it: facts, figures, sums, logic, and whether it answers what was asked. Do not write an answer of your own, and leave style alone. ` +
+    (web ? 'You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. ' : 'You cannot look anything up, so go by what you know. ') +
+    `Write one line for each claim that matters, at most 8 lines, the most serious first. Start each line with exactly one of these marks: "looks wrong", "can't confirm", ${last}. Then name the claim in a few words and give the reason, and where you know what is right, say it. ` +
+    (web ? 'Use "source found" only for a claim that a page you found this turn backs up, and cite that page. ' : 'Never say that anything is verified, confirmed or proven: you have not looked it up. ') +
+    `Judge each claim for yourself, also where another checker has marked it already. The word limit does not apply to this message. Do not reply [pass].`;
+}
+// The marks of one check, a line each: at the start of the line, or after a dash, colon or quote mark.
+function gReadMarks(raw) {
+  const n = { wrong: 0, unsure: 0, fine: 0 };
+  for (const l of raw.split('\n')) {
+    const x = l.match(/(?:^[\s\d.)#>*_•-]*|[-\u2013\u2014:|"“”*(]\s*)(looks wrong|can['’]?t confirm|cannot confirm|no problem seen|source found)/i);
+    if (x) n[/^looks/i.test(x[1]) ? 'wrong' : /^can/i.test(x[1]) ? 'unsure' : 'fine']++;
+  }
+  return n;
+}
 // ---------- Interview: has Gary said go ----------
 // "Go" counts when it is all of the message or its last sentence or clause: "Go", "Budget is 500. Go!",
 // "ok, go ahead". "Go on" does not, because it may well mean "ask on".
@@ -3675,6 +3736,9 @@ const G_JOBS = {
   finalise: { name: 'Finaliser', is: 'the finaliser', tag: 'FINAL VERSION', chip: 'FINALISES', mark: 'final version', spoke: 'The last step of the relay: it saw only the version before', holds: 'Turns the latest version into the finished text', text: (m) => gRelayText('finalise', m) },
   ask: { name: 'Interviewer', is: 'an interviewer', tag: 'QUESTION', chip: '', mark: 'question', spoke: 'Only asks questions until you say go', holds: '', text: () => gInterviewText(true) },
   answer: { name: 'Adviser', is: 'an adviser', tag: 'ANSWER', chip: '', mark: 'answer', spoke: 'Answered after you said go', holds: '', text: () => gInterviewText(false) },
+  verify: { name: 'Answerer', is: 'the one who answers', tag: 'ANSWER', chip: 'ANSWERS', mark: 'answer', spoke: 'Answered; the others check its claims', holds: 'Answers; the others check its claims', text: () => gAnswerText() },
+  check: { name: 'Checker', is: 'a checker', tag: 'CHECK, NO SEARCH', chip: 'CHECKS', mark: 'checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Only checks the claims in the answer, no web search', text: () => gCheckText(false) },
+  checkweb: { name: 'Checker', is: 'a checker', web: true, tag: 'CHECK, WEB', chip: 'CHECKS, WEB', mark: 'checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Only checks the claims in the answer, may search the web', text: () => gCheckText(true) },
   drawn: { name: 'Debater', is: 'a debater', tag: 'SIDE NOT DRAWN YET', chip: 'DRAWN AT START', mark: 'debater', spoke: '', holds: 'On one of the teams: the sides are drawn at random when the debate starts', text: () => 'debater.' },
 };
 // Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
@@ -3690,7 +3754,7 @@ const G_ROLES = {
     text: () => "Devil's advocate. Work out which way the group is leaning and argue the opposite as well as it can be argued, even if you agree with them. Go for their reasons, not for them. Do not invent facts. If you have no new argument, reply [pass]." },
   fact: { name: 'Fact-checker', tag: 'FACT-CHECK, NO SEARCH', chip: 'FACT-CHECK', mark: 'fact-checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Role: Fact-checker, no web search', does: "Checks logic, sums, contradictions and unsupported claims, and marks each one “looks wrong”, “can't confirm” or “no problem seen”.",
     text: () => `Fact-checker, without web search. You cannot look anything up, so go by what you know. ${G_FACT} Mark each one with exactly one of these: "looks wrong", "can't confirm", "no problem seen", and give the reason in a few words. Never say that anything is verified, confirmed or proven: you have not looked it up. Do not take a side in the discussion. If there is no new claim to check, reply [pass].` },
-  factweb: { of: 'fact', name: 'Fact-checker', tag: 'FACT-CHECK, WEB', chip: 'FACT-CHECK, WEB', mark: 'fact-checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Role: Fact-checker, may search the web',
+  factweb: { of: 'fact', web: true, name: 'Fact-checker', tag: 'FACT-CHECK, WEB', chip: 'FACT-CHECK, WEB', mark: 'fact-checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Role: Fact-checker, may search the web',
     text: () => `Fact-checker, with web search. ${G_FACT} You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. Mark each one with exactly one of these: "looks wrong", "can't confirm", "source found", and give the reason in a few words. Use "source found" only for a claim that a page you found this turn backs up, and cite that page. Do not take a side in the discussion. If there is no new claim to check, reply [pass] without searching.` },
   sum: { name: 'Summariser', tag: 'SUMMARISER', mark: 'summariser', plain: true, spoke: 'Role: Summariser', holds: 'Role: Summariser. Writes the summary when the run ends.', does: 'Takes its turns as usual, then speaks last: one extra call that says what is agreed and what is still open.',
     text: () => 'Summariser. You write the summary once the rounds are over, in a turn of its own. Until then take part like anyone else, and do not summarise yet.' },
@@ -3761,6 +3825,7 @@ function gSanitize(s) {
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
   const seen = new Set();
   let summed = false, judged = false; // one Summariser and one judge per chat
+  let answered = false; // one AI answers in Verify
   const stepped = new Set(); // one drafter, one finaliser
   const mode = typeof s.mode === 'string' && Object.hasOwn(G_MODES, s.mode) ? s.mode : 'open';
   const members = (Array.isArray(s.members) ? s.members : []).slice(0, G_MODES[mode].max).map((m, i) => {
@@ -3774,10 +3839,12 @@ function gSanitize(s) {
     if (side === 'judge') judged = true;
     const step = ['draft', 'finalise'].includes(m.step) && !stepped.has(m.step) ? m.step : '';
     if (step) stepped.add(step);
+    const answers = m.answers === true && !answered;
+    if (answers) answered = true;
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
       think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null,
-      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}), ...(step ? { step } : {}) };
+      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}), ...(step ? { step } : {}), ...(answers ? { answers } : m.vsearch === true && G_SEARCH.includes(prov) ? { vsearch: true } : {}) };
   });
   const by = Object.keys(G_MODES).filter((k) => G_MODES[k].own && s.roundsBy && s.roundsBy[k]).map((k) => [k, num(s.roundsBy[k], G_MODES[k].own, 1, 100)]);
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
@@ -4089,7 +4156,7 @@ async function gSpeak(member, closer = null) {
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   let r;
   // A closing call may need more room than a chat message (a rewrite: the whole text).
-  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : gMode().room(member), !closer && gJob(member) === 'factweb'); } catch (err) {
+  try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], closer ? closer.room() : gMode().room(member), !closer && !!(gJobDef(gJob(member)) || {}).web); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
     if (vs.length && err.kind === 'video_unavailable') {
@@ -4147,7 +4214,7 @@ async function gLoop() {
       const m = gs.members[gIdx(gc.order[gc.turn])];
       if (!m) { gc.turn++; continue; } // removed since the round began
       if (gMode().stuck()) { gc.status = 'paused'; gc.allOut = true; break; }
-      if (gc.skipped.has(m.id)) { gc.turn++; continue; }
+      if (gc.skipped.has(m.id) || gMode().idle(m)) { gc.turn++; continue; }
       if (gc.lastDiv !== gc.round) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
       gModeCheck();
       const gen = gc.gen, slot = gSlot(m.id), job = (gJobDef(gJob(m)) || {}).plain ? '' : gJob(m);
@@ -4404,7 +4471,7 @@ const spaced = (n) => n.toLocaleString('en-GB').replace(/,/g, ' ');
 const gLetter = (m) => (!m.name || m.name === (PROVIDERS[m.prov] || {}).name ? tileOf(m.prov) : m.name.trim()[0].toUpperCase());
 function gTileHtml(m, cls = '') { return `<span class="tile ${pv(m.prov)}${cls}" aria-hidden="true">${escHtml(gLetter(m))}</span>`; }
 // What a Fact-checker with web search looked for and the pages it cites (v0.32.0).
-const gWebText = (m) => (m.usage && m.usage.search ? searchText(m.usage.search) : m.job === 'factweb' ? 'no web search made' : '');
+const gWebText = (m) => (m.usage && m.usage.search ? searchText(m.usage.search) : (gJobDef(m.job) || {}).web ? 'no web search made' : '');
 function gSrcEl(m) {
   const n = (m.usage && m.usage.search) || 0;
   if (!n && !(m.srcs && m.srcs.length)) return null;
@@ -4746,9 +4813,9 @@ function renderSetup() {
         : !mode.roles.length ? `Every AI already has a job in ${mode.name} mode, so there are no roles.${back}`
         : !rd ? 'A role shapes how this AI thinks. The mode decides how the room runs.'
         : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
-      d.querySelector('.f-searchwrap').hidden = m.role !== 'fact';
-      const can = G_SEARCH.includes(m.prov);
-      fSearch.checked = gSearches(m); fSearch.disabled = off || !can;
+      const tick = mode.tick(m), can = G_SEARCH.includes(m.prov);
+      d.querySelector('.f-searchwrap').hidden = !tick;
+      fSearch.checked = m[tick] === true && can; fSearch.disabled = tick === 'search' && off || !can;
       d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. Up to 3 searches a turn at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
         : m.prov === 'gemini' ? "Not for Gemini yet: Google gives no way to limit the searches in one call, and Gemini Helium is not confirmed to search. Gemini still checks from what it knows."
         : `Only Claude and ChatGPT can search here. ${PROVIDERS[m.prov].name} still checks from what it knows.`;
@@ -4759,7 +4826,7 @@ function renderSetup() {
       delete m.search; // the tick is given to one Fact-checker, never carried over
       gc.blocked = ''; gSave(); fillRole(); gRenderCritic(); gRenderTurnRoles(); gRenderDebate(); gRender();
     });
-    fSearch.addEventListener('change', () => { if (fSearch.checked) m.search = true; else delete m.search; gSave(); gRender(); });
+    fSearch.addEventListener('change', () => { const k = gMode().tick(m); if (fSearch.checked && k) m[k] = true; else delete m[k]; gSave(); gRender(); });
     const cost = gMemberCost(m.id);
     d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
     const changed = () => { gSave(); gRenderRow2(); gRenderDebate(); gRender(); };
@@ -4768,7 +4835,7 @@ function renderSetup() {
     fProv.addEventListener('change', () => {
       const wasDefault = m.name === PROVIDERS[m.prov].name;
       m.prov = fProv.value; m.model = PROVIDERS[m.prov].group;
-      delete m.search; // web search is ticked for one AI at a time, so another one starts without it
+      delete m.search; delete m.vsearch; // web search is ticked for one AI at a time, so another one starts without it
       if (wasDefault) m.name = PROVIDERS[m.prov].name;
       loadLive(m.prov); changed(); renderSetup();
     });
@@ -4849,6 +4916,13 @@ function gRenderModebox() {
   const live = gc.status === 'running' || gc.status === 'paused';
   $('g-options-wrap').hidden = gs.mode !== 'jury';
   $('g-options').disabled = live; // one vote, one set of verdicts
+  $('g-answers-wrap').hidden = gs.mode !== 'verify';
+  if (gs.mode === 'verify' && document.activeElement !== $('g-answers')) {
+    const a = gAnswerer();
+    $('g-answers').innerHTML = `<option value="">Automatic${gs.members[0] ? `: ${escHtml(gs.members[0].name)}` : ''}</option>` + gs.members.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
+    $('g-answers').value = a && a.answers ? a.id : '';
+  }
+  $('g-answers').disabled = live;
   $('g-steps').hidden = gs.mode !== 'relay';
   if (gs.mode !== 'relay') return;
   const steps = gSteps(), at = (k) => (steps.find(([, x]) => x === k) || [])[0];
@@ -4872,6 +4946,12 @@ for (const [id, k] of [['g-step-draft', 'draft'], ['g-step-final', 'finalise'], 
   $(id).blur(); gc.blocked = ''; gSave(); renderSetup(); gRender();
 });
 $('g-options').addEventListener('input', () => gRender());
+$('g-answers').addEventListener('change', () => {
+  const m = gs.members[gIdx($('g-answers').value)];
+  for (const x of gs.members) delete x.answers;
+  if (m) { m.answers = true; delete m.vsearch; }
+  $('g-answers').blur(); gc.blocked = ''; gSave(); renderSetup(); gRender();
+});
 // Debate team: the topic (page memory only, like the group notice), who sits where, and the draw.
 function gRenderDebate() {
   const on = gs.mode === 'debate';
