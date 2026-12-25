@@ -186,6 +186,18 @@ Pick **Interview** under Mode and say what it is about, in the group notice or a
 
 "Go" counts when it is the whole message or its last sentence, such as "Budget is 500. Go." The Go button takes whatever is in the message box with it. Go in the middle of a round drops the questions still to come. After that, the AIs answer whatever you send. For a new interview, press New chat or pick Interview again. The calls are one per AI each round. No roles, Final rewrite or critic in this mode.
 
+### Verify (v0.38.0)
+
+Pick **Verify** under Mode and ask your question, in the group notice or as your message. It needs at least 2 AIs.
+
+1. One AI answers: the first member, or the one you pick in Set up under VERIFY.
+2. Each of the others only checks its claims, and marks each one "looks wrong", "can't confirm" or "no problem seen".
+3. The bar says how many checkers marked something as wrong.
+
+Press **1 more round** to have the answer corrected and checked again. Answers and checks are never cut at Max characters. The calls are one per AI each round. If no answer comes back, no check is paid for.
+
+Nobody searches the web unless you allow it. To let a checker search, open that member in Set up and tick **Search the web** (Claude and ChatGPT only, up to 3 searches a turn, with sources under the reply and the cost in the session spend). This tick is separate from the Fact-checker's. Without it, a check goes by what the AI knows, so "no problem seen" is not proof.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).

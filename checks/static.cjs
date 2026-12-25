@@ -141,7 +141,11 @@ check(/id="save-md"/.test(html) && /id="save-pdf"/.test(html) && /id="m-pdf"/.te
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
 
 // ---------- web search only where Gary ticks it (v0.32.0, Gary 25/12/26) ----------
-check((html.match(/\.search = true/g) || []).length === 2 && /if \(search\) body\.search = true;/.test(html) && /if \(fSearch\.checked\) m\.search = true;/.test(html), 'the page asks for a web search in one place, set by the tick box alone');
+check((html.match(/\.search = true/g) || []).length === 1 && /if \(search\) body\.search = true;/.test(html) && (html.match(/, !closer && !!\(gJobDef\(gJob\(member\)\) \|\| \{\}\)\.web\)/g) || []).length === 1, 'the page asks for a web search in one place, for a job that may search');
+// Two jobs may search: a Fact-checker with its tick (search) and, in Verify, a checker with its own (vsearch).
+check((html.match(/\bweb: true\b/g) || []).length === 2 && /return role === 'fact' && gSearches\(member\) \? 'factweb' : role;/.test(html) && /gCheckWeb\(member\) \? 'checkweb' : 'check'/.test(html) &&
+  /const gSearches = \(member\) => member\.search === true && G_SEARCH\.includes\(member\.prov\);/.test(html) && /const gCheckWeb = \(m\) => m !== gAnswerer\(\) && m\.vsearch === true && G_SEARCH\.includes\(m\.prov\);/.test(html), 'only a ticked Fact-checker or a ticked checker in Verify may search');
+check(!/\.vsearch = true/.test(html) && (html.match(/m\[k\] = true/g) || []).length === 1 && /fSearch\.addEventListener\('change', \(\) => \{ const k = gMode\(\)\.tick\(m\); if \(fSearch\.checked && k\) m\[k\] = true; else delete m\[k\];/.test(html), 'the tick box alone sets either tick');
 check(/const SEARCHES = new Set<Provider>\(\['anthropic', 'openai'\]\);/.test(fn) && /const MAX_SEARCHES = 3;/.test(fn) && /const G_SEARCH = \['anthropic', 'openai'\];/.test(html), 'web search: Claude and ChatGPT only, 3 searches a call');
 
 // ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------
