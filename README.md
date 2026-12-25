@@ -122,7 +122,7 @@ Both are made in the browser; nothing is sent anywhere.
 
 Click **Group chat** in the header (the title is a toggle). Both screens keep their chats when you switch, and while the group runs in the background the Group chat half shows a green dot and the round.
 
-1. Press **Set up** (on a phone, tap the row of tiles). Name the group, pick up to 3 members (name, provider, model, an optional persona), and set Rounds, Max characters and My name. Changes apply from the next speaker, and each AI is told what changed. The setup lasts while the tab is open.
+1. Press **Set up** (on a phone, tap the row of tiles). Name the group, pick up to 8 members, 10 in Debate team (name, provider, model, an optional persona), and set Rounds, Max characters and My name. Changes apply from the next speaker, and each AI is told what changed. The setup lasts while the tab is open.
 2. Press **Group notice** in the header and type the topic and ground rules. It stays in this tab only.
 3. Press **Start** in the status bar. The AIs take turns, one message each per round; an AI can pass. **Pause** stops after the current speaker, and **Resume** carries on. When the rounds are done, "N more rounds" adds another set.
 4. Type at any time to jump in. Your message, with any files or photos, goes in before the next speaker. Each AI sees a photo or PDF once, if its model can read it.
@@ -138,6 +138,17 @@ A role is a setting on one AI: open it in Set up and pick from **Role**. No role
 - **Search the web** is a tick box under Fact-checker, off unless you tick it, on Claude and ChatGPT only: at most 3 searches a turn, US$0.01 each plus the pages it reads as tokens in. Its sources show under the reply, and the status bar names the search fee and the page tokens in the session spend. Gemini's box is greyed out until one real call confirms it can search. Claude needs web search allowed in the Claude Console.
 - **Summariser** takes normal turns, then makes one extra call when the run ends: what is agreed, what is still open. One per chat.
 - **Rotate roles each round** moves the first three among the AIs. In Critic mode the critic has no role while it holds the seat.
+
+### Debate team (v0.33.0)
+
+Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FOR team says yes to it, the AGAINST team no. A judge speaks once at the end and must name a winner. It needs at least 5 AIs and takes up to 10.
+
+- **Topic:** write one statement in Set up, or leave it empty and send it as your first message. It is not saved.
+- **Seats:** automatic, or picked per AI in Set up. The automatic judge comes from a maker on neither team where there is one, and Set up says when there is none. A Fact-checker may take one neutral seat and speaks last in each round; no other roles.
+- **Draw the sides at random** is a tick box. The draw is made when the debate starts.
+- The teams take turns, and take turns to open each round. 3 rounds to start with, kept apart from the other modes' number. Topic and seats stay fixed until New chat.
+- The judge's call counts in the call cap: 5 AIs for 3 rounds is 13 calls, 10 AIs is 28. "More rounds" continues the debate and brings a new verdict.
+- The Final rewrite and the critic settings are greyed out here.
 
 ## YouTube videos (v0.11.0)
 

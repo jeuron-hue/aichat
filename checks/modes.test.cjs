@@ -239,6 +239,170 @@ const shots = process.env.SHOTS;
   await page.locator('.f-search').scrollIntoViewIfNeeded(); await shot('roles-phone-setup');
   ok('roles fit a phone');
 
+  // ---------- Debate team (v0.33.0) ----------
+  const five = () => [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'qwen'), AI('d', 'deepseek'), AI('j', 'openai')];
+  const who = () => calls.map((c) => c.model.slice(1)).join('');
+  const job = (b) => (lastOf(b).match(/Your role in this group: debater on the (FOR|AGAINST) team/) || [])[1] || (/^Verdict\. /m.test(lastOf(b)) ? 'JUDGE' : /Your role in this group: Fact-checker/.test(lastOf(b)) ? 'FACT' : '');
+  const judge = (first) => (b) => (job(b) === 'JUDGE' ? { t: `${first}\nThe FOR team answered every point.\n\nAGAINST never backed up its cost figure.` } : null);
+  await open({ mode: 'debate', members: five() });
+  assert.match(await text('#gbar'), /5 AIs · 3 rounds · up to 13 calls · Debate team mode · judge's verdict by J/);
+  await page.click('#gbar-btn');
+  assert.match(await text('#gbar'), /Write the debate topic in Set up, or send it as your message\./);
+  assert.equal(calls.length, 0);
+  reply = judge('WINNER: FOR');
+  await page.fill('#input', 'Flow chemistry beats batch'); await page.click('#send'); await settle();
+  // auto seats: a, c for; b, d against. One each in turn, the opening side changing every round
+  assert.equal(who(), 'abcd' + 'badc' + 'abcd' + 'j');
+  assert.deepEqual(calls.map(job), ['FOR', 'AGAINST', 'FOR', 'AGAINST', 'AGAINST', 'FOR', 'AGAINST', 'FOR', 'FOR', 'AGAINST', 'FOR', 'AGAINST', 'JUDGE']);
+  assert.match(lastOf(calls[0]), /one topic: "Flow chemistry beats batch"\. Your team says yes to it.*With you on the team: C\. The AGAINST team: B, D\. J judges at the end\./);
+  assert.match(lastOf(calls[1]), /Your team says no to it: argue that it is wrong/);
+  for (const c of calls.slice(0, -1)) assert.doesNotMatch(lastOf(c).replace('Do not reply [pass].', ''), /\[pass\]/, 'a debater is never offered a pass');
+  assert.match(allOf(calls[0]), /\[System\] Mode: Debate team\. Topic: "Flow chemistry beats batch"\. For: A, C\. Against: B, D\. Judge: J, who speaks once, when the rounds are over\./);
+  const v = lastOf(calls.at(-1));
+  for (let i = 1; i <= 12; i++) assert.ok(v.includes(`reply ${i}\n`), 'the judge reads turn ' + i);
+  assert.match(v, /A \(FOR team\): /); assert.match(v, /B \(AGAINST team\): /);
+  assert.match(v, /The FOR team said yes to it: A, C\. The AGAINST team said no to it: B, D\./);
+  assert.match(v, /You must pick one winner: a draw is not allowed\. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST"\./);
+  assert.ok(calls.every((c) => !('search' in c)), 'nobody searches the web');
+  assert.deepEqual((await tags()).slice(0, 2), [['A', 'FOR'], ['B', 'AGAINST']]);
+  assert.deepEqual((await tags()).at(-1), ['J', "JUDGE'S VERDICT: FOR WINS"]);
+  assert.match(await text('#gbar'), /Finished · 3 rounds · Verdict: the FOR team wins/);
+  assert.equal(await page.$$eval('#glog .gmsg .gbub', (e) => e.at(-1).textContent.includes('\n\nAGAINST never')), true, 'the verdict keeps its paragraphs');
+  await shot('debate-verdict');
+  const doc = await page.evaluate(() => gMarkdown());
+  assert.match(doc, /- \*\*Mode now:\*\* Debate team\n- \*\*Debate topic:\*\* Flow chemistry beats batch\n- \*\*For:\*\* A, C\n- \*\*Against:\*\* B, D\n- \*\*Judge:\*\* J\n/);
+  assert.match(doc, /J \(judge's verdict\):\*\*\n\nWINNER: FOR/);
+  assert.equal(await page.evaluate(() => JSON.stringify({ ...sessionStorage }).includes('Flow chemistry')), false, 'the topic is not stored');
+  ok('Debate team: teams take turns and take turns to open, hold their side, and the judge reads it all and names a winner');
+
+  // more rounds: the sides stay, the judge decides again, and changes its mind
+  reply = judge('**Winner: AGAINST**');
+  await page.click('#gbar-btn'); await settle();
+  assert.equal(calls.length, 26);
+  assert.equal(who().slice(13), 'badc' + 'abcd' + 'badc' + 'j');
+  assert.match(await text('#gbar'), /Verdict: the AGAINST team wins/);
+  reply = judge('Both were good.');
+  await page.click('#gbar-final'); await settle();
+  assert.equal(calls.length, 27);
+  assert.match((await lines()).at(-1), /J did not name a winner in the form asked for, so none is marked/);
+  assert.deepEqual((await tags()).at(-1), ['J', "JUDGE'S VERDICT"]);
+  assert.match(await text('#gbar'), /Verdict given, but no winner named/);
+  await page.click('#newchat');
+  assert.equal(await page.evaluate(() => gc.debate), null);
+  ok('Debate team: more rounds bring a new verdict, and a verdict with no winner says so');
+
+  // seats: not enough AIs, the judge's maker, the Fact-checker's neutral seat, the topic field
+  await open({ mode: 'debate', members: five().slice(0, 3) });
+  assert.match(await text('#gbar'), /Debate team needs 2 AIs on each team and a judge: 5 AIs\. You have 3, so add 2 in Set up\./);
+  await page.fill('#input', 'x'); await page.click('#send');
+  assert.equal(calls.length, 0); assert.equal(await page.inputValue('#input'), 'x', 'the message stays in the box');
+  await open({ mode: 'debate', debateRounds: 1, rounds: 7, members: [AI('a', 'openai'), AI('f', 'gemini', { role: 'fact' }), AI('b', 'anthropic'), AI('c', 'openai'), AI('d', 'vercel'), AI('e', 'amazon')] });
+  assert.equal(await page.evaluate(() => gSeated('judge')[0].id), 'b', 'the judge comes from the one maker on neither team; both Ergo routes are one maker');
+  await page.click('#gsetup-btn');
+  await page.fill('#g-topic', 'Tea beats coffee');
+  assert.match(await text('#g-debate-note'), /^B judges, and its maker is on neither team\./);
+  assert.equal(await page.inputValue('#g-rounds'), '1');
+  await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
+  assert.deepEqual(await page.evaluate(() => [gs.rounds, gs.debateRounds]), [7, 2], 'Debate team has its own number of rounds');
+  assert.equal(await page.isDisabled('#g-final'), true); assert.equal(await page.isDisabled('#g-critic'), true); assert.equal(await page.isDisabled('#g-critic-text'), true);
+  const seat = (id) => `.ds-row[data-id="${id}"] select`;
+  assert.equal(await page.$eval(seat('f'), (e) => e.value), 'fact');
+  await page.selectOption(seat('c'), 'judge');
+  assert.match(await text('#g-debate-note'), /C judges, but A on a team comes from the same maker\./);
+  await page.selectOption(seat('b'), 'judge');
+  assert.equal(await page.evaluate(() => gs.members.filter((m) => m.side === 'judge').length), 1, 'one judge');
+  await page.selectOption(seat('a'), 'against'); await page.selectOption(seat('d'), 'against');
+  assert.deepEqual(await page.evaluate(() => Object.fromEntries(gSeats())), { a: 'against', d: 'against', b: 'judge', f: 'fact', c: 'for', e: 'for' });
+  await member(0);
+  assert.equal(await page.isDisabled('.f-role'), true);
+  assert.match(await text('.gs-rolenote'), /^A is on the AGAINST team for the whole run, so it takes no role\./);
+  await member(1);
+  assert.equal(await page.isDisabled('.f-role'), false);
+  assert.deepEqual(await page.$$eval('.f-role option:not(:disabled)', (o) => o.map((x) => x.value)), ['', 'fact'], 'only the Fact-checker is allowed');
+  assert.equal(await page.isDisabled('.f-search'), true, 'Gemini cannot search here either');
+  await page.evaluate(() => { $('gsetup').scrollTop = $('g-debate').offsetTop - 70; });
+  await shot('debate-setup');
+  reply = judge('WINNER: AGAINST');
+  await go();
+  assert.equal(who(), 'caedf' + 'acdef' + 'b');
+  assert.equal(job(calls[4]), 'FACT'); assert.equal(job(calls.at(-2)), 'FACT', 'the Fact-checker speaks last before the judge');
+  assert.match(lastOf(calls[0]), /one topic: "Tea beats coffee"/);
+  assert.equal(await page.isDisabled('#g-topic'), true); assert.equal(await page.isDisabled(seat('a')), true);
+  assert.match(await text('#g-topic-note'), /The topic and the seats stay as they are until New chat\./);
+  ok('Debate team: seats, a neutral judge where there is one, the Fact-checker last in each round, other roles and settings greyed out');
+
+  // the draw: everyone gets a side, teams stay even, the judge and the Fact-checker keep their seats
+  const drawn = new Set();
+  for (let i = 0; i < 8; i++) {
+    if (i) await page.click('#newchat');
+    else await open({ mode: 'debate', debateRounds: 1, drawSides: true, members: [...five(), AI('f', 'gemini', { role: 'fact' })] });
+    if (!i) { assert.match(await text('#gchips'), /DRAWN AT START/); reply = judge('WINNER: FOR'); }
+    await page.evaluate(() => { $('g-topic').value = 'T'; });
+    await go();
+    const s = await page.evaluate(() => Object.fromEntries(gc.debate.seats));
+    assert.equal(s.j, 'judge'); assert.equal(s.f, 'fact');
+    assert.equal(Object.values(s).filter((x) => x === 'for').length, 2); assert.equal(Object.values(s).filter((x) => x === 'against').length, 2);
+    drawn.add('abcd'.split('').map((k) => s[k][0]).join(''));
+    assert.match((await lines())[0], /The sides were drawn at random\.$/);
+  }
+  assert.ok(drawn.size > 1, 'the draw varies');
+  ok('Debate team: the sides are drawn at random when ticked, afresh for each New chat');
+
+  // ten seats, in this mode only; the cap; a team that cannot speak; no switching while it runs
+  const ten = [...'abcdefgh'].map((k, i) => AI(k, i % 2 ? 'gemini' : 'anthropic')).concat(AI('j', 'openai'), AI('x', 'qwen', { role: 'fact' }));
+  await open({ mode: 'debate', members: ten, callCap: 27 });
+  assert.equal(await text('#gcount'), '10 of 10 AIs');
+  assert.match(await page.$eval('#gmode option[value="open"]', (o) => o.textContent + o.disabled), /^Open \(takes up to 8 AIs\)true$/);
+  await page.evaluate(() => { $('g-topic').value = 'T'; });
+  await page.click('#gbar-btn');
+  assert.match(await text('#gbar'), /Not sent: This could make up to 28 calls, over your cap of 27/);
+  assert.equal(calls.length, 0); assert.equal(await page.evaluate(() => gc.debate), null);
+  await page.evaluate(() => { gs.callCap = 40; });
+  await shot('debate-ten');
+  await page.evaluate(() => { $('gstepr').checked = true; }); await go();
+  assert.equal(calls.length, 9);
+  assert.equal(await page.$eval('#gmode option[value="open"]', (o) => o.disabled), true);
+  await page.click('#gbar-end');
+  assert.match(await text('#gbar'), /Stopped before the judge's verdict\. Press Judge's verdict to make it\./);
+  await page.click('#gbar-final'); await settle(); assert.equal(calls.length, 10); assert.equal(job(calls.at(-1)), 'JUDGE');
+  await open({ mode: 'debate', debateRounds: 2, members: five() });
+  await page.evaluate(() => { $('g-topic').value = 'T'; });
+  reply = (b) => (['mb', 'md'].includes(b.model) ? { error: 'no_credit' } : null);
+  await go();
+  assert.equal(who(), 'abcd');
+  assert.match(await text('#gbar'), /Paused · round 2 of 2 · A whole team is out of credit, failing or gone\. Fix it, then Resume\./);
+  await page.click('#gbar-end'); await page.click('#gbar-final'); await settle();
+  assert.equal(calls.length, 4, 'no verdict is bought on a debate with one side');
+  assert.match(await text('#gbar'), /Judge's verdict not made: the AGAINST team has said nothing yet\./);
+  ok('Debate team: up to 10 AIs, the judge counted in the cap, and no calls spent once a team cannot speak');
+
+  // from another mode in the same chat, and a long topic is pointed at, not repeated
+  await open({ mode: 'open', rounds: 1, members: five() });
+  await go(); assert.equal(calls.length, 5);
+  await page.selectOption('#gmode', 'debate');
+  const long = 'Topic. ' + 'word '.repeat(150);
+  await page.fill('#input', long); await page.click('#send'); await settle();
+  assert.equal(calls.length, 5 + 13, 'a debate started by a message gets its full rounds');
+  assert.equal(who().slice(5, 9), 'abcd');
+  assert.match(lastOf(calls[5]), /one topic: the one in Host's message that started the debate\. Your team/);
+  assert.match(allOf(calls[5]), /Host: Topic\. word word/);
+  assert.equal(await page.isDisabled('#gmode'), false);
+  await page.selectOption('#gmode', 'open'); await page.fill('#input', 'thanks'); await page.click('#send'); await settle();
+  assert.equal(calls.length, 18 + 5);
+  assert.equal(job(calls.at(-1)), '');
+  ok('Debate team can start in a chat that is already going, and hand back to Open');
+
+  // the phone
+  await open({ mode: 'debate', debateRounds: 1, members: five() }, { width: 390, height: 844 });
+  await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; });
+  reply = judge('WINNER: FOR'); await go();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await shot('debate-phone');
+  await page.click('#newchat'); await page.evaluate(() => { gOpenSetup(false); $('g-debate').scrollIntoView(); });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && $('gsetup').scrollWidth <= $('gsetup').clientWidth), true);
+  await shot('debate-phone-setup');
+  ok('Debate team fits a phone');
+
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
   console.log(`\n${n} checks passed`);
