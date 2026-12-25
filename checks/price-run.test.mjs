@@ -132,8 +132,8 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   const dir = sandbox(known), at = (h) => h.match(/const SEARCH_FEE = [^\n]+\nconst SEARCH_CHECKED = [^\n]+/)[0];
   const base7 = { checked: '2027-02-15', prices: samePrices(), listed: picks };
   run(dir, base7); assert.equal(at(html(dir)), at(base));
-  let out = run(dir, { ...base7, searchFees: { anthropic: { fee: 10 }, openai: { fee: 12, source: 'test' } } });
-  assert.equal(at(html(dir)), "const SEARCH_FEE = { anthropic: 10, openai: 12 };\nconst SEARCH_CHECKED = '2027-02-15';");
+  let out = run(dir, { ...base7, searchFees: { anthropic: { fee: 10 }, openai: { fee: 12, source: 'test' }, gemini: { fee: 14 } } });
+  assert.equal(at(html(dir)), "const SEARCH_FEE = { anthropic: 10, openai: 12, gemini: 14 };\nconst SEARCH_CHECKED = '2027-02-15';");
   assert.match(out, /ChatGPT's web search fee changed from US\$10 to US\$12 per 1,000 searches[\s\S]*MERGE=yes/);
   out = run(dir, { ...base7, searchFees: { anthropic: { fee: 30 }, openai: { fee: 12 } } });
   assert.match(out, /MERGE=no: the Claude web search fee moves by more than half/);

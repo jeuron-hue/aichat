@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.38.2, 25/12/26 1554 hrs
+- Groundwork for web search on Gemini Helium, not switched on: the tick box is still greyed out for Gemini. Opening the page with ?gemini-search-test=1 at the end of the address opens the box in that tab only, for the one paid test call Gary approved on 25/12/26.
+- ac-chat can now ask Helium to search with Google Search. It passes on what was searched for and the pages cited, and counts one search per query. Google has no way to limit the searches in one call, so the limit of 3 is only asked for.
+- The Gemini search fee is US$14 per 1,000 (Google's pages, read 25/12/26), counted at the full price although Google gives 5,000 free a month. The price run checks it too.
+- ac-chat Supabase version 38.
+
 ## v0.38.1, 25/12/26 1545 hrs
 - Group chat: when an AI has both a persona and a role or job, it is now told that the role or job wins where the two clash (Gary, 25/12/26).
 - Persona is greyed out for the judge, the Fact-checker and Verify's checkers, which should be neutral, and is not sent to them. What you typed stays and comes back when the seat or role changes.

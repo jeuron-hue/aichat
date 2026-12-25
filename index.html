@@ -952,7 +952,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.38.1';
+const APP_VERSION = '0.38.2';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1058,7 +1058,7 @@ const PRICE_PAGES = {
 // A web search has a fee of its own (v0.32.0, Gary 25/12/26): US$ per 1,000 searches, from each
 // provider's pricing page. ac-chat records the number of searches as tokens in under
 // '<model>:search'. The price run checks the fee and sets the date.
-const SEARCH_FEE = { anthropic: 10, openai: 10 };
+const SEARCH_FEE = { anthropic: 10, openai: 10, gemini: 14 };
 const SEARCH_CHECKED = '2026-12-25';
 const isSearchRow = (model) => /:search$/.test(model);
 // Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
@@ -3570,7 +3570,7 @@ const G_MODES = {
 // The member Gary picked, else the first. The others check it. A checker searches the web only with a
 // tick of its own (`vsearch`), kept apart from a Fact-checker's, so no tick carries over (Gary, 25/12/26).
 const gAnswerer = () => gs.members.find((m) => m.answers) || gs.members[0];
-const gCheckWeb = (m) => m !== gAnswerer() && m.vsearch === true && G_SEARCH.includes(m.prov);
+const gCheckWeb = (m) => m !== gAnswerer() && m.vsearch === true && gCanSearch(m);
 const gCheckers = () => gs.members.filter((m) => m !== gAnswerer());
 const gAnswerText = () => {
   const h = gs.humanName, i = gc.messages.findLastIndex((m) => m.kind === 'ai' && m.job === 'verify'), asked = gc.messages.slice(i + 1).some((m) => m.kind === 'human');
@@ -3762,7 +3762,11 @@ const G_ROLES = {
 // Web search is a tick box on a Fact-checker, off unless Gary ticks it (Gary, 25/12/26). Claude and
 // ChatGPT only: Google names no limit per call, and nobody has confirmed that Helium can search.
 const G_SEARCH = ['anthropic', 'openai'];
-const gSearches = (member) => member.search === true && G_SEARCH.includes(member.prov);
+// v0.38.2: ?gemini-search-test=1 on the address opens the box for Helium in that tab, for the one
+// paid test call Gary approved on 25/12/26. It goes once the test is done.
+const G_SEARCH_TRY = /[?&]gemini-search-test=1(&|$)/.test(location.search);
+const gCanSearch = (m) => G_SEARCH.includes(m.prov) || (G_SEARCH_TRY && m.prov === 'gemini' && /^gemini-helium/.test(m.model));
+const gSearches = (member) => member.search === true && gCanSearch(member);
 // The Summariser, one per chat: the member with that role, where the mode allows it and it has no
 // core job of its own.
 const gSummariser = () => (gMode().roles.includes('sum') && gs.members.find((m) => m.role === 'sum' && !gMode().locked(m))) || null;
@@ -3852,7 +3856,7 @@ function gSanitize(s) {
     return { id, name: str(m.name, '', 20) || PROVIDERS[prov].name || 'Member ' + (i + 1), prov,
       model: str(m.model, '', 100).replace(/[^A-Za-z0-9._:\-/]/g, '') || PROVIDERS[prov].group, persona: str(m.persona, '', 300),
       think: typeof m.think === 'string' && m.think in LEVEL_NAME ? m.think : null,
-      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && G_SEARCH.includes(prov) ? { search: true } : {}), ...(side ? { side } : {}), ...(step ? { step } : {}), ...(answers ? { answers } : m.vsearch === true && G_SEARCH.includes(prov) ? { vsearch: true } : {}) };
+      ...(role ? { role } : {}), ...(role === 'fact' && m.search === true && gCanSearch({ prov, model: m.model }) ? { search: true } : {}), ...(side ? { side } : {}), ...(step ? { step } : {}), ...(answers ? { answers } : m.vsearch === true && gCanSearch({ prov, model: m.model }) ? { vsearch: true } : {}) };
   });
   const by = Object.keys(G_MODES).filter((k) => G_MODES[k].own && s.roundsBy && s.roundsBy[k]).map((k) => [k, num(s.roundsBy[k], G_MODES[k].own, 1, 100)]);
   return { groupName: str(s.groupName, '', 40) || 'Group chat', maxChars: num(s.maxChars, 200, 5, G_MAX_CHARS), rounds: num(s.rounds, 10, 1, 100),
@@ -4823,13 +4827,13 @@ function renderSetup() {
         : !mode.roles.length ? `Every AI already has a job in ${mode.name} mode, so there are no roles.${back}`
         : !rd ? 'A role shapes how this AI thinks. The mode decides how the room runs.'
         : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
-      const tick = mode.tick(m), can = G_SEARCH.includes(m.prov);
+      const tick = mode.tick(m), can = gCanSearch(m);
       d.querySelector('.f-searchwrap').hidden = !tick;
       const nd = gNeutral(m);
       fPersona.disabled = !!nd;
       d.querySelector('.gs-personanote').textContent = !nd ? '' : `Not used while ${m.name} is ${nd.is || 'the ' + nd.name}, which should be neutral.${m.persona ? ' What you typed comes back when that changes.' : ''}`;
       fSearch.checked = m[tick] === true && can; fSearch.disabled = tick === 'search' && off || !can;
-      d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. Up to 3 searches a turn at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
+      d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. ${m.prov === 'gemini' ? 'It is asked for at most 3 searches a turn, but Google cannot hold it to that,' : 'Up to 3 searches a turn'} at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
         : m.prov === 'gemini' ? "Not for Gemini yet: Google gives no way to limit the searches in one call, and Gemini Helium is not confirmed to search. Gemini still checks from what it knows."
         : `Only Claude and ChatGPT can search here. ${PROVIDERS[m.prov].name} still checks from what it knows.`;
     };

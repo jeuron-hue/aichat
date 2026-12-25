@@ -13,8 +13,8 @@
 // video itself, nothing is downloaded here; video_detail "auto" (the default; Helium skims),
 // "standard" (every frame), "light" (low resolution, one frame every 5 s) or "high" sets how
 // many tokens it costs, and start / end (whole seconds, v0.31.0) on a video part have only that
-// part watched. search: true (v0.32.0) lets Claude or ChatGPT search the web in this call, at most
-// 3 times; nothing searches without it. Then the
+// part watched. search: true (v0.32.0) lets Claude, ChatGPT or Gemini Helium search the web in this
+// call, at most 3 times (Gemini takes no limit); nothing searches without it. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -303,16 +303,21 @@ function chatThinking(p: Provider, lvl?: string): Record<string, unknown> {
 }
 
 // Web search (v0.32.0, Gary 25/12/26): only when the page sends search: true, which it does only for
-// a Group chat Fact-checker whose "Search the web" box Gary ticked. Claude and ChatGPT only, at most
-// 3 searches a call. Read 25/12/26:
+// a Group chat Fact-checker whose "Search the web" box Gary ticked. Claude, ChatGPT and, from
+// v0.38.2, Gemini Helium. Read 25/12/26:
 // - Claude (web search tool guide): web_search_20250305 takes max_uses; usage.server_tool_use
 //   .web_search_requests is the billed count; US$10 per 1,000, and what it reads is billed as input.
 // - ChatGPT (web search guide, Responses API): tool web_search, capped by max_tool_calls; no count in
 //   the usage, so the web_search_call items whose action is a search are counted; US$10 per 1,000,
 //   and the page content at the model's input rate.
-// Gemini waits: Google's docs name no limit per call, and Helium is not confirmed to search.
-const SEARCHES = new Set<Provider>(['anthropic', 'openai']);
-const MAX_SEARCHES = 3;
+// - Gemini (Google Search and Interactions API pages): tool google_search on the Interactions API.
+//   Google gives NO way to limit the searches in a call, so only the prompt asks for 3 at most. The
+//   queries come in google_search_call steps, the cited pages as url_citation annotations. Billed
+//   per query that is not empty, US$14 per 1,000 after 5,000 free a month. Google's pages do not
+//   name Helium; it is the only Gemini model let through, for Gary's test call of 25/12/26.
+const SEARCHES = new Set<Provider>(['anthropic', 'openai', 'gemini']);
+const GEMINI_SEARCH = /^gemini-helium/;
+const MAX_SEARCHES = 3; // Claude and ChatGPT: a hard limit the provider keeps
 
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
   const bad = p === 'amazon' ? bedrockKeyProblem(key) : null;
@@ -397,7 +402,7 @@ function validate(b: any): string | null {
   if (b.video_detail != null && !(b.video_detail in VIDEO_DETAIL)) return 'bad video detail';
   if (b.thinking != null && !LEVELS.has(b.thinking)) return 'bad thinking level';
   if (b.search != null && typeof b.search !== 'boolean') return 'bad web search setting';
-  if (b.search && !SEARCHES.has(b.provider)) return 'web search is on Claude and ChatGPT only';
+  if (b.search && !(SEARCHES.has(b.provider) && (b.provider !== 'gemini' || GEMINI_SEARCH.test(b.model)))) return 'web search is on Claude, ChatGPT and Gemini Helium only';
   if (b.image != null) {
     const o = b.image;
     if (typeof o !== 'object' || Array.isArray(o)) return 'bad image options';
@@ -445,7 +450,7 @@ type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: n
 function failKind(status: number, text: string, video = false, p?: Provider, search = false): string {
   const t = text.toLowerCase();
   // Web search asked for and refused: switched off for the account, or not taken by the model.
-  if (search && (status === 400 || status === 403) && /web[ _-]?search|max_tool_calls/.test(t)) return 'no_search';
+  if (search && (status === 400 || status === 403) && /(web|google)[ _-]?search|search as (a )?tool|grounding|max_tool_calls/.test(t)) return 'no_search';
   // Thinking (v0.13.0): OpenAI gives reasoning summaries only to verified organisations; a
   // model that does not take the chosen thinking level or the off switch says so in a 400.
   if (p === 'openai' && status === 400 && /verif/.test(t) && /summar|reasoning/.test(t)) return 'needs_verification';
@@ -593,7 +598,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
     };
   }
   const detail = b.video_detail ?? 'auto';
-  if (p === 'gemini' && hasVideo(msgs) && (hasPart(msgs) || (AUTO_VIDEO.test(b.model) && detail === 'auto'))) {
+  if (p === 'gemini' && (b.search || (hasVideo(msgs) && (hasPart(msgs) || (AUTO_VIDEO.test(b.model) && detail === 'auto'))))) {
     return {
       url: IA_URL,
       ia: true,
@@ -604,6 +609,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           model: b.model, stream: true, store: false,
           input: msgs.map((m) => ({ type: m.role === 'assistant' ? 'model_output' : 'user_input', content: iaContent(m.content, b.model, detail) })),
           ...(b.system ? { system_instruction: b.system } : {}),
+          ...(b.search ? { tools: [{ type: 'google_search' }] } : {}),
           generation_config: { max_output_tokens: maxTokens, thinking_summaries: 'auto', ...(b.thinking && b.thinking !== 'off' ? { thinking_level: b.thinking } : {}) },
         }),
       },
@@ -741,6 +747,9 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   // search Claude is writing.
   let wrote = false, gap = false, args: string | null = null, firstIn = 0;
   const say = (t: string) => { if (!t) return; if (gap && wrote) out.text('\n\n'); gap = false; wrote = true; out.text(t); };
+  // Gemini lists what it searched for; each query is billed, an empty one is not (v0.38.2).
+  const gQueries = (qs: unknown) => { for (const q of Array.isArray(qs) ? qs : []) if (typeof q === 'string' && q.trim()) { searched(); out.query(q); } };
+  const gCites = (as: unknown) => { for (const a of Array.isArray(as) ? as : []) if (a?.type === 'url_citation') out.src(a.url, a.title); };
   const searched = () => { usage.search = (usage.search ?? 0) + 1; gap = true; };
   const think = (t: string) => { if (t) { out.think(t); shown = true; } };
   for await (const data of sseData(body)) {
@@ -756,10 +765,15 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         const t = String(j.step?.type ?? '');
         if (t === 'thought') { if (shown) out.think('\n\n'); }
         else if (t === 'processing_call') looks++;
+        else if (search && t === 'google_search_call') { gap = true; gQueries(j.step.arguments?.queries); }
+        else if (search && t === 'google_search_result') { if (j.step.is_error) out.other('a web search that failed'); }
         else if (t && t !== 'model_output' && t !== 'processing_result' && t !== 'user_input') out.other(t.replace(/_/g, ' '));
       } else if (ev === 'step.delta') {
         const d = j.delta ?? {};
-        if (d.type === 'text') { if (d.text) out.text(d.text); }
+        if (d.type === 'text') { if (search) { say(d.text ?? ''); gCites(d.annotations); } else if (d.text) out.text(d.text); }
+        else if (search && d.type === 'google_search_call') gQueries(d.arguments?.queries);
+        else if (search && d.type === 'google_search_result') { if (d.is_error) out.other('a web search that failed'); } // else the queries again, as Google's own search chips
+        else if (search && /^text_annotation/.test(String(d.type))) gCites(d.annotations ?? (d.annotation ? [d.annotation] : []));
         else if (d.type === 'thought_summary') think(d.content?.text ?? d.text ?? '');
         else if (d.type === 'image' && d.data) out.img(d.mime_type || 'application/octet-stream', d.data);
         else if (d.type && d.type !== 'thought_signature' && d.type !== 'signature' && !/^processing/.test(d.type)) out.other(String(d.type).replace(/_/g, ' '));
@@ -770,6 +784,12 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
           usage.in = u.total_input_tokens + tool; usage.out = u.total_output_tokens + thought;
         }
         hiddenTokens = thought;
+        if (search) {
+          // Google's own count wins if it is higher than the queries that were listed.
+          const n = (Array.isArray(u.grounding_tool_count) ? u.grounding_tool_count : []).filter((x: any) => x?.type === 'google_search').reduce((k: number, x: any) => k + (Number(x.count) || 0), 0);
+          if (n > (usage.search ?? 0)) usage.search = n;
+          if (usage.search && tool) usage.pages = tool;
+        }
         const media = [...(u.input_tokens_by_modality ?? []), ...(u.tool_use_tokens_by_modality ?? [])].filter((d: any) => d?.modality === 'video' || d?.modality === 'audio');
         if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokens) || 0), 0);
         if (it.status === 'incomplete') usage.stop = 'length';

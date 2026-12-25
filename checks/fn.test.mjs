@@ -84,6 +84,8 @@ globalThis.fetch = async (url, init = {}) => {
     const b = calls.at(-1).body;
     // Helium auto video (v0.26.0): a streamed Interactions call.
     if (b.stream) {
+      const own = FAILS[b.model];
+      if (own) return own.sse ? sse(own.sse) : new Response(own.body, { status: own.status });
       if (JSON.stringify(b.input).includes('ia-fail')) return new Response('{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}', { status: 400 });
       return sse([
         { event_type: 'interaction.created', interaction: { id: 'int_h1', status: 'in_progress' } },
@@ -770,9 +772,37 @@ for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', '
   const sent = calls.find((c) => !c.url.includes('/rpc/')).body;
   assert.ok(!('tools' in sent) && !('max_tool_calls' in sent), provider);
 }
-for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude and ChatGPT only/);
+for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude, ChatGPT and Gemini Helium only/);
 assert.equal((await post({ provider: 'openai', model: 'm', search: 'yes', messages: msgs })).status, 400);
 ok('nothing searches the web without search: true, and the other AIs are refused it');
+
+// Gemini Helium (v0.38.2): Google Search on the Interactions API, one billed search per query that is not empty
+const gStep = (type, more = {}) => ({ event_type: 'step.start', index: 0, step: { type, ...more } });
+const gDelta = (delta) => ({ event_type: 'step.delta', index: 0, delta });
+const gEnd = (usage) => ({ event_type: 'interaction.completed', interaction: { status: 'completed', usage } });
+const gCite = (url, title) => ({ type: 'url_citation', url, title, start_index: 0, end_index: 3 });
+FAILS['gemini-helium-s1'] = { sse: [gStep('thought'), gDelta({ type: 'thought_summary', content: { type: 'text', text: 'Look it up' } }), gStep('model_output'), gDelta({ type: 'text', text: 'Checking.' }),
+  gStep('google_search_call', { id: 'x1' }), gDelta({ type: 'google_search_call', arguments: { queries: ['thf bp', '', 'thf peroxide'] } }), gStep('google_search_result', { call_id: 'x1' }), gDelta({ type: 'google_search_result', is_error: false, result: [{ search_suggestions: '<div>chips</div>' }] }),
+  gStep('model_output'), gDelta({ type: 'text', text: 'THF: 66 C.' }), gDelta({ type: 'text_annotation_delta', annotations: [gCite('https://g.example/1', 'Gee'), gCite('https://g.example/1', 'Gee'), gCite('javascript:x', 'bad')] }),
+  gEnd({ total_input_tokens: 300, total_output_tokens: 20, total_thought_tokens: 80, total_tool_use_tokens: 1500 })] };
+calls.length = 0;
+out = await lines(await post({ provider: 'gemini', model: 'gemini-helium-s1', search: true, system: 'sys', thinking: 'high', messages: msgs }));
+assert.ok(calls[0].url.endsWith('/v1beta/interactions'));
+assert.deepEqual([calls[0].body.tools, calls[0].body.store, calls[0].body.stream, calls[0].body.system_instruction, calls[0].body.generation_config.thinking_level], [[{ type: 'google_search' }], false, true, 'sys', 'high']);
+assert.deepEqual(out, [{ think: 'Look it up' }, { t: 'Checking.' }, { query: 'thf bp' }, { query: 'thf peroxide' }, { t: '\n\n' }, { t: 'THF: 66 C.' }, { src: { url: 'https://g.example/1', title: 'Gee' } }, { done: true, usage: { in: 1800, out: 100, search: 2, pages: 1500 } }]);
+assert.deepEqual(usageRows().map((c) => [c.body.p_provider, c.body.p_model, c.body.p_in, c.body.p_out]), [['gemini', 'gemini-helium-s1', 1800, 100], ['gemini', 'gemini-helium-s1:search', 2, 0]]);
+assert.equal(calls.filter((c) => c.url.includes('/interactions')).length, 1, 'one call, no retry');
+// queries on the step itself, sources on the text, Google's own higher count, a failed search
+FAILS['gemini-helium-s2'] = { sse: [gStep('google_search_call', { arguments: { queries: ['a'] } }), gStep('google_search_result', { is_error: true }), gDelta({ type: 'text', text: 'Hm.', annotations: [gCite('https://g.example/2', '')] }),
+  gEnd({ total_input_tokens: 10, total_output_tokens: 5, grounding_tool_count: [{ type: 'google_search', count: 3 }, { type: 'google_maps', count: 9 }] })] };
+out = await lines(await post({ provider: 'gemini', model: 'gemini-helium-s2', search: true, messages: msgs }));
+assert.deepEqual(out, [{ query: 'a' }, { other: 'a web search that failed' }, { t: 'Hm.' }, { src: { url: 'https://g.example/2', title: 'https://g.example/2' } }, { done: true, usage: { in: 10, out: 5, search: 3 } }]);
+FAILS['gemini-helium-s3'] = { status: 400, body: '{"error":{"code":400,"message":"Tool google_search is not supported for this model.","status":"INVALID_ARGUMENT"}}' };
+calls.length = 0;
+assert.equal((await (await post({ provider: 'gemini', model: 'gemini-helium-s3', search: true, messages: msgs })).json()).error, 'no_search');
+assert.equal(calls.filter((c) => c.url.includes('/interactions')).length, 1);
+assert.match((await (await post({ provider: 'gemini', model: 'gemini-4-hydrogen', search: true, messages: msgs })).json()).message, /Gemini Helium only/);
+ok('Gemini Helium searches when asked: queries, sources, fee row and pages; a refusal says so and is not tried again');
 
 FAILS['a-nosearch'] = { status: 400, body: '{"type":"error","error":{"type":"invalid_request_error","message":"Web search is not enabled for this organization."}}' };
 FAILS['o-nosearch'] = { status: 400, body: '{"error":{"message":"Hosted tool \'web_search\' is not supported with gpt-x.","type":"invalid_request_error","param":"tools"}}' };
