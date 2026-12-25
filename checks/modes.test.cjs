@@ -784,9 +784,9 @@ const shots = process.env.SHOTS;
 
   // ---------- Verify (v0.38.0) ----------
   const vjob = (b) => (/Your role in this group: the one who answers/.test(lastOf(b)) ? 'A' : /Your role in this group: checker, without web search/.test(lastOf(b)) ? 'c' : /Your role in this group: checker, with web search/.test(lastOf(b)) ? 'w' : '?');
-  const table = () => page.$$eval('.gchecks', (e) => [...e.at(-1).querySelectorAll('tr')].map((tr) => [...tr.children].map((x) => x.textContent).join('|')));
+  const table = () => page.$$eval('.gchecks', (e) => [...e.at(-1).querySelectorAll('tr')].map((tr) => [...tr.children].map((x) => [...x.querySelectorAll('.mk')].map((y) => y.lastChild.textContent.trim()).join(' / ') || x.textContent).join('|')));
   const vkinds = () => calls.map(vjob).join('');
-  const checks = { mb: "1. \"looks wrong\": boiling point of THF is 66 °C, not 56.\n**2.** “Can’t confirm”: the price.\n3. no problem seen: the formula.", mc: '1. No problem seen: the formula\n2. No problem seen: the density' };
+  const checks = { mb: '1. Facts: "looks wrong". Point: not supported. Reason: boiling point of THF is 66 °C, not 56.\n**2.** Facts: “Can’t confirm”. Point: no point made. Reason: the price.\n3. Facts: no problem seen. Point: supported. Reason: the formula.', mc: '1. Facts: No problem seen. Point: Supported. Reason: the formula\n2. Facts: No problem seen. Point: Supported. Reason: the density' };
   const vreply = (b, l, k) => ({ t: vjob(b) === 'A' ? `answer ${k}\n\n1. ${'fact. '.repeat(90)}\n2. It costs 5.\n3. C4H8O\nend ${k}` : checks[b.model] });
   await open({ mode: 'verify', maxChars: 200, members: [AI('a', 'anthropic', { role: 'fact', search: true }), AI('b', 'gemini', { role: 'devil' }), AI('c', 'openai', { role: 'fact', search: true })] });
   assert.match(await text('#gbar'), /3 AIs · 1 round · up to 3 calls · Verify mode/); assert.match(await text('#gread'), /1 round · full text/);
@@ -803,13 +803,15 @@ const shots = process.env.SHOTS;
   }
   assert.match(lastOf(calls[0]), /Rules that the topic sets come first and win over the ones here\./);
   assert.deepEqual(await tags(), [['A', 'ANSWER'], ['B', 'CHECK, NO SEARCH'], ['C', 'CHECK, NO SEARCH']]);
-  assert.deepEqual(await page.evaluate(() => gc.messages.filter((m) => m.marks).map((m) => m.marks)), [{ 1: 'wrong', 2: 'unsure', 3: 'fine' }, { 1: 'fine', 2: 'fine' }]);
-  assert.match(await text('#gbar'), /Finished · 1 round · “Looks wrong”: claim 1 \(B\); 1 of 6 marks missing, see “not checked” · Next/);
-  assert.deepEqual(await table(), ['CLAIM|B|C', '1|looks wrong|no problem seen', "2|can't confirm|no problem seen", '3|no problem seen|not checked']);
-  assert.match(lastOf(calls[0]), /Number your claims 1, 2, 3 and so on, one claim per number, each on a line of its own, unless the topic already asks for numbered claims/);
+  assert.deepEqual(await page.evaluate(() => gc.messages.filter((m) => m.marks).map((m) => m.marks)), [{ 1: { facts: 'wrong', point: 'no' }, 2: { facts: 'unsure', point: 'none' }, 3: { facts: 'fine', point: 'yes' } }, { 1: { facts: 'fine', point: 'yes' }, 2: { facts: 'fine', point: 'yes' } }]);
+  assert.match(await text('#gbar'), /Finished · 1 round\s*Questioned, by most checkers first: claim 1 “looks wrong” \(B\), “not supported” \(B\); claim 2 “can't confirm” \(B\); 2 of 12 marks missing, see “not checked” · Next/);
+  assert.match(await page.textContent('#gbar-what'), /^Questioned/, 'no stray dot before the result');
+  assert.deepEqual(await table(), ['CLAIM|B|C', '1|looks wrong / not supported|no problem seen / supported', "2|can't confirm / no point made|no problem seen / supported", '3|no problem seen / supported|not checked / not checked']);
+  assert.match(lastOf(calls[0]), /Number your claims 1, 2, 3 and so on, each on a line of its own, unless the topic already asks for numbered claims: then number them the way it asks\. Each claim makes one point\. Put the facts that support a point together in the same claim, and leave out a fact that makes no point, unless it counts against your answer: then say so in a claim of its own\./);
   for (const c of [calls[1], calls[2]]) {
-    assert.match(lastOf(c), /Write one line for every numbered claim in that answer, in number order\. Do not skip a claim, and do not group claims in one line\./);
-    assert.match(lastOf(c), /For each claim ask two things: does it match the facts, and do the facts support the conclusion it draws\? A claim can quote a fact correctly and still draw a wrong conclusion from it\./);
+    assert.match(lastOf(c), /Write one line for every numbered claim in that answer, in number order\. Do not skip a claim, and do not group claims in one line\. Give each claim two marks, in this form: <number>\. Facts: <mark>\. Point: <mark>\. Reason: <a few words>\.\nFacts: does what the claim states match the facts\? Use exactly one of: "looks wrong", "can't confirm", "no problem seen"\.\nPoint: do those facts support what the claim argues\? Use exactly one of: "supported", "not supported", "no point made"\./);
+    assert.match(lastOf(c), /The marks must agree with your reason: if your reason raises an objection, one of the two marks has to show it\. Where you know what is right, say it\. Never say that anything is verified/);
+    assert.doesNotMatch(lastOf(c), /For each claim ask two things|A few words are enough/);
     assert.doesNotMatch(lastOf(c), /8 lines|most serious/);
   }
   assert.match(await page.$$eval('#glog .gmsg .gbub', (e) => e[1].textContent), /looks wrong[\s\S]*formula\.$/); await shot('verify');
@@ -821,7 +823,7 @@ const shots = process.env.SHOTS;
   assert.match(allOf(calls[4]), /answer 4/); assert.doesNotMatch(lastOf(calls[4]), CHECK, 'nor the checks of an earlier round'); assert.doesNotMatch(allOf(calls[5]), /boiling point of THF/); assert.doesNotMatch(allOf(calls[4]), /formula\n2\./);
   await page.fill('#input', 'And 2-MeTHF?'); await page.click('#send'); await settle();
   assert.equal(vkinds().slice(6), 'Acc'); assert.match(lastOf(calls[6]), /Answer the latest message marked "Added to the topic" in full/);
-  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Answers:\*\* A\n- \*\*Check:\*\* B \(no web search\), C \(no web search\)[\s\S]*\| Claim \| B \| C \|\n\| --- \| --- \| --- \|\n\| 1 \| looks wrong \| no problem seen \|/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Answers:\*\* A\n- \*\*Check:\*\* B \(no web search\), C \(no web search\)[\s\S]*\| Claim \| B \| C \|\n\| --- \| --- \| --- \|\n\| 1 \| Facts: looks wrong; Point: not supported \| Facts: no problem seen; Point: supported \|/);
   ok('Verify: one answers whole in numbered claims, the others check every one, nobody searches, and a further round corrects the answer');
 
   // the checks stay off the screen until all are in; Stop shows what there is; Open then has them all
@@ -834,7 +836,7 @@ const shots = process.env.SHOTS;
   await go(); assert.equal(await page.evaluate(() => gc.status), 'finished'); assert.equal(calls.length, 3);
   await go(); await go(); assert.equal((await tags()).length, 4); await page.click('#gbar-end');
   assert.equal((await tags()).length, 5); assert.equal(await page.$('#gwaiting'), null); assert.equal(calls.length, 5);
-  assert.deepEqual(await table(), ['CLAIM|B|C', '1|looks wrong|not checked', "2|can't confirm|not checked", '3|no problem seen|not checked'], 'stopped after one check'); assert.match(await text('#gbar'), /3 of 6 marks missing, see “not checked”; 1 of 2 checks came back/);
+  assert.deepEqual(await table(), ['CLAIM|B|C', '1|looks wrong / not supported|not checked / not checked', "2|can't confirm / no point made|not checked / not checked", '3|no problem seen / supported|not checked / not checked'], 'stopped after one check'); assert.match(await text('#gbar'), /6 of 12 marks missing, see “not checked”; 1 of 2 checks came back/);
   await page.evaluate(() => { $('gstep').checked = false; }); await page.selectOption('#gmode', 'open'); await page.fill('#input', 'So?'); await page.click('#send'); await settle();
   assert.match(lastOf(calls[6]), /C \(checker, no web search\)/, 'in Open B reads the check it was kept from');
   ok('Verify: the checks are blind, and show together once all are in or the run is stopped');
@@ -846,11 +848,11 @@ const shots = process.env.SHOTS;
   await member(1); assert.equal(await page.isChecked('.f-search'), false); assert.equal(await page.isDisabled('.f-role'), true); assert.match(await text('.gs-rolenote'), /^B is a checker for the whole run, so it takes no role\./);
   await page.check('.f-search'); await page.evaluate(() => { $('gsetup').scrollTop = $('g-modebox').offsetTop - 330; }); await shot('verify-setup');
   assert.match(await text('#gchips'), /CHECKS, WEB/);
-  reply = (b, l, k) => (vjob(b) === 'w' ? { lines: [{ query: 'THF boiling point' }, { src: { url: 'https://example.org/thf', title: 'THF data' } }], t: '1. source found: boiling point\n2. no problem seen: price', usage: { in: 900, out: 10, search: 1, pages: 800 } } : { t: vjob(b) === 'A' ? '1. 66 °C\n2. Cheap' : 'All good to me.' });
+  reply = (b, l, k) => (vjob(b) === 'w' ? { lines: [{ query: 'THF boiling point' }, { src: { url: 'https://example.org/thf', title: 'THF data' } }], t: '1. Facts: source found. Point: supported. Reason: boiling point\n2. Facts: no problem seen. Point: supported. Reason: price', usage: { in: 900, out: 10, search: 1, pages: 800 } } : { t: vjob(b) === 'A' ? '1. 66 °C\n2. Cheap' : 'All good to me.' });
   await page.fill('#input', 'THF?'); await page.click('#send'); await settle();
   assert.equal(vkinds(), 'Awc'); assert.deepEqual(calls.map((c) => c.search === true), [false, true, false]); assert.match(lastOf(calls[1]), /Search the web, or go by what you know, only where the topic does not limit you: if it says to use only its own facts, do the same and do not search\. You may search the web, at most 3 times this turn/);
-  assert.deepEqual((await tags())[1], ['B', 'CHECK, WEB']); assert.match(await text('#gbar'), /No claim is marked “looks wrong”; 3 of 4 marks missing, see “not checked”[\s\S]*of which web search: 1 web search US\$/);
-  assert.deepEqual(await table(), ['CLAIM|B|C', '1|source found|not checked', '2|not checked|not checked'], '"no problem seen" is not a mark of a checker that searches');
+  assert.deepEqual((await tags())[1], ['B', 'CHECK, WEB']); assert.match(await text('#gbar'), /No claim is marked “looks wrong”, “can't confirm” or “not supported”; 5 of 8 marks missing, see “not checked”[\s\S]*of which web search: 1 web search US\$/);
+  assert.deepEqual(await table(), ['CLAIM|B|C', '1|source found / supported|not checked / not checked', '2|not checked / supported|not checked / not checked'], '"no problem seen" is not a mark of a checker that searches');
   assert.match(await text('#glog'), /Searched for: THF boiling point/);
   await page.selectOption('#g-answers', 'b'); assert.equal(await page.evaluate(() => 'vsearch' in gs.members[1]), false);
   await page.selectOption('#gmode', 'open'); await page.evaluate(() => { gs.members[1].vsearch = true; gs.members[1].role = 'fact'; });
@@ -859,32 +861,43 @@ const shots = process.env.SHOTS;
   assert.deepEqual(vs, [[true, false], [false, false], [false, true]]);
   ok('Verify searches the web only through a tick of its own, on one checker at a time');
 
-  // the marks: read only from a line that has one claim's number and then one mark, never guessed
+  // the marks: read only after their own labels on a line that has one claim's number, never guessed
+  const m2 = (facts, point) => ({ facts, point });
   assert.deepEqual(await page.evaluate(() => [
-    '1. looks wrong: x\n2) **can’t confirm** - y\nClaim 3: "no problem seen"\n| 4 | cannot confirm | z |\n(5) No problem seen.\n6 — looks wrong — z',
-    'claims 1 to 9: no problem seen\n1-9. no problem seen\n1, 2 and 3. looks wrong\n3 & 4. looks wrong\n10. looks wrong: x',
-    '1. probably fine\n2. verified: yes\n3. source found: p. 2\n4. not looks wrong\n5. looks wrong / can\'t confirm: x\n6. the date looks wrong\nlooks wrong 7',
-    '1. looks wrong: a\n1. no problem seen: b\n2. can\'t confirm: a\n2. can\'t confirm: b',
-  ].map((x) => gReadMarks(x))), [
-    { 1: 'wrong', 2: 'unsure', 3: 'fine', 4: 'unsure', 5: 'fine', 6: 'wrong' }, { 10: 'wrong' }, { 3: '', 5: '' }, { 1: '', 2: 'unsure' }]);
+    '1. Facts: looks wrong. Point: not supported. Reason: x. Point: supported.\n2) **Facts:** **can’t confirm** - **Point:** "no point made"\nClaim 3: Facts: "no problem seen"; Point: Supported\n| 4 | Facts: cannot confirm | Point: supported | z |\n(5) facts: No problem seen, point: supported.\n6 \u2014 Facts: no problem seen Point: supported Reason: z\n7.\n- Facts: looks wrong\n- Point: not supported\nReason: z',
+    'claims 1 to 8: Facts: no problem seen. Point: supported.\n1-8. Facts: looks wrong.\n1, 2 and 3. Facts: looks wrong\n3 & 4. Facts: looks wrong\n10. Facts: looks wrong. Point: supported',
+    '1. no problem seen: x\n2. Facts: probably fine. Point: partly supported.\n3. Facts: looks wrong / can\'t confirm. Point: supported (partly), then not.\n4. Facts: source found. Point: supported in part\n5. Point: supported. The boiling point: 66.\n6. Facts: supported. Point: looks wrong.',
+    '1. Facts: looks wrong. Point: supported.\n1. Facts: no problem seen. Point: supported.',
+  ].map((x) => gReadMarks(x).marks)), [
+    { 1: m2('wrong', 'no'), 2: m2('unsure', 'none'), 3: m2('fine', 'yes'), 4: m2('unsure', 'yes'), 5: m2('fine', 'yes'), 6: m2('fine', 'yes'), 7: m2('wrong', 'no') },
+    { 10: m2('wrong', 'yes') }, { 2: m2('', ''), 3: m2('', ''), 4: m2('', ''), 5: { point: 'yes' }, 6: m2('', '') }, { 1: m2('', 'yes') }]);
+  // what stands after the last numbered line, a list of its own included, and nothing where there is no such line
+  assert.deepEqual(await page.evaluate(() => [
+    '1. Facts: looks wrong. Point: supported.\n2. no problem seen: old form\n\nOverall: fine.\n1. One more\n9. And another\n', '1. Facts: looks wrong.\nPoint: supported.\nReason: x', 'All good to me.\nReally.',
+  ].map((x) => gReadMarks(x, false, [1, 2]).tail)), ['Overall: fine.\n1. One more\n9. And another', '', '']);
   assert.deepEqual(await page.evaluate(() => [
     'Intro 5 of 6\n1. a\n   1. b\n   2. c\n**2.** d\n### 3) e\n4.5 g of it\nClaim 4: f\n2027. g', '12.5 g\n10:30 hrs\nno numbers', '1 - a\n2 – b\n4. c',
   ].map(gClaims)), [[1, 2, 3, 4], [], [1, 2, 4]]);
-  ok('Verify: a mark counts only for the one claim whose number stands before it');
+  ok('Verify: a mark counts only after its label, for the one claim whose number stands before it');
 
   // one checker marks all ten, one leaves a claim out, one groups them, one uses a mark of its own
   await open({ mode: 'verify', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'openai'), AI('d', 'qwen'), AI('e', 'deepseek')] });
-  const nos = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], okay = (n) => `${n}. no problem seen`;
-  reply = (b) => ({ t: { ma: nos.map((n) => `${n}. claim`).join('\n'), mb: nos.map((n) => (n === 2 ? '2. looks wrong: x' : n === 9 ? "9. can't confirm: x" : okay(n))).join('\n'),
-    mc: nos.filter((n) => n !== 7).map((n) => (n === 2 ? '2. looks wrong: y' : okay(n))).join('\n'), md: 'claims 1 to 9: no problem seen\n10. looks wrong: x\n11. looks wrong: x', me: nos.map((n) => (n === 4 ? '4. probably fine' : okay(n))).join('\n') }[b.model] });
+  const nos = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], two = (n, f = 'no problem seen', q = 'supported') => `${n}. Facts: ${f}. Point: ${q}. Reason: x`;
+  reply = (b) => ({ t: { ma: nos.map((n) => `${n}. claim`).join('\n'), mb: nos.map((n) => (n === 2 ? two(2, 'looks wrong') : n === 9 ? two(9, "can't confirm", 'not supported') : two(n))).join('\n'),
+    mc: nos.filter((n) => n !== 7).map((n) => (n === 9 ? two(9, undefined, 'not supported') : n === 3 ? two(3, undefined, 'no point made') : two(n))).join('\n') + '\n\nGeneral <b>remark</b>\nsecond line', md: 'claims 1 to 9: no problem seen\n' + two(10, 'looks wrong') + '\n' + two(11, 'looks wrong'), me: nos.map((n) => (n === 4 ? two(4, undefined, 'partly supported') : n === 9 ? two(9, 'looks wrong') : n === 5 ? '5. no problem seen: old form' : two(n))).join('\n') }[b.model] });
   await page.fill('#input', 'Q'); await page.click('#send'); await settle();
-  assert.deepEqual(await table(), ['CLAIM|B|C|D|E', ...nos.map((n) => [n, n === 2 ? 'looks wrong' : n === 9 ? "can't confirm" : 'no problem seen', n === 2 ? 'looks wrong' : n === 7 ? 'not checked' : 'no problem seen', n === 10 ? 'looks wrong' : 'not checked', n === 4 ? 'not checked' : 'no problem seen'].join('|'))]);
-  assert.match(await text('#gbar'), /“Looks wrong”: claim 2 \(B, C\), claim 10 \(D\); 11 of 40 marks missing, see “not checked” · Next/);
-  assert.match(await text('.gchecks'), /D also marked 11, which the answer does not have\./); await page.evaluate(() => { $('glog').scrollTop = 1e6; }); await shot('verify-table');
+  const fine = 'no problem seen / supported', nil = 'not checked / not checked';
+  assert.deepEqual(await table(), ['CLAIM|B|C|D|E', ...nos.map((n) => [n, { 2: 'looks wrong / supported', 9: "can't confirm / not supported" }[n] || fine, { 3: 'no problem seen / no point made', 7: nil, 9: 'no problem seen / not supported' }[n] || fine, n === 10 ? 'looks wrong / supported' : nil, { 4: 'no problem seen / not checked', 5: nil, 9: 'looks wrong / supported' }[n] || fine].join('|'))]);
+  assert.match(await text('#gbar'), /Questioned, by most checkers first: claim 9 “looks wrong” \(E\), “can't confirm” \(B\), “not supported” \(B, C\); claim 2 “looks wrong” \(B\); claim 10 “looks wrong” \(D\); 23 of 80 marks missing, see “not checked” · Next/);
+  assert.match(await text('.gchecks'), /D also marked 11, which the answer does not have\./);
+  assert.deepEqual(await page.$$eval('.gafter .a', (e) => e.map((x) => [...x.childNodes].map((y) => y.textContent))), [['C', 'General <b>remark</b>\nsecond line']]);
+  assert.match(await page.evaluate(() => gMarkdown()), /\*\*C, after its last numbered line:\*\*\n\nGeneral <b>remark<\/b>\nsecond line/);
+  await page.evaluate(() => { $('glog').scrollTop = 1e6; }); await shot('verify-table');
   assert.ok(await page.$eval('.gchecks', (e) => e.scrollHeight - e.clientHeight < 2), 'the whole table shows, not a strip of it');
   await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => { $('glog').scrollTop = 1e6; }); await shot('verify-table-phone');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a wide table scrolls inside its own box'); await page.setViewportSize({ width: 1280, height: 800 });
-  await page.evaluate(() => { window.__p = ''; printPdf = (n, h) => { window.__p = h; }; gPdf(); }); assert.match(await page.evaluate(() => window.__p), /<tr><th>7<\/th><td>no problem seen<\/td><td>not checked<\/td>/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a wide table scrolls inside its own box');
+  assert.ok(await page.$eval('.gchecks', (e) => e.scrollWidth - e.clientWidth < 2), 'four checkers fit side by side on a phone'); assert.ok(await page.$eval('#gbar-what', (e) => e.clientWidth > 320), 'the result has the whole width'); await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => { window.__p = ''; printPdf = (n, h) => { window.__p = h; }; gPdf(); }); assert.match(await page.evaluate(() => window.__p), /<tr><th>7<\/th><td>Facts: no problem seen<br>Point: supported<\/td><td>Facts: not checked<br>Point: not checked<\/td>[\s\S]*C, after its last numbered line:<\/b>\nGeneral &lt;b&gt;remark/);
   reply = () => ({ t: 'No numbers here' }); await page.click('#gbar-btn'); await settle();
   assert.match(await text('#gbar'), /The answer has no numbered claims, so the marks are only in the checks/); assert.equal((await page.$$('.gchecks')).length, 1); assert.match((await lines()).at(-1), /no numbered claims, so there is no table/);
   ok('Verify: the table shows every claim and every checker, and what could not be read as not checked');
@@ -894,9 +907,9 @@ const shots = process.env.SHOTS;
   reply = (b) => (b.model === 'mb' ? { error: 'offline' } : { t: 'x' });
   await page.fill('#input', 'Q'); await page.click('#send'); await settle();
   assert.equal(who(), 'b'); assert.match(await text('#gbar'), /No answer came back, so nothing was checked/);
-  reply = (b) => (b.model === 'ma' ? { error: 'offline' } : { t: b.model === 'mb' ? '1. x\n2. y' : '2. looks wrong: all of it' });
+  reply = (b) => (b.model === 'ma' ? { error: 'offline' } : { t: b.model === 'mb' ? '1. x\n2. y' : '2. Facts: looks wrong. Point: supported. Reason: all of it' });
   await page.click('#gbar-btn'); await settle(); assert.equal(who(), 'bbac');
-  assert.match(await text('#gbar'), /“Looks wrong”: claim 2 \(C\); 3 of 4 marks missing, see “not checked”; 1 of 2 checks came back/);
+  assert.match(await text('#gbar'), /Questioned, by most checkers first: claim 2 “looks wrong” \(C\); 6 of 8 marks missing, see “not checked”; 1 of 2 checks came back/);
   await open({ mode: 'verify', members: [AI('a')] }); assert.match(await text('#gbar'), /Verify needs at least 2 AIs/);
   ok('Verify: a failed answer costs no checks, and a missing check is said so');
 
