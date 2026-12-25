@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.45.0, 26/12/26 0027 hrs
+- Jury: when every vote that could be read is for the same verdict, and there are at least two, the AI with the lowest confidence now argues the other side, in one more call (Gary, 26/12/26). It has read all the votes, their reasons and the tally. The tally stays as voted, and nobody speaks after it. When the votes differ, the minority explains, as before.
+- Jury: that message is labelled "for the other side; it voted ...", and the result line says who argued the other side. The result line now has a line of its own, the whole width on a phone.
+- Jury: each vote shows its verdict, confidence and reason on three lines, on the page and in Download chat.
+- No other mode changed. No ac-chat change.
+
 ## v0.44.0, 25/12/26 2348 hrs
 - Verify: each checker gives every claim two marks (Gary, 25/12/26). Facts: "looks wrong", "can't confirm" or "no problem seen". Point, whether those facts support what the claim argues: "supported", "not supported" or "no point made". The marks must agree with the reason given.
 - Verify: the AI that answers makes one point in each claim and puts the facts that support it together, instead of one claim per fact. A fact that counts against its answer gets a claim of its own.
