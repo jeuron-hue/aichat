@@ -591,6 +591,59 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('relay-phone');
   ok('Relay fits a phone');
 
+  // ---------- Interview (v0.37.0) ----------
+  const asks = (b) => (/Your role in this group: interviewer/.test(lastOf(b)) ? 'q' : /Your role in this group: adviser/.test(lastOf(b)) ? 'a' : '?');
+  const kinds = () => calls.map(asks).join('');
+  const chat = (b, l, k) => (asks(b) === 'q' ? `question ${k}?` : `answer ${k}\n\n${'why. '.repeat(90)}end ${k}`);
+  await open({ mode: 'interview', maxChars: 200, members: [AI('a', 'anthropic'), AI('b', 'gemini', { role: 'devil' }), AI('c', 'deepseek')] });
+  assert.deepEqual(await page.evaluate(() => ['Go', 'go!', 'GO.', 'ok go ahead', 'Budget is 500. Go!', 'SGD 500, two weeks\ngo', 'let’s go', 'you can go now', 'please go'].map(gSaysGo)), Array(9).fill(true));
+  assert.deepEqual(await page.evaluate(() => ['', 'go on', "don't go", 'No, don’t go yet', 'where should I go?', 'I will go to Japan', 'stay or go?', 'Go to Osaka first', 'cargo'].map(gSaysGo)), Array(9).fill(false));
+  assert.match(await text('#gbar'), /3 AIs · 1 round · up to 3 calls · Interview mode/);
+  await page.fill('#input', 'go'); await page.click('#send'); assert.match(await text('#gbar'), /Say what the interview is about/); assert.equal(calls.length, 0);
+  reply = (b, l, k) => ({ t: chat(b, l, k) });
+  await page.fill('#input', 'Help me pick a laptop'); await page.click('#send'); await settle();
+  assert.equal(kinds(), 'qqq'); assert.match(allOf(calls[2]), /A \(question\): question 1\?[\s\S]*B \(question\): question 2\?/, 'each sees what the others asked');
+  assert.deepEqual(await tags(), [['A', 'QUESTION'], ['B', 'QUESTION'], ['C', 'QUESTION']]);
+  assert.match(await text('#gbar'), /Your turn · 1 round · Answer in one message, or press Go · Next: up to 3 calls/);
+  assert.equal(await page.isVisible('#gbar-go'), true); await shot('interview');
+  await page.fill('#input', 'SGD 2000, mostly photos'); await page.click('#send'); await settle();
+  assert.equal(kinds(), 'qqqqqq', 'they keep asking until he says go'); assert.match(lastOf(calls[3]), /SGD 2000, mostly photos/);
+  // Go takes the draft along, and every AI answers, whole
+  await page.fill('#input', 'Light, too.'); await page.click('#gbar-go'); await settle();
+  assert.equal(kinds(), 'qqqqqqaaa'); assert.match(lastOf(calls[6]), /Host: Light, too\.\n+Go\./); assert.match(lastOf(calls[6]), /The word limit does not apply to this message/); assert.doesNotMatch(lastOf(calls[6]), /Aim for about/);
+  assert.match(await page.$$eval('#glog .gmsg .gbub', (e) => e.at(-1).textContent), /^answer 9\n\nwhy[\s\S]*end 9$/);
+  assert.match(await text('#gbar'), /Answered by 3 of 3 AIs/); assert.equal(await page.isVisible('#gbar-go'), false);
+  assert.ok((await lines()).some((x) => /Host said go\. The questions are over/.test(x)));
+  await page.fill('#input', 'What about a Mac?'); await page.click('#send'); await settle();
+  assert.equal(kinds().slice(9), 'aaa'); assert.match(lastOf(calls[9]), /Answer what Host has sent since/);
+  assert.match(await page.evaluate(() => gMarkdown()), /A \(question\):\*\* question 1\?[\s\S]*C \(answer\):\*\*\n\nanswer 9\n\nwhy/);
+  // picked again, it is a new interview
+  await page.selectOption('#gmode', 'open'); await page.selectOption('#gmode', 'interview');
+  await page.fill('#input', 'Now a phone'); await page.click('#send'); await settle(); assert.equal(kinds().slice(12), 'qqq');
+  await page.click('#gbar-go'); await settle(); assert.equal(kinds().slice(15), 'aaa'); assert.match(lastOf(calls[15]), /Now give your full answer/);
+  ok('Interview: one question each a round until Go, then whole answers');
+
+  // go while they are asking: the questions left are dropped, everyone answers once
+  await open({ mode: 'interview', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'deepseek')] });
+  reply = (b, l, k) => ({ t: chat(b, l, k) });
+  await page.check('#gstep'); await page.fill('#input', 'Help me pick a laptop'); await page.click('#send'); await settle();
+  assert.equal(kinds(), 'q'); await page.fill('#input', 'Any will do. Go'); await page.click('#send'); await page.uncheck('#gstep');
+  assert.match(await text('#gbar'), /Resume: up to 3 calls/);
+  await page.click('#gbar-btn'); await settle(); assert.equal(kinds(), 'qaaa'); assert.match(await text('#gbar'), /Finished · 2 rounds · Answered by 3 of 3 AIs/);
+  // nobody has more to ask; the first message already says go
+  await open({ mode: 'interview', members: [AI('a', 'anthropic'), AI('b', 'gemini')] });
+  reply = () => ({ t: '[pass]' }); await page.fill('#input', 'Pick a colour'); await page.click('#send'); await settle();
+  assert.match(await text('#gbar'), /They have no more questions\. Press Go for their answers/);
+  await open({ mode: 'interview', members: [AI('a', 'anthropic'), AI('b', 'gemini')] });
+  reply = (b, l, k) => (b.model === 'mb' ? { error: 'offline' } : { t: chat(b, l, k) }); await page.fill('#input', 'Pick a colour. Go.'); await page.click('#send'); await settle();
+  assert.equal(kinds(), 'aa'); assert.match(await text('#gbar'), /Answered by 1 of 2 AIs/);
+  ok('Interview: Go in the middle of a round, no more questions, and Go at once');
+
+  await open({ mode: 'interview', members: [AI('a', 'anthropic', { role: 'devil' }), AI('b', 'gemini')] }, { width: 390, height: 844 });
+  reply = (b, l, k) => ({ t: chat(b, l, k) }); await page.fill('#input', 'Pick a laptop'); await page.click('#send'); await settle();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); assert.equal(await page.isVisible('#gbar-go'), true); await shot('interview-phone');
+  ok('Interview fits a phone');
+
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
   console.log(`\n${n} checks passed`);

@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.37.0, 25/12/26 1529 hrs
+- Group chat: Interview, a new mode (Gary, 14/12/26 and 25/12/26). The AIs only ask you questions, one each a round, until you say go. Then every AI gives its answer, never cut at Max characters.
+- Say go with the new Go button, or by sending "go", alone or as the last sentence of a message. What is in the message box goes along with the button.
+- Go in the middle of a round drops the questions still to come. An AI with nothing left to ask passes.
+- The bar says "Your turn" while the AIs wait for you.
+- Open and Critic are unchanged: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.36.0, 25/12/26 1524 hrs
 - Group chat: Relay, a new mode (Gary, 14/12/26 and 25/12/26). The first AI drafts a text, the next ones improve it, and the last one finalises it. Each sees your request and the latest version, nothing earlier. It needs at least 3 AIs.
 - In Set up you can pick who drafts and who finalises, and add a Fact-checker as an extra step. Its notes go to the last step with the version. It searches the web only if you tick its box.
