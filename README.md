@@ -166,9 +166,10 @@ Pick **Jury** under Mode and give the question, in the group notice or as your m
 
 1. Every AI votes, says how sure it is and gives its reason in one sentence, without seeing another vote. You see the votes once all are in (v0.42.0).
 2. The tally shows each verdict, who voted for it, how sure each AI was and its reason.
-3. Only the AIs in the minority explain in full. With no single leader, everyone who voted explains. If all agree, it stops there.
+3. Only the AIs in the minority explain in full. With no single leader, everyone who voted explains.
+4. If all agree (v0.45.0), the AI with the lowest confidence argues the other side in one more call, labelled "for the other side; it voted ...". The tally stays as voted. This needs at least two votes that could be read, all for the same verdict. With a tie for lowest, it is the first of them in Set up; a confidence that could not be read is passed over, unless none could be read.
 
-The verdicts are Yes and No. For others, name up to 6 in Set up, with commas between them. A reply that names none of them is shown and not counted, and the tally says whose. The calls are one per AI, plus one per dissenter. No roles, Final rewrite or critic in this mode.
+The verdicts are Yes and No. For others, name up to 6 in Set up, with commas between them. A reply that names none of them is shown and not counted, and the tally says whose. The calls are one per AI, plus one per dissenter, or plus one if all agree. No roles, Final rewrite or critic in this mode.
 
 ### Relay (v0.36.0)
 

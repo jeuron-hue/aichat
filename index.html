@@ -983,7 +983,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.44.0';
+const APP_VERSION = '0.45.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3525,25 +3525,26 @@ const G_MODES = {
     line: () => 'Mode: Pre-mortem. Everyone assumes the plan has failed six months from now and says why. Nobody sees the others\' reasons until every AI has given its own.' },
   // Jury (v0.35.0, Gary's definition of 14/12/26): a blind verdict with a confidence and, from v0.42.0
   // (Gary, 25/12/26), a one-sentence reason; the tally shown with the reasons once everyone has voted;
-  // and only the dissenters explain in full.
+  // and only the dissenters explain in full. From v0.45.0 (Gary, 26/12/26) a jury that agrees hears the
+  // other side: the juror least sure of its vote argues for a verdict nobody voted for, in one more call.
   jury: { name: 'Jury', person: false, adopts: true, fixed: true, own: 2, setRun: true, rewrites: false, critic: false,
-    intro: 'Each AI votes on your question without seeing the other votes, says how sure it is and gives its reason in one sentence. Then the tally is shown with the reasons, and only the AIs in the minority explain in full. Put the question in the group notice and press Start, or send it as a message.',
-    note: () => 'First every AI votes, says how sure it is and gives its reason in one sentence, without seeing the other votes. You see the votes once all are in, with the tally and the reasons. Then only the AIs in the minority explain in full, one call each. With no single leader, everyone explains. If all agree, it stops there. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
+    intro: 'Each AI votes on your question without seeing the other votes, says how sure it is and gives its reason in one sentence. Then the tally is shown with the reasons, and only the AIs in the minority explain in full. If all votes agree, the AI that was least sure argues the other side. Put the question in the group notice and press Start, or send it as a message.',
+    note: () => 'First every AI votes, says how sure it is and gives its reason in one sentence, without seeing the other votes. You see the votes once all are in, with the tally and the reasons. Then only the AIs in the minority explain in full, one call each. With no single leader, everyone explains. If every vote that could be read is for the same verdict, and there are at least two, the AI with the lowest confidence argues the other side in one more call. The tally stays as voted. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
     rounds: () => 2, setRounds: () => {},
     ready: () => (gs.members.length < 3 ? `A jury needs at least 3 AIs. You have ${gs.members.length}, so add ${3 - gs.members.length} in Set up.` : ''),
     needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Put the question in the group notice, or send it as your message.'),
     // A new message is a new question, so it gets a new vote even where dissenters had still to explain.
     begin: (text) => { if (text) gc.jury = null; },
-    more: () => (gDissent().length ? 1 : 2), perSend: () => 2,
-    order: (r) => (gDissent(r).length ? gDissent(r) : gs.members.map((m) => m.id)),
-    job: (member) => (!gDissent().length ? 'juror' : gDissent().includes(member.id) ? 'dissent' : ''),
+    more: () => (gSecond().length ? 1 : 2), perSend: () => 2,
+    order: (r) => (gSecond(r).length ? gSecond(r) : gs.members.map((m) => m.id)),
+    job: (member) => (!gSecond().length ? 'juror' : !gSecond().includes(member.id) ? '' : gDissent().length ? 'dissent' : 'otherside'),
     mayPass: () => false,
-    read: (member, raw) => (gJob(member) === 'juror' ? { vote: gReadVote(raw) } : {}),
+    read: (member, raw) => (gJob(member) === 'juror' ? { vote: gReadVote(raw) } : gJob(member) === 'otherside' ? { voted: gc.jury.lead } : {}),
     sees: (member, m) => !(m.job === 'juror' && m.round >= gc.round),
     hides: (m) => m.job === 'juror',
     waits: (n) => `In so far: ${n} of ${gs.members.length} votes. You see them together, with the tally, when the last one is in, or if you stop the run.`,
     after: (r) => {
-      if (gDissent().length) { gc.jury.dissent = []; return; }
+      if (gSecond().length) { Object.assign(gc.jury, { dissent: [], agreed: false }); return; }
       const t = gCount(r);
       gc.jury = { round: r, ...t };
       const score = t.list.map((x) => x.by.length).join(' to ');
@@ -3552,9 +3553,12 @@ const G_MODES = {
         (t.out.length ? ` Not counted, because no clear verdict came: ${t.out.join(', ')}.` : '') +
         (t.dissent.length ? ` Now ${t.lead ? 'only the minority explains' : 'everyone who voted explains'} in full: ${t.dissent.map((id) => gs.members[gIdx(id)].name).join(', ')}.` : '') });
     },
-    stop: (r) => (gc.jury && gc.jury.round === r && !gc.jury.dissent.length ? { text: gc.jury.list.length ? 'Nobody dissented, so nobody has to explain.' : 'There is no verdict to explain, so the run stopped there.', bar: '' } : null),
-    closers: () => [],
-    result: () => (gc.jury && gc.jury.bar) || '',
+    stop: (r) => (gc.jury && gc.jury.round === r && !gc.jury.dissent.length && !gc.jury.agreed ? { text: gc.jury.list.length ? 'Nobody dissented, so nobody has to explain.' : 'There is no verdict to explain, so the run stopped there.', bar: '' } : null),
+    closers: () => [], ownLine: true,
+    result: () => {
+      const m = gc.jury && gc.messages.findLast((x) => x.kind === 'ai' && x.job === 'otherside' && x.round === gc.jury.round + 1);
+      return gc.jury && gc.jury.bar ? gc.jury.bar + (m ? `. ${m.name} argued the other side` : '') : '';
+    },
     key: () => 'jury', text: () => 'Jury',
     about: () => [['Verdicts to choose from', gOptions().join(', ')]],
     line: () => `Mode: Jury. Everyone votes on the question without seeing the other votes, with a reason in one sentence. Then the tally is shown with the reasons, and only the minority explains in full. Verdicts to choose from: ${gOptions().join(', ')}.` },
@@ -3808,11 +3812,29 @@ function gCount(r) {
   const list = [...rows].map(([option, by]) => ({ option, by: by.map((m) => ({ id: m.senderId, name: m.name, conf: m.vote.conf, reason: m.vote.reason })) })).sort((a, b) => b.by.length - a.by.length);
   const lead = list.length && !(list[1] && list[1].by.length === list[0].by.length) ? list[0].option : '';
   const out = gs.members.filter((m) => !list.some((x) => x.by.some((v) => v.id === m.id))).map((m) => m.name);
-  return { list, lead, out, dissent: list.filter((x) => x.option !== lead).flatMap((x) => x.by.map((v) => v.id)) };
+  // `agreed`: at least two votes could be read and all are for one verdict; `rest`: what nobody voted for.
+  return { list, lead, out, dissent: list.filter((x) => x.option !== lead).flatMap((x) => x.by.map((v) => v.id)),
+    agreed: list.length === 1 && list[0].by.length > 1, rest: gOptions().filter((o) => !rows.has(o)) };
 }
 const gConf = (v) => `${v.name} ${v.conf == null ? 'no confidence given' : v.conf + '%'}`;
 // The round after a vote in which somebody dissented is for the dissenters.
 const gDissent = (r = gc.round) => (gc.jury && gc.jury.round === r - 1 ? gc.jury.dissent : []).filter((id) => gIdx(id) >= 0);
+// After a vote in which all agreed, the juror that argues the other side: the lowest confidence, the first
+// of them in the Set up order where it ties. A confidence that could not be read is not picked, unless none could.
+function gOtherSide(r = gc.round) {
+  if (!gc.jury || gc.jury.round !== r - 1 || !gc.jury.agreed) return [];
+  const by = gc.jury.list[0].by.filter((v) => gIdx(v.id) >= 0).sort((a, b) => gIdx(a.id) - gIdx(b.id)), sure = by.filter((v) => v.conf != null);
+  return (sure.length ? [sure.reduce((a, b) => (b.conf < a.conf ? b : a))] : by.slice(0, 1)).map((v) => v.id);
+}
+// Who speaks in the round after a vote: the dissenters, or the one that argues the other side.
+const gSecond = (r = gc.round) => (gDissent(r).length ? gDissent(r) : gOtherSide(r));
+// A vote on the page, one line each for verdict, confidence and reason. The AIs get it as it was sent before.
+function gVoteLines(t) {
+  const at = t.search(/\s[*_]*reason[\s*_"'`]*[:：]/i), head = at < 0 ? t : t.slice(0, at);
+  return head.replace(/\s+([*_]*confidence[\s*_"'`]*[:：])/i, '\n$1') + (at < 0 ? '' : '\n' + t.slice(at).trim());
+}
+// The last line that the other side was asked for stands on its own too.
+const gShownText = (m) => (m.vote ? gVoteLines(m.text) : m.voted ? m.text.replace(/\s+(?=[*_"“]*this would be right if\b)/i, '\n') : m.text);
 // Whether the AIs have done this job in an earlier round of the chat, so that this one builds on it.
 const gAgain = (job) => gc.messages.some((m) => m.kind === 'ai' && m.job === job && m.round < gc.round);
 // ---------- Debate team: who sits where ----------
@@ -3885,6 +3907,12 @@ const G_JOBS = {
     return `juror, explaining your verdict. You voted "${mine}", and ${gc.jury.lead ? `the jury's answer is "${gc.jury.lead}"` : 'the jury has no single answer'}; the tally is above. Give your strongest reason for "${mine}" and the one thing the others may have missed. ` +
       'Do not change your verdict just because you were outvoted. If you now think you were wrong, say so and say what changed your mind. Do not invent facts. Do not reply [pass].';
   } },
+  // The other side of a jury that agrees (v0.45.0): Gary's text of 26/12/26.
+  otherside: { name: 'Other side', tag: (m) => `FOR THE OTHER SIDE; IT VOTED ${m.voted.toUpperCase()}`, chip: 'OTHER SIDE', mark: (m) => `for the other side; it voted ${m.voted}`, spoke: 'Was asked to argue a verdict that nobody voted for. The tally stays as voted', holds: 'Voted like everyone else, and now argues the other side', text: () => {
+    const { lead, rest } = gc.jury;
+    return `juror, speaking for the other side. All the votes went to "${lead}", yours too; the tally is above. Your vote was one of the least sure, so you now make the best honest case against it. Argue for ${rest.length > 1 ? `the strongest of these: ${rest.join(', ')}` : `"${rest[0]}"`}. ` +
+      'Give the strongest reason for it and the one thing the jury may have missed. Do not make the facts sound stronger than they are. Then end with one line that starts "This would be right if:" and says what would have to be true. If making this case has changed your mind, say so. Rules that the topic sets come first. Do not invent facts. Do not reply [pass].';
+  } },
   draft: { name: 'Drafter', is: 'the drafter', tag: 'DRAFT', chip: 'DRAFTS', mark: 'draft', spoke: 'The first step of the relay', holds: 'Drafts the text', text: (m) => gRelayText('draft', m) },
   improve: { name: 'Improver', is: 'an improver', tag: 'IMPROVED', chip: 'IMPROVES', mark: 'improved version', spoke: 'A middle step of the relay: it saw only the version before', holds: 'Improves the latest version', text: (m) => gRelayText('improve', m) },
   finalise: { name: 'Finaliser', is: 'the finaliser', tag: 'FINAL VERSION', chip: 'FINALISES', mark: 'final version', spoke: 'The last step of the relay: it saw only the version before', holds: 'Turns the latest version into the finished text', text: (m) => gRelayText('finalise', m) },
@@ -3953,7 +3981,8 @@ function gNeutral(member) {
   return [job, role].find((d) => d && d.neutral) || null;
 }
 const gPersona = (member) => (gNeutral(member) ? '' : member.persona);
-const gMark = (m) => (gJobDef(m.job) ? ` (${gJobDef(m.job).mark})` : '');
+const gJobWord = (x, m) => (typeof x === 'function' ? x(m) : x); // a tag or mark may name what the message holds
+const gMark = (m) => (gJobDef(m.job) ? ` (${gJobWord(gJobDef(m.job).mark, m)})` : '');
 // Calls made once a run is over. `lines` is the whole instruction, `room` the reply room in tokens.
 const G_CLOSERS = {
   sum: { label: 'Summary', doing: 'is writing the summary…', tag: 'SUMMARY', mark: 'summary',
@@ -4729,17 +4758,17 @@ function gMsgEl(m) {
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
     const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
-    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(jd.spoke)}">${escHtml(m.vote ? gVoteTag(m.vote) : jd.tag)}</span>`);
+    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(jd.spoke)}">${escHtml(m.vote ? gVoteTag(m.vote) : gJobWord(jd.tag, m))}</span>`);
     if (m.whole) d.classList.add('gfinal');
     if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag + (m.win === 'draw' ? ': DRAW' : m.win ? `: ${m.win.toUpperCase()} WINS` : ''))}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
-    d.querySelector('.gbub').textContent = m.text;
+    d.querySelector('.gbub').textContent = gShownText(m);
     // Copy the whole reply as its raw text (Gary, 20/12/26), like Copy under an AI chat reply.
     if (m.text) {
       const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'quiet gcopy'; cp.textContent = 'Copy';
       cp.title = 'Copy the whole reply'; cp.setAttribute('aria-label', 'Copy ' + m.name + "'s whole reply");
-      const whole = m.text + (m.srcs ? '\n\nSources:\n' + m.srcs.map((x) => `${x.title}: ${x.url}`).join('\n') : '');
+      const whole = gShownText(m) + (m.srcs ? '\n\nSources:\n' + m.srcs.map((x) => `${x.title}: ${x.url}`).join('\n') : '');
       cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(whole); flash(cp, 'Copied', 'Copy'); } catch { /* blocked */ } });
       d.querySelector('.ghead').appendChild(cp);
     }
@@ -5271,7 +5300,7 @@ function gMarkdown(now = new Date()) {
     const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
     if (m.kind === 'ai' && (m.final || m.whole)) lines.push(`**${t} ${m.name}${m.final ? ` (${gCloserDef(m).mark})` : gMark(m)}:**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
-    else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
+    else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[gShownText(m).replace(/\n/g, '  \n'), extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}${partsLine(m.videos) ? ` _(${partsLine(m.videos)})_` : ''}`, '');
     else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*${extra ? ` _(${extra})_` : ''}`, '');
     else if (m.kind === 'error') lines.push(`*${t} ${m.name} couldn't reply: ${m.text}*`, '');
@@ -5312,7 +5341,7 @@ function gPdf() {
     const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', gSrcNote(m, (x) => `${x.title} (${x.url})`), otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
       out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${escHtml(gMark(m))}${m.final ? ` (${escHtml(gCloserDef(m).mark)})` : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
-        printThink(m) + (m.text ? `<div class="text gtext">${escHtml(m.text)}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
+        printThink(m) + (m.text ? `<div class="text gtext">${escHtml(gShownText(m))}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
       continue;
     }
     const said = m.kind === 'pass' ? `${m.name} read it and passed` : m.kind === 'error' ? `${m.name} couldn't reply: ${m.text}` : m.text;

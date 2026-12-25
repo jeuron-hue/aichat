@@ -593,27 +593,27 @@ const shots = process.env.SHOTS;
   assert.match(await text('.gtally'), /^TALLYYes3A 80%: It pays back in a year\.C 90%: We need <b>two<\/b>D 70%, gave no reasonNo1B 55%: The verdict: yes camp ignores the confidence: 10% repair record\.$/);
   assert.match(last, /A \(juror\): VERDICT: Yes CONFIDENCE: 80% REASON: It pays back in a year\./, 'the one who explains has read the reasons');
   assert.match((await lines())[0], /with a reason in one sentence\. Then the tally is shown with the reasons, and only the minority explains in full\./);
-  assert.match(await text('#gbar'), /Finished · 2 rounds · The jury says Yes, 3 to 1 · Next: up to 8 calls/);
+  assert.match(await text('#gbar'), /Finished · 2 rounds ?The jury says Yes, 3 to 1 · Next: up to 8 calls/);
   await shot('jury');
   assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Verdicts to choose from:\*\* Yes, No\n[\s\S]*\[System\] Tally\. Yes: 3/);
   ok('Jury: blind votes with a confidence, the tally is shown, and only the dissenter explains');
 
-  // a second vote, now all agreed: nobody explains, and the next vote starts afresh
+  // a second vote, now all agreed: the least sure one argues the other side, and the next vote starts afresh
   reply = votes({ a: 'VERDICT: No\nCONFIDENCE: 60%', b: 'VERDICT: No\nCONFIDENCE: 90%', c: 'VERDICT: No', d: 'VERDICT: No\nCONFIDENCE: 200%' });
   await page.click('#gbar-btn'); await settle();
-  assert.equal(who().slice(5), 'abcd');
+  assert.equal(who().slice(5), 'abcda');
   assert.match(lastOf(calls[5]), /This is a new vote\./); assert.match(lastOf(calls[5]), /B \(juror, explaining its verdict\): reason from mb/);
   assert.match((await lines()).join('\n'), /No: 4 \(A 60%, B 90%, C no confidence given, D no confidence given\)\. The jury says No, all 4 votes\./);
-  assert.match((await lines()).at(-1), /Nobody dissented, so nobody has to explain\./);
-  assert.match(await text('#gbar'), /The jury says No, all 4 votes/); assert.match(await text('#gbar-btn'), /^2 more rounds$/);
+  assert.match(lastOf(calls[9]), /Argue for "Yes"\./);
+  assert.match(await text('#gbar'), /The jury says No, all 4 votes\. A argued the other side ·/); assert.match(await text('#gbar-btn'), /^2 more rounds$/);
   // a split: everyone who voted explains; a reply with no verdict and a failed call are not counted, and said so
   reply = (b, l) => (b.model === 'md' ? { error: 'offline' } : votes({ a: 'VERDICT: Yes\nCONFIDENCE: 51%', b: 'VERDICT: No\nCONFIDENCE: 52%', c: 'It depends on the price.' })(b, l));
   await page.fill('#input', 'And at half the price?'); await page.click('#send'); await settle();
-  assert.equal(who().slice(9), 'abcd' + 'ab');
+  assert.equal(who().slice(10), 'abcd' + 'ab');
   assert.match((await lines()).join('\n'), /The jury is split, 1 to 1\. Not counted, because no clear verdict came: C, D\. Now everyone who voted explains in full: A, B\./);
   assert.ok((await tags()).some((t) => t.join() === 'C,NO CLEAR VERDICT'));
-  assert.match(lastOf(calls[13]), /the jury has no single answer/);
-  ok('Jury: all agreed ends the run, a split makes everyone explain, and a vote that cannot be read is named, not guessed');
+  assert.match(lastOf(calls[14]), /the jury has no single answer/); assert.match(lastOf(calls[11]), /A \(for the other side; it voted No\): reason from ma/);
+  ok('Jury: all agreed brings one voice for the other side, a split makes everyone explain, and a vote that cannot be read is named, not guessed');
 
   // the votes stay off the screen until all are in, with the tally; a failed one shows at once
   await open({ mode: 'jury', members: ['a', 'b', 'c', 'd'].map((k, i) => AI(k, ['anthropic', 'gemini', 'qwen', 'deepseek'][i])) });
@@ -623,11 +623,49 @@ const shots = process.env.SHOTS;
   await go(); await go(); assert.equal((await tags()).length, 0); assert.match(await text('#gwaiting'), /2 of 4/); assert.match(await text('#glog'), /B couldn't reply/);
   const early = await page.evaluate(() => gMarkdown()); assert.match(early, /\*\*Not in this file:\*\* 2 replies already in, held back until the round is over\./); assert.doesNotMatch(early, /REASON: ra/);
   await page.evaluate(() => { $('gstep').checked = false; }); await go();
-  assert.equal(who(), 'abcd', 'all agree, so nobody explains'); assert.equal(await page.$('#gwaiting'), null);
-  assert.deepEqual(await page.$$eval('#glog .gmsg .who, #glog .gpill.err, #glog .gtally', (e) => e.map((x) => (x.className === 'gtally' ? 'tally' : x.textContent[0]))), ['A', 'B', 'C', 'D', 'tally'], 'each at its own place');
+  assert.equal(who(), 'abcdd', 'all agree, so only the least sure one speaks'); assert.equal(await page.$('#gwaiting'), null);
+  assert.deepEqual(await page.$$eval('#glog .gmsg .who, #glog .gpill.err, #glog .gtally', (e) => e.map((x) => (x.className === 'gtally' ? 'tally' : x.textContent[0]))), ['A', 'B', 'C', 'D', 'tally', 'D'], 'each at its own place');
   assert.match(await text('.gtally'), /A 80%: raC 90%: rcD 70%: rdNot counted/);
   assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Not in this file/);
   ok('Jury: votes and reasons show together once all have voted, also when all agree; a failed vote shows at once');
+
+  // all votes agree (v0.45.0, Gary 26/12/26): one more call, for the other side, by the least sure juror
+  const jurors = ['a', 'b', 'c', 'd', 'e'], makers = ['gemini', 'qwen', 'openai', 'grok', 'deepseek'];
+  const jury = async (options, map, more = {}) => {
+    await open({ mode: 'jury', callCap: 10, members: jurors.map((k, i) => AI(k, makers[i])), ...more });
+    if (options) await page.evaluate((o) => { $('g-options').value = o; }, options);
+    reply = (b, l) => { const v = map[b.model.slice(1)]; return /Your role in this group: juror\. /.test(l) ? (v === null ? { error: 'offline' } : { t: Array.isArray(v) ? `VERDICT: ${v[0]}\nCONFIDENCE: ${v[1]}\nREASON: r${b.model}, with confidence: 10% in it` : v }) : map.last || { t: `case by ${b.model}.\nThis would be right if: x.` }; };
+    assert.match(await text('#gbar'), /up to 10 calls/); await page.fill('#input', 'Move or wait?'); await page.click('#send'); await settle();
+  };
+  const W = (...c) => Object.fromEntries(jurors.map((k, i) => [k, ['WAIT', c[i]]]));
+  await jury('MOVE, WAIT', W('80%', '72%', '92%', '86%', '65%'));
+  assert.equal(who(), 'abcdee'); const other = lastOf(calls[5]);
+  assert.ok(other.includes('Your role in this group: juror, speaking for the other side. All the votes went to "WAIT", yours too; the tally is above. Your vote was one of the least sure, so you now make the best honest case against it. Argue for "MOVE". Give the strongest reason for it and the one thing the jury may have missed. Do not make the facts sound stronger than they are. Then end with one line that starts "This would be right if:" and says what would have to be true. If making this case has changed your mind, say so. Rules that the topic sets come first. Do not invent facts. Do not reply [pass].\n\nYour turn. Aim for about 25 words.'), other);
+  for (const k of 'abcd') assert.match(other, new RegExp(`${k.toUpperCase()} \\(juror\\): VERDICT: WAIT CONFIDENCE: \\d+% REASON: rm${k}`), 'it reads every vote with its reason');
+  assert.match(other, /\[System\] Tally\. WAIT: 5 \(A 80%, B 72%, C 92%, D 86%, E 65%\)\. The jury says WAIT, all 5 votes\.\n/); assert.match(allOf(calls[5]), /VERDICT: WAIT\nCONFIDENCE: 65%/, 'and its own vote');
+  assert.deepEqual((await tags()).at(-1), ['E', 'FOR THE OTHER SIDE; IT VOTED WAIT']);
+  assert.match(await text('#gbar'), /Finished · 2 rounds ?The jury says WAIT, all 5 votes\. E argued the other side · Next: up to 10 calls/); assert.match(await text('#gbar-btn'), /^2 more rounds$/);
+  assert.equal(await page.$eval('#glog .gmsg .gbub', (e) => e.textContent), 'VERDICT: WAIT\nCONFIDENCE: 80%\nREASON: rma, with confidence: 10% in it', 'three lines');
+  assert.equal(await page.$$eval('#glog .gmsg .gbub', (e) => e.at(-1).textContent), 'case by me.\nThis would be right if: x.');
+  assert.match(await page.evaluate(() => gMarkdown()), /A \(juror\):\*\* VERDICT: WAIT {2}\nCONFIDENCE: 80% {2}\nREASON: rma[\s\S]*E \(for the other side; it voted WAIT\):\*\* case by me\./);
+  assert.equal((await lines()).length, 2, 'the mode and the tally, no "nobody has to explain"');
+  // a tie goes to the first in Set up; a confidence that cannot be read is not picked, unless none can
+  await jury('MOVE, WAIT', W('80%', '65%', 'fairly sure', '86%', '65%')); assert.equal(who(), 'abcdeb');
+  await jury('MOVE, WAIT', { ...W('high', 'high', 'high', 'high', 'high'), a: 'It depends.' }); assert.equal(who(), 'abcdeb'); assert.match(await text('#gbar'), /The jury says WAIT, 4 of 5 votes\. B argued the other side/);
+  // one dissenter: the old step and the old text
+  await jury('MOVE, WAIT', { ...W('80%', '72%', '92%', '', '65%'), d: ['MOVE', '60%'] }); assert.equal(who(), 'abcded');
+  assert.match(lastOf(calls[5]), /juror, explaining your verdict\. You voted "MOVE", and the jury's answer is "WAIT"/); assert.doesNotMatch(lastOf(calls[5]), /other side/); assert.doesNotMatch(await text('#gbar'), /other side/);
+  // three verdicts: it takes the strongest of the ones nobody voted for
+  await jury('MOVE, WAIT, SPLIT', W('60%', '72%', '92%', '86%', '65%')); assert.equal(who(), 'abcdea'); assert.match(lastOf(calls[5]), /Argue for the strongest of these: MOVE, SPLIT\. Give/);
+  // a single readable vote is no agreement; a failed call for the other side is shown and not replaced
+  await jury('MOVE, WAIT', { a: ['WAIT', '60%'], b: 'x', c: 'x', d: 'x', e: null }); assert.equal(who(), 'abcde'); assert.match((await lines()).at(-1), /Nobody dissented/);
+  await jury('MOVE, WAIT', { ...W('80%', '72%', '92%', '86%', '65%'), last: { error: 'offline' } }); assert.equal(who(), 'abcdee');
+  assert.match(await text('#glog'), /E couldn't reply/); assert.doesNotMatch(await text('#gbar'), /argued the other side/);
+  // Stop after the vote leaves the other side for "1 more round"
+  await open({ mode: 'jury', members: jurors.map((k, i) => AI(k, makers[i])) }); reply = votes(Object.fromEntries(jurors.map((k) => [k, 'VERDICT: Yes\nCONFIDENCE: 50%'])));
+  await page.evaluate(() => { $('gstepr').checked = true; }); await page.fill('#input', 'Q?'); await page.click('#send'); await settle(); await page.click('#gbar-end');
+  assert.match(await text('#gbar'), /The jury says Yes, all 5 votes · Next/); assert.match(await text('#gbar-btn'), /^1 more round$/); await go(); assert.equal(who(), 'abcdea');
+  ok('Jury: when all votes agree, the least sure juror argues the other side, in one more call and under its own label');
 
   // own verdicts, one starting with another; Stop between the vote and the reasons
   await open({ mode: 'jury', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'qwen')] });
@@ -655,6 +693,7 @@ const shots = process.env.SHOTS;
   await open({ mode: 'jury', members: ['a', 'b', 'c'].map((k, i) => AI(k, ['anthropic', 'gemini', 'qwen'][i])) }, { width: 390, height: 844 });
   reply = votes({ a: 'VERDICT: Yes\nCONFIDENCE: 80%', b: 'VERDICT: No\nCONFIDENCE: 55%', c: 'VERDICT: Yes\nCONFIDENCE: 90%' });
   await page.fill('#input', 'Q?'); await page.click('#send'); await settle();
+  assert.ok(await page.$eval('#gbar-what', (e) => e.clientWidth > 320), 'the result has the whole width');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('jury-phone');
   ok('Jury fits a phone');
 
