@@ -705,6 +705,48 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('verify-phone');
   ok('Verify fits a phone');
 
+  // ---------- Persona and roles (v0.38.1) ----------
+  const FIRST = /Your persona gives you a viewpoint and a tone, no more\. Where it clashes with your role in this turn, the role wins\./;
+  const persOf = (b) => (allOf(b).match(/Your persona: (\w+)/) || [, ''])[1];
+  const P = (id, prov, persona, more) => AI(id, prov, { persona, ...more });
+  // no role: the persona alone, no line; a role: both; the Fact-checker: neither
+  await open({ rounds: 1, members: [P('a', 'openai', 'Operator'), P('b', 'gemini', 'Auditor', { role: 'devil' }), P('c', 'qwen', 'Pirate', { role: 'fact' }), AI('d', 'deepseek', { role: 'steelman' })] });
+  await go();
+  assert.deepEqual(calls.map(persOf), ['Operator', 'Auditor', '', '']); assert.deepEqual(calls.map((c) => FIRST.test(lastOf(c))), [false, true, false, false]);
+  assert.ok(calls.every((c) => !allOf(c).includes('Pirate')), "a Fact-checker's persona never goes out");
+  assert.match(await page.evaluate(() => gMarkdown()), /persona: Auditor/); assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Pirate/);
+  // it comes back with the role gone, and the AI is told each time
+  await page.evaluate(() => { delete gs.members[2].role; gSave(); }); await page.click('#gbar-btn'); await settle();
+  assert.match(lastOf(calls[6]), /\[System\] Your persona is now: Pirate/);
+  await page.evaluate(() => { gs.members[2].role = 'fact'; gSave(); }); await page.click('#gbar-btn'); await settle();
+  assert.match(lastOf(calls[10]), /\[System\] Your persona is now: \(none\)/);
+  ok('Persona: the role wins in a clash, and a Fact-checker is sent none until it stops checking');
+
+  // the critic seat turns: the line comes only with the seat, and a Fact-checker in it stays neutral
+  await open({ mode: 'critic', critic: 'round', rounds: 3, members: [P('a', 'openai', 'Operator'), P('b', 'gemini', 'Auditor'), P('c', 'qwen', 'Pirate', { role: 'fact' })] });
+  await go();
+  const pseat = calls.map((c) => [c.model, /You are the critic for this turn/.test(lastOf(c)), FIRST.test(lastOf(c))]);
+  assert.equal(pseat.filter((x) => x[1]).length, 3); assert.ok(pseat.every(([m, critic, line]) => line === (critic && m !== 'mc')), JSON.stringify(pseat));
+  assert.ok(calls.every((c) => !allOf(c).includes('Pirate') && !/Your persona is now/.test(lastOf(c))));
+  ok('Persona with a turning critic seat: the line moves with the seat');
+
+  // the judge, also when it is seated automatically, and Verify's checkers
+  await open({ mode: 'debate', rounds: 1, members: ['a', 'b', 'c', 'd', 'e'].map((id, i) => P(id, ['openai', 'gemini', 'openai', 'gemini', 'qwen'][i], 'Persona' + id)) });
+  await page.evaluate(() => { gs.roundsBy = { debate: 1 }; }); await page.fill('#input', 'Flow beats batch'); await page.click('#send'); await settle();
+  const pjudge = calls.at(-1); assert.match(lastOf(pjudge), /you are its judge/); assert.doesNotMatch(allOf(pjudge), /Your persona/);
+  for (const c of calls.slice(0, 4)) { assert.match(allOf(c), new RegExp('Your persona: Persona' + c.model[1])); assert.match(lastOf(c), FIRST); }
+  await open({ mode: 'verify', members: [P('a', 'anthropic', 'Operator'), P('b', 'openai', 'Pirate', { vsearch: true }), P('c', 'gemini', 'Auditor')] });
+  await page.fill('#input', 'THF?'); await page.click('#send'); await settle();
+  assert.deepEqual(calls.map(persOf), ['Operator', '', '']); assert.deepEqual(calls.map((c) => FIRST.test(lastOf(c))), [true, false, false]);
+  await page.click('#gsetup-btn'); await member(1);
+  assert.equal(await page.isDisabled('.f-persona'), true); assert.equal(await page.inputValue('.f-persona'), 'Pirate'); await page.locator('.gs-personanote').scrollIntoViewIfNeeded(); await shot('persona-setup');
+  assert.equal(await text('.gs-personanote'), 'Not used while B is a checker, which should be neutral. What you typed comes back when that changes.');
+  await page.selectOption('#g-answers', 'b'); assert.equal(await page.isDisabled('.f-persona'), false); assert.equal(await text('.gs-personanote'), '');
+  await page.selectOption('#gmode', 'open'); await page.selectOption('.f-role', 'fact'); assert.equal(await page.isDisabled('.f-persona'), true); assert.match(await text('.gs-personanote'), /^Not used while B is the Fact-checker/);
+  await page.selectOption('.f-role', ''); assert.equal(await page.isDisabled('.f-persona'), false); assert.equal(await page.inputValue('.f-persona'), 'Pirate');
+  assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).members[1].persona), 'Pirate');
+  ok("Persona is greyed out and unsent for the judge, the Fact-checker and Verify's checkers, and comes back");
+
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
   console.log(`\n${n} checks passed`);

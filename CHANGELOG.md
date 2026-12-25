@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.38.1, 25/12/26 1545 hrs
+- Group chat: when an AI has both a persona and a role or job, it is now told that the role or job wins where the two clash (Gary, 25/12/26).
+- Persona is greyed out for the judge, the Fact-checker and Verify's checkers, which should be neutral, and is not sent to them. What you typed stays and comes back when the seat or role changes.
+- With no personas typed, every prompt is as before: the 21 recorded chats still match.
+- No ac-chat change.
+
 ## v0.38.0, 25/12/26 1533 hrs
 - Group chat: Verify, a new mode (Gary, 14/12/26 and 25/12/26). One AI answers, and the others only check its claims, marking each one "looks wrong", "can't confirm" or "no problem seen". The bar says how many checkers marked something as wrong.
 - One more round has the answer corrected and checked again. Set up picks who answers.
