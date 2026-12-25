@@ -952,7 +952,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.38.0';
+const APP_VERSION = '0.38.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3713,7 +3713,7 @@ const G_JOBS = {
     } },
   for: { name: 'For', is: 'on the FOR team', tag: 'FOR', mark: 'FOR team', spoke: 'Argued for the topic', holds: 'On the FOR team: argues for the topic', text: (m) => gDebaterText('for', m) },
   against: { name: 'Against', is: 'on the AGAINST team', tag: 'AGAINST', cls: ' tag-against', mark: 'AGAINST team', spoke: 'Argued against the topic', holds: 'On the AGAINST team: argues against the topic', text: (m) => gDebaterText('against', m) },
-  judge: { name: 'Judge', is: 'the judge', tag: 'JUDGE', mark: 'judge', spoke: 'The judge', holds: 'The judge: speaks once, at the end, and picks the winner', text: () => 'judge.' },
+  judge: { name: 'Judge', neutral: true, is: 'the judge', tag: 'JUDGE', mark: 'judge', spoke: 'The judge', holds: 'The judge: speaks once, at the end, and picks the winner', text: () => 'judge.' },
   premortem: { name: 'Pre-mortem', tag: 'PRE-MORTEM', chip: '', mark: 'pre-mortem', spoke: 'Said why the plan failed, without seeing the others\' reasons', holds: '', text: () => {
     const plan = `The plan is what ${gs.humanName} has put to the group, in the group notice, in messages or in attached files.`;
     if (gAgain('premortem')) return `pre-mortem, a further round. It is six months from now and the plan has failed. ${plan} You can now read the reasons the others gave earlier. Give the most likely cause that nobody has named yet, and how it brought the plan down. If the plan has changed since, start afresh with the plan as it is now. You still cannot see what the others say in this round. If you have no new cause, reply [pass].`;
@@ -3737,8 +3737,8 @@ const G_JOBS = {
   ask: { name: 'Interviewer', is: 'an interviewer', tag: 'QUESTION', chip: '', mark: 'question', spoke: 'Only asks questions until you say go', holds: '', text: () => gInterviewText(true) },
   answer: { name: 'Adviser', is: 'an adviser', tag: 'ANSWER', chip: '', mark: 'answer', spoke: 'Answered after you said go', holds: '', text: () => gInterviewText(false) },
   verify: { name: 'Answerer', is: 'the one who answers', tag: 'ANSWER', chip: 'ANSWERS', mark: 'answer', spoke: 'Answered; the others check its claims', holds: 'Answers; the others check its claims', text: () => gAnswerText() },
-  check: { name: 'Checker', is: 'a checker', tag: 'CHECK, NO SEARCH', chip: 'CHECKS', mark: 'checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Only checks the claims in the answer, no web search', text: () => gCheckText(false) },
-  checkweb: { name: 'Checker', is: 'a checker', web: true, tag: 'CHECK, WEB', chip: 'CHECKS, WEB', mark: 'checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Only checks the claims in the answer, may search the web', text: () => gCheckText(true) },
+  check: { name: 'Checker', neutral: true, is: 'a checker', tag: 'CHECK, NO SEARCH', chip: 'CHECKS', mark: 'checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Only checks the claims in the answer, no web search', text: () => gCheckText(false) },
+  checkweb: { name: 'Checker', neutral: true, is: 'a checker', web: true, tag: 'CHECK, WEB', chip: 'CHECKS, WEB', mark: 'checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Only checks the claims in the answer, may search the web', text: () => gCheckText(true) },
   drawn: { name: 'Debater', is: 'a debater', tag: 'SIDE NOT DRAWN YET', chip: 'DRAWN AT START', mark: 'debater', spoke: '', holds: 'On one of the teams: the sides are drawn at random when the debate starts', text: () => 'debater.' },
 };
 // Optional roles (v0.32.0, Gary 25/12/26): a setting on a member, none by default. `does` is what Set
@@ -3752,9 +3752,9 @@ const G_ROLES = {
     text: () => "Steelman swap. First name another member and state their position at its strongest, in words they would accept. Only then argue your own view. Do not invent facts. If nobody has taken a position yet, just give yours." },
   devil: { name: "Devil's advocate", tag: "DEVIL'S ADVOCATE", mark: "devil's advocate", turns: true, spoke: "Spoke as Devil's advocate", holds: "Role: Devil's advocate", does: 'Argues the opposite of where the room is heading.',
     text: () => "Devil's advocate. Work out which way the group is leaning and argue the opposite as well as it can be argued, even if you agree with them. Go for their reasons, not for them. Do not invent facts. If you have no new argument, reply [pass]." },
-  fact: { name: 'Fact-checker', tag: 'FACT-CHECK, NO SEARCH', chip: 'FACT-CHECK', mark: 'fact-checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Role: Fact-checker, no web search', does: "Checks logic, sums, contradictions and unsupported claims, and marks each one “looks wrong”, “can't confirm” or “no problem seen”.",
+  fact: { name: 'Fact-checker', neutral: true, tag: 'FACT-CHECK, NO SEARCH', chip: 'FACT-CHECK', mark: 'fact-checker, no web search', spoke: 'Checked from what it knows. Nothing was looked up.', holds: 'Role: Fact-checker, no web search', does: "Checks logic, sums, contradictions and unsupported claims, and marks each one “looks wrong”, “can't confirm” or “no problem seen”.",
     text: () => `Fact-checker, without web search. You cannot look anything up, so go by what you know. ${G_FACT} Mark each one with exactly one of these: "looks wrong", "can't confirm", "no problem seen", and give the reason in a few words. Never say that anything is verified, confirmed or proven: you have not looked it up. Do not take a side in the discussion. If there is no new claim to check, reply [pass].` },
-  factweb: { of: 'fact', web: true, name: 'Fact-checker', tag: 'FACT-CHECK, WEB', chip: 'FACT-CHECK, WEB', mark: 'fact-checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Role: Fact-checker, may search the web',
+  factweb: { of: 'fact', web: true, neutral: true, name: 'Fact-checker', tag: 'FACT-CHECK, WEB', chip: 'FACT-CHECK, WEB', mark: 'fact-checker, with web search', spoke: 'Checked with web search allowed. Its sources are under the reply.', holds: 'Role: Fact-checker, may search the web',
     text: () => `Fact-checker, with web search. ${G_FACT} You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. Mark each one with exactly one of these: "looks wrong", "can't confirm", "source found", and give the reason in a few words. Use "source found" only for a claim that a page you found this turn backs up, and cite that page. Do not take a side in the discussion. If there is no new claim to check, reply [pass] without searching.` },
   sum: { name: 'Summariser', tag: 'SUMMARISER', mark: 'summariser', plain: true, spoke: 'Role: Summariser', holds: 'Role: Summariser. Writes the summary when the run ends.', does: 'Takes its turns as usual, then speaks last: one extra call that says what is agreed and what is still open.',
     text: () => 'Summariser. You write the summary once the rounds are over, in a turn of its own. Until then take part like anyone else, and do not summarise yet.' },
@@ -3787,6 +3787,14 @@ function gJob(member) {
   return role === 'fact' && gSearches(member) ? 'factweb' : role;
 }
 const gJobDef = (key) => G_JOBS[key] || G_ROLES[key] || null;
+// The judge, the Fact-checker and Verify's checkers should be neutral, so their persona is set aside:
+// kept in Set up, never sent (Gary, 25/12/26). A Fact-checker stays neutral while it holds the critic
+// seat for a round. gNeutral gives that job or role, or null; gPersona the persona the AI is told.
+function gNeutral(member) {
+  const job = gJobDef(gMode().job(member)), role = gMode().locked(member) ? null : gJobDef(gRoleOf(member));
+  return [job, role].find((d) => d && d.neutral) || null;
+}
+const gPersona = (member) => (gNeutral(member) ? '' : member.persona);
 const gMark = (m) => (gJobDef(m.job) ? ` (${gJobDef(m.job).mark})` : '');
 // Calls made once a run is over. `lines` is the whole instruction, `room` the reply room in tokens.
 const G_CLOSERS = {
@@ -3921,7 +3929,7 @@ function gOthers(member) {
   return names;
 }
 function gSnapshot(member) {
-  return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: member.persona, role: (G_ROLES[gJob(member)] || {}).name || '' };
+  return { groupName: gs.groupName, announcement: gNotice(), maxChars: gs.maxChars, others: gOthers(member).join(', '), name: member.name, persona: gPersona(member), role: (G_ROLES[gJob(member)] || {}).name || '' };
 }
 // Fitting the chat to size (v0.29.3, Gary 24/12/26). gCap works on the messages a member has not
 // seen yet: whatever Gary wrote, and a final rewrite, always goes in full and does not count
@@ -3976,8 +3984,10 @@ function gRoleLines(member) {
   const d = gJobDef(gJob(member));
   if (!d) return [];
   const note = d.note ? d.note(member) : '';
-  return ['Your role in this group: ' + d.text(member), ...(note ? [note] : []), ''];
+  return ['Your role in this group: ' + d.text(member), ...(note ? [note] : []), ...gRoleFirst(member), ''];
 }
+// A persona gives a viewpoint and a tone; the role or job of the turn wins (Gary, 25/12/26).
+const gRoleFirst = (member) => (gPersona(member) ? ['Your persona gives you a viewpoint and a tone, no more. Where it clashes with your role in this turn, the role wins.'] : []);
 // Word guide (Gary, 14/12/26, v0.20.0): the AIs are asked for words, not characters, so no paid
 // reasoning goes on counting; Max characters stays as the hard cut. 1,200 characters = 150 words.
 const gWords = () => Math.max(5, Math.round(gs.maxChars / 8));
@@ -3998,7 +4008,7 @@ function gPrompt(member, rt, unread, closer = null) {
     const history = fit(unread);
     return [
       `This is a group chat called "${now.groupName}".`,
-      `You are the member "${member.name}".` + (member.persona ? ` Your persona: ${member.persona}` : ''),
+      `You are the member "${member.name}".` + (now.persona ? ` Your persona: ${now.persona}` : ''),
       `Other members in the group: ${now.others || '(nobody else yet)'}.`,
       `Group notice: ${now.announcement || '(none)'}`,
       'Rules:',
@@ -4008,7 +4018,7 @@ function gPrompt(member, rt, unread, closer = null) {
       '',
       history.length ? 'Messages in the group so far:\n' + history.join('\n') : 'Nobody has said anything yet.',
       '',
-      ...(closer ? closer.lines(member) : [...gRoleLines(member), 'It is your turn to speak.']),
+      ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), 'It is your turn to speak.']),
     ].join('\n');
   }
   const k = rt.known || {};
@@ -4026,7 +4036,7 @@ function gPrompt(member, rt, unread, closer = null) {
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
     '',
-    ...(closer ? closer.lines(member) : [...gRoleLines(member), `Your turn.${full ? '' : ` Aim for about ${gWords()} words`}${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
+    ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), `Your turn.${full ? '' : ` Aim for about ${gWords()} words`}${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
   ].join('\n');
 }
 // Gary's attachments go to each member once, with the turn in which it first sees them: photos
@@ -4776,7 +4786,7 @@ function renderSetup() {
       '<label class="gs-field f-thinkwrap">Thinking<select class="f-think"></select></label><div class="small gs-thinknote"></div>' +
       '<label class="gs-field">Role<select class="f-role"></select></label><div class="small gs-rolenote"></div>' +
       '<div class="f-searchwrap" hidden><label class="gs-check"><input type="checkbox" class="f-search">Search the web</label><div class="small gs-searchnote"></div></div>' +
-      '<label class="gs-field">Persona (optional)<input type="text" class="f-persona" maxlength="300" placeholder="A retired teacher who loves to argue"></label>' +
+      '<label class="gs-field">Persona (optional)<input type="text" class="f-persona" maxlength="300" placeholder="A retired teacher who loves to argue"></label><div class="small gs-personanote"></div>' +
       '<div class="small gs-cost"></div>' +
       '<button type="button" class="gs-remove">Remove from chat</button>';
     d.querySelector('.nm').textContent = m.name;
@@ -4815,6 +4825,9 @@ function renderSetup() {
         : [rd.does, rd.turns && gs.turnRoles ? 'It starts here and moves to other AIs round by round.' : m.role === 'sum' ? '' : mode.rests].filter(Boolean).join(' ');
       const tick = mode.tick(m), can = G_SEARCH.includes(m.prov);
       d.querySelector('.f-searchwrap').hidden = !tick;
+      const nd = gNeutral(m);
+      fPersona.disabled = !!nd;
+      d.querySelector('.gs-personanote').textContent = !nd ? '' : `Not used while ${m.name} is ${nd.is || 'the ' + nd.name}, which should be neutral.${m.persona ? ' What you typed comes back when that changes.' : ''}`;
       fSearch.checked = m[tick] === true && can; fSearch.disabled = tick === 'search' && off || !can;
       d.querySelector('.gs-searchnote').textContent = can ? `Off unless you tick it. Up to 3 searches a turn at US$${usd(costOf(m.model + ':search', 1, 0) || SEARCH_FEE[m.prov] / 1000)} each, and the pages it reads are billed as tokens in. Its sources show under the reply.`
         : m.prov === 'gemini' ? "Not for Gemini yet: Google gives no way to limit the searches in one call, and Gemini Helium is not confirmed to search. Gemini still checks from what it knows."
@@ -4829,7 +4842,7 @@ function renderSetup() {
     fSearch.addEventListener('change', () => { const k = gMode().tick(m); if (fSearch.checked && k) m[k] = true; else delete m[k]; gSave(); gRender(); });
     const cost = gMemberCost(m.id);
     d.querySelector('.gs-cost').textContent = cost ? `This chat so far: ${cost} (estimate)` : '';
-    const changed = () => { gSave(); gRenderRow2(); gRenderDebate(); gRender(); };
+    const changed = () => { gSave(); fillRole(); gRenderRow2(); gRenderDebate(); gRender(); };
     fName.addEventListener('input', () => { m.name = fName.value.trim().slice(0, 20) || PROVIDERS[m.prov].name; d.querySelector('.nm').textContent = m.name; changed(); });
     fPersona.addEventListener('input', () => { m.persona = fPersona.value.trim().slice(0, 300); changed(); });
     fProv.addEventListener('change', () => {
@@ -5011,7 +5024,7 @@ function gMarkdown(now = new Date()) {
   const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const yaml = (v) => JSON.stringify(String(v));
   const spoken = gc.messages.filter((m) => m.kind === 'ai' || m.kind === 'human').length;
-  const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.role && gMode().roles.includes(m.role) && !gMode().locked(m) ? '; role: ' + G_ROLES[m.role].name + (m.role === 'fact' ? (gSearches(m) ? ' with web search' : ', no web search') : '') : ''}${m.persona ? '; persona: ' + m.persona : ''})`;
+  const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.role && gMode().roles.includes(m.role) && !gMode().locked(m) ? '; role: ' + G_ROLES[m.role].name + (m.role === 'fact' ? (gSearches(m) ? ' with web search' : ', no web search') : '') : ''}${gPersona(m) ? '; persona: ' + gPersona(m) : ''})`;
   const lines = [
     '---',
     `title: ${yaml('AI group chat: ' + gs.groupName)}`,
