@@ -164,9 +164,9 @@ Pick **Pre-mortem** under Mode and give the plan, in the group notice or as your
 
 Pick **Jury** under Mode and give the question, in the group notice or as your message. It needs at least 3 AIs.
 
-1. Every AI votes and says how sure it is, without seeing another vote.
-2. The tally shows each verdict, who voted for it and how sure each AI was.
-3. Only the AIs in the minority explain. With no single leader, everyone who voted explains. If all agree, it stops there.
+1. Every AI votes, says how sure it is and gives its reason in one sentence, without seeing another vote. You see the votes once all are in (v0.42.0).
+2. The tally shows each verdict, who voted for it, how sure each AI was and its reason.
+3. Only the AIs in the minority explain in full. With no single leader, everyone who voted explains. If all agree, it stops there.
 
 The verdicts are Yes and No. For others, name up to 6 in Set up, with commas between them. A reply that names none of them is shown and not counted, and the tally says whose. The calls are one per AI, plus one per dissenter. No roles, Final rewrite or critic in this mode.
 
@@ -197,10 +197,12 @@ Pick **Interview** under Mode and say what it is about, in the group notice or a
 Pick **Verify** under Mode and ask your question, in the group notice or as your message. It needs at least 2 AIs.
 
 1. One AI answers: the first member, or the one you pick in Set up under VERIFY.
-2. Each of the others only checks its claims, and marks each one "looks wrong", "can't confirm" or "no problem seen".
+2. Each of the others only checks its claims, and marks each one "looks wrong", "can't confirm" or "no problem seen". No checker sees another check, and you see them all together once the last one is in (v0.42.0).
 3. The bar says how many checkers marked something as wrong.
 
-Press **1 more round** to have the answer corrected and checked again. Answers and checks are never cut at Max characters. The calls are one per AI each round. If no answer comes back, no check is paid for.
+Rules in your question win over the mode's own. The checkers go by its rules and facts first, and by what they know only where it does not limit them. So "use only the facts below" holds for them too.
+
+Press **1 more round** to have the answer corrected and checked again. The AI that answers then reads all the checks; the checkers still see only the answer. Answers and checks are never cut at Max characters. The calls are one per AI each round. If no answer comes back, no check is paid for.
 
 Nobody searches the web unless you allow it. To let a checker search, open that member in Set up and tick **Search the web** (Claude, ChatGPT and Gemini Helium, up to 3 searches a turn, which Google cannot enforce for Gemini, with sources under the reply and the cost in the session spend). This tick is separate from the Fact-checker's. Without it, a check goes by what the AI knows, so "no problem seen" is not proof.
 

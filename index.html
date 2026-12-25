@@ -457,6 +457,8 @@ body:not(.in) .modes{display:none}
 .gtally .b i{display:block;height:100%;border-radius:4px;background:var(--ink-2)}
 .gtally .n{font:600 13px/1.3 var(--font-mono)}
 .gtally .w{grid-column:1/-1;margin-top:-6px;font-size:12.5px;line-height:1.45;color:var(--ink-muted)}
+.gtally .v{overflow-wrap:anywhere}.gtally .v+.v{margin-top:3px}
+.gtally .v b{font-weight:600;color:var(--ink-2)}
 .crit-tag.tag-against{background:var(--ink-2);border-color:var(--ink-2);color:var(--bg)}
 .gmsg.gfinal .gbub{display:block;font-size:15px}
 .final-tag{color:var(--ink)}
@@ -958,7 +960,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.41.0';
+const APP_VERSION = '0.42.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3315,6 +3317,9 @@ const G_VERDICT = () => {
 //   spins()         whether the speaking order moves on by one AI each round
 //   roles           the optional roles (keys of G_ROLES) a mode allows members with no core job
 //   sees(member, m) whether the member may read message m yet; a hidden one reaches it once it may
+//   hides(m)        whether reply m stays off the screen until its round is over (a blind vote, a blind
+//                   check); a failed call is never held back
+//   waits(n)        what the chat says meanwhile, with n such replies in
 //   keeps           whether each member carries its own earlier turns from call to call
 //   whole(member)   the reply is a result, or is handed on: never cut, and it keeps its paragraphs
 //   room(member)    the reply room of a turn, in tokens
@@ -3374,7 +3379,7 @@ const G_BASE = {
   intro: 'Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.',
   note: () => '', noCloser: () => '', result: () => '', about: () => [],
   job: () => '',
-  sees: () => true,
+  sees: () => true, hides: () => false, waits: () => '',
   whole: () => false, room: () => G_TOKENS, seats: '',
   // All-PASS stop (Gary, 14/12/26): a round in which every AI passed and nobody else spoke ends
   // the run there, without spending the rounds left.
@@ -3382,6 +3387,7 @@ const G_BASE = {
   // The summary comes first, so the final rewrite can go by what it says was agreed.
   closers: () => [...(gSummariser() ? [{ key: 'sum', member: gSummariser() }] : []), ...(gRewriter() ? [{ key: 'final', member: gRewriter() }] : [])],
 };
+const gCheckJob = (m) => m.job === 'check' || m.job === 'checkweb'; // a check in Verify
 const G_ALL_ROLES = ['steelman', 'swap', 'devil', 'fact', 'sum'];
 const G_MODES = {
   open: { name: 'Open', roles: G_ALL_ROLES,
@@ -3492,11 +3498,12 @@ const G_MODES = {
     result: () => 'To talk the reasons over, set Mode to Open',
     key: () => 'premortem', text: () => 'Pre-mortem',
     line: () => 'Mode: Pre-mortem. Everyone assumes the plan has failed six months from now and says why. Nobody sees the others\' reasons until every AI has given its own.' },
-  // Jury (v0.35.0, Gary's definition of 14/12/26): a blind verdict with a confidence, the tally shown,
-  // and only the dissenters explain.
+  // Jury (v0.35.0, Gary's definition of 14/12/26): a blind verdict with a confidence and, from v0.42.0
+  // (Gary, 25/12/26), a one-sentence reason; the tally shown with the reasons once everyone has voted;
+  // and only the dissenters explain in full.
   jury: { name: 'Jury', person: false, adopts: true, fixed: true, own: 2, setRun: true, rewrites: false, critic: false,
-    intro: 'Each AI votes on your question without seeing the other votes, and says how sure it is. Then the tally is shown, and only the AIs in the minority explain. Put the question in the group notice and press Start, or send it as a message.',
-    note: () => 'First every AI votes and says how sure it is, without seeing the other votes. Then the tally is shown, and only the AIs in the minority explain, one call each. With no single leader, everyone explains. If all agree, it stops there. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
+    intro: 'Each AI votes on your question without seeing the other votes, says how sure it is and gives its reason in one sentence. Then the tally is shown with the reasons, and only the AIs in the minority explain in full. Put the question in the group notice and press Start, or send it as a message.',
+    note: () => 'First every AI votes, says how sure it is and gives its reason in one sentence, without seeing the other votes. You see the votes once all are in, with the tally and the reasons. Then only the AIs in the minority explain in full, one call each. With no single leader, everyone explains. If all agree, it stops there. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
     rounds: () => 2, setRounds: () => {},
     ready: () => (gs.members.length < 3 ? `A jury needs at least 3 AIs. You have ${gs.members.length}, so add ${3 - gs.members.length} in Set up.` : ''),
     needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Put the question in the group notice, or send it as your message.'),
@@ -3508,6 +3515,8 @@ const G_MODES = {
     mayPass: () => false,
     read: (member, raw) => (gJob(member) === 'juror' ? { vote: gReadVote(raw) } : {}),
     sees: (member, m) => !(m.job === 'juror' && m.round >= gc.round),
+    hides: (m) => m.job === 'juror',
+    waits: (n) => `In so far: ${n} of ${gs.members.length} votes. You see them together, with the tally, when the last one is in, or if you stop the run.`,
     after: (r) => {
       if (gDissent().length) { gc.jury.dissent = []; return; }
       const t = gCount(r);
@@ -3516,14 +3525,14 @@ const G_MODES = {
       gc.jury.bar = !t.list.length ? 'No verdict could be counted' : t.list.length === 1 ? `The jury says ${t.lead}, ${t.out.length ? `${t.list[0].by.length} of ${gs.members.length}` : `all ${t.list[0].by.length}`} votes` : t.lead ? `The jury says ${t.lead}, ${score}` : `The jury is split, ${score}`;
       gAdd({ kind: 'system', forAI: true, tally: t, text: `Tally. ${t.list.map((x) => `${x.option}: ${x.by.length} (${x.by.map(gConf).join(', ')})`).join('. ')}${t.list.length ? '. ' : ''}${gc.jury.bar}.` +
         (t.out.length ? ` Not counted, because no clear verdict came: ${t.out.join(', ')}.` : '') +
-        (t.dissent.length ? ` Now ${t.lead ? 'only the minority explains' : 'everyone who voted explains'}: ${t.dissent.map((id) => gs.members[gIdx(id)].name).join(', ')}.` : '') });
+        (t.dissent.length ? ` Now ${t.lead ? 'only the minority explains' : 'everyone who voted explains'} in full: ${t.dissent.map((id) => gs.members[gIdx(id)].name).join(', ')}.` : '') });
     },
     stop: (r) => (gc.jury && gc.jury.round === r && !gc.jury.dissent.length ? { text: gc.jury.list.length ? 'Nobody dissented, so nobody has to explain.' : 'There is no verdict to explain, so the run stopped there.', bar: '' } : null),
     closers: () => [],
     result: () => (gc.jury && gc.jury.bar) || '',
     key: () => 'jury', text: () => 'Jury',
     about: () => [['Verdicts to choose from', gOptions().join(', ')]],
-    line: () => `Mode: Jury. Everyone votes on the question without seeing the other votes, then the tally is shown and only the minority explains. Verdicts to choose from: ${gOptions().join(', ')}.` },
+    line: () => `Mode: Jury. Everyone votes on the question without seeing the other votes, with a reason in one sentence. Then the tally is shown with the reasons, and only the minority explains in full. Verdicts to choose from: ${gOptions().join(', ')}.` },
   // Relay (v0.36.0, Gary's definition of 14/12/26): A drafts, B improves, C finalises, each seeing only
   // the last version. Nobody carries its own earlier turns, but what Gary wrote reaches every step.
   relay: { name: 'Relay', person: false, adopts: true, words: ['Task', 'Added to the task', 'task'], roles: ['fact'], fixed: true, own: 1, keeps: false, rewrites: false, critic: false,
@@ -3574,10 +3583,12 @@ const G_MODES = {
     key: () => 'interview' + (gGone() ? ':go' : ''), text: () => 'Interview',
     line: () => (gGone() ? `${gs.humanName} said go. The questions are over, and everyone now answers.` : `Mode: Interview. Everyone only asks ${gs.humanName} questions, one each a round, until ${gs.humanName} says go.`) },
   // Verify (v0.38.0, Gary's definition of 14/12/26): one AI answers, the others only check its claims.
-  // A further round, with nothing new from Gary, corrects the answer and checks it again.
+  // A further round, with nothing new from Gary, corrects the answer and checks it again. From v0.42.0
+  // (Gary, 25/12/26) the topic's own rules win over the ones here, and the checks are blind: a checker
+  // never reads another check, in a later round neither, and Gary sees them together once all are in.
   verify: { name: 'Verify', person: false, adopts: true, fixed: true, own: 1, rewrites: false, critic: false,
-    intro: 'One AI answers your question, and the others only check its claims. Put the question in the group notice and press Start, or send it as a message.',
-    note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”. Nobody searches the web unless you allow it: open a Claude, ChatGPT or Gemini Helium member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
+    intro: 'One AI answers your question, and the others only check its claims, each without seeing another check. Put the question in the group notice and press Start, or send it as a message.',
+    note: () => `${gs.members.length ? gAnswerer().name : 'The first AI'} answers. Each of the others then marks the claims “looks wrong”, “can't confirm” or “no problem seen”, without seeing another check. You see the checks together once all are in. Rules in your question win over the mode's own: the checkers go by its rules and facts first, and by what they know only where it does not limit them. Nobody searches the web unless you allow it: open a Claude, ChatGPT or Gemini Helium member above and tick Search the web. Answers and checks are never cut at Max characters. One more round has that AI correct its answer, and the others check it again. No roles, Final rewrite or critic here.`,
     ready: () => (gs.members.length < 2 ? 'Verify needs at least 2 AIs: one to answer and one to check. Add 1 in Set up.' : ''),
     needs: (text) => (text || pending.length || gNotice() || gc.messages.some((m) => m.kind === 'human') ? '' : 'Put the question in the group notice, or send it as your message.'),
     order: () => [gAnswerer(), ...gCheckers()].map((m) => m.id),
@@ -3585,6 +3596,9 @@ const G_MODES = {
     locked: () => true, mayPass: () => false, whole: () => true, room: () => 4000,
     tick: (member) => (member === gAnswerer() ? '' : 'vsearch'),
     // No answer in this round (the call failed, or that AI sits out): nothing to check, nothing spent.
+    sees: (member, m) => !(gCheckJob(m) && (member !== gAnswerer() || m.round >= gc.round)),
+    hides: gCheckJob,
+    waits: (n) => `In so far: ${n} of ${gCheckers().length} checks. You see them together when the last one is in, or if you stop the run.`,
     idle: (member) => member !== gAnswerer() && !gc.messages.some((m) => m.kind === 'ai' && m.job === 'verify' && m.round === gc.round),
     read: (member, raw) => (member === gAnswerer() ? {} : { marks: gReadMarks(raw) }),
     closers: () => [],
@@ -3600,7 +3614,7 @@ const G_MODES = {
     },
     key: () => 'verify:' + gAnswerer().name + ':' + gCheckers().map((m) => m.name + (gCheckWeb(m) ? '+' : '')).join(','), text: () => 'Verify',
     about: () => [['Answers', (gAnswerer() || {}).name || '(none)'], ['Check', gCheckers().map((m) => m.name + (gCheckWeb(m) ? ' (may search the web)' : ' (no web search)')).join(', ') || '(none)']],
-    line: () => `Mode: Verify. ${gAnswerer().name} answers, and the others only check its claims: ${gCheckers().map((m) => m.name + (gCheckWeb(m) ? ' (may search the web)' : ' (no web search)')).join(', ')}.` },
+    line: () => `Mode: Verify. ${gAnswerer().name} answers, and the others only check its claims, each without seeing another check: ${gCheckers().map((m) => m.name + (gCheckWeb(m) ? ' (may search the web)' : ' (no web search)')).join(', ')}.` },
 };
 // ---------- Verify: who answers, and the marks ----------
 // The member Gary picked, else the first. The others check it. A checker searches the web only with a
@@ -3610,17 +3624,18 @@ const gCheckWeb = (m) => m !== gAnswerer() && m.vsearch === true && gCanSearch(m
 const gCheckers = () => gs.members.filter((m) => m !== gAnswerer());
 const gAnswerText = () => {
   const i = gc.messages.findLastIndex((m) => m.kind === 'ai' && m.job === 'verify'), asked = gc.messages.slice(i + 1).findLast((m) => m.kind === 'human');
-  const how = 'Put each claim plainly, with its numbers and units, and say where you are not sure. The word limit does not apply to this message, but do not pad it: about 250 words, more only if the question needs it. Do not invent facts or sources. Do not reply [pass].';
+  const how = 'Rules that the topic sets come first and win over the ones here. Put each claim plainly, with its numbers and units, and say where you are not sure. The word limit does not apply to this message, but do not pad it: about 250 words, more only if the question needs it. Do not invent facts or sources. Do not reply [pass].';
   if (i < 0 || asked) return `the one who answers. ${i < 0 ? `What you have to answer is ${gWhere()}. Give your full answer.` : `Answer the latest message marked "${gBy(asked)}" in full. If it is about your earlier answer, take in what the checkers marked there.`} The other members will check your claims and do nothing else. ${how}`;
   return `the one who answers. The other members have checked your last answer, and their marks are above. Post your answer again, in full and corrected: put right what they showed to be wrong, and take out or soften what nobody could confirm. Where you still think a marked claim is right, keep it and say why in a few words. ${how}`;
 };
 function gCheckText(web) {
   const a = gAnswerer().name, last = web ? '"source found"' : '"no problem seen"';
-  return `checker, with${web ? '' : 'out'} web search. ${a} has answered the topic; its latest answer is above, marked "(answer)". You only check the claims in it: facts, figures, sums, logic, and whether it answers what was asked. Do not write an answer of your own, and leave style alone. ` +
-    (web ? 'You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. ' : 'You cannot look anything up, so go by what you know. ') +
+  return `checker, with${web ? '' : 'out'} web search. ${a} has answered the topic; its latest answer is above, marked "(answer)". You only check the claims in it: facts, figures, sums, logic, whether it answers what was asked, and whether it keeps to the topic's rules. Do not write an answer of your own, and leave style alone. ` +
+    `The topic is ${gWhere()}. Its own rules come first and win over the ones here. Check each claim against the rules and the facts given there first. ${web ? 'Search the web, or go by what you know,' : 'Go by what you know'} only where the topic does not limit you: if it says to use only its own facts, do the same${web ? ' and do not search' : ''}. ` +
+    (web ? 'You may search the web, at most 3 times this turn, so spend the searches on the claims that matter most. ' : 'You cannot look anything up. ') +
     `Write one line for each claim that matters, at most 8 lines, the most serious first. Start each line with exactly one of these marks: "looks wrong", "can't confirm", ${last}. Then name the claim in a few words and give the reason, and where you know what is right, say it. ` +
     (web ? 'Use "source found" only for a claim that a page you found this turn backs up, and cite that page. ' : 'Never say that anything is verified, confirmed or proven: you have not looked it up. ') +
-    `Judge each claim for yourself, also where another checker has marked it already. The word limit does not apply to this message. Do not reply [pass].`;
+    `You check blind: you see only the answer, never another check. The word limit does not apply to this message. Do not reply [pass].`;
 }
 // The marks of one check, a line each: at the start of the line, or after a dash, colon or quote mark.
 function gReadMarks(raw) {
@@ -3683,11 +3698,14 @@ function gOptions() {
 const gFlat = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, ' ').trim();
 // The verdict is one of the options or nothing: a reply that names none is not counted, and said so.
 function gReadVote(raw) {
-  const said = gFlat((raw.match(/verdict[\s*_"'`]*[:：]([^\n]*)/i) || [, raw.trim().split('\n')[0]])[1].split(/confidence/i)[0]);
+  // What stands before the reason holds the verdict and the confidence, so neither is read out of the reason.
+  const at = raw.search(/(?:^|[\s*_])reason[\s*_"'`]*[:：]/i), head = at >= 0 && /verdict/i.test(raw.slice(0, at)) ? raw.slice(0, at) : raw;
+  const reason = at < 0 ? '' : raw.slice(at).replace(/^[\s*_]*reason[\s*_"'`]*[:：][\s*_]*/i, '').split(/\n[\s*_]*(?:verdict|confidence)[\s*_"'`]*[:：]/i)[0].replace(/\s+/g, ' ').replace(/[\s*_]+$/, '');
+  const said = gFlat((head.match(/verdict[\s*_"'`]*[:：]([^\n]*)/i) || [, head.trim().split('\n')[0]])[1].split(/confidence/i)[0]);
   const option = gOptions().filter((o) => said === gFlat(o) || said.startsWith(gFlat(o) + ' ')).sort((a, b) => b.length - a.length)[0] || '';
-  const c = raw.match(/confidence[\s*_"'`]*[:：]?[\s*_"'`]*(\d+(?:\.\d+)?)\s*(%?)/i);
+  const c = head.match(/confidence[\s*_"'`]*[:：]?[\s*_"'`]*(\d+(?:\.\d+)?)\s*(%?)/i);
   const n = c ? Number(c[1]) * (!c[2] && Number(c[1]) <= 1 && c[1].includes('.') ? 100 : 1) : NaN;
-  return { option, conf: n >= 0 && n <= 100 ? Math.round(n) : null };
+  return { option, conf: n >= 0 && n <= 100 ? Math.round(n) : null, reason };
 }
 // Counts the votes of round r. The option with most votes leads; whoever voted otherwise explains.
 // With no single leader, everyone who voted explains.
@@ -3695,7 +3713,7 @@ function gCount(r) {
   const votes = gc.messages.filter((m) => m.kind === 'ai' && m.round === r && m.job === 'juror');
   const rows = new Map();
   for (const m of votes) if (m.vote.option) rows.set(m.vote.option, [...(rows.get(m.vote.option) || []), m]);
-  const list = [...rows].map(([option, by]) => ({ option, by: by.map((m) => ({ id: m.senderId, name: m.name, conf: m.vote.conf })) })).sort((a, b) => b.by.length - a.by.length);
+  const list = [...rows].map(([option, by]) => ({ option, by: by.map((m) => ({ id: m.senderId, name: m.name, conf: m.vote.conf, reason: m.vote.reason })) })).sort((a, b) => b.by.length - a.by.length);
   const lead = list.length && !(list[1] && list[1].by.length === list[0].by.length) ? list[0].option : '';
   const out = gs.members.filter((m) => !list.some((x) => x.by.some((v) => v.id === m.id))).map((m) => m.name);
   return { list, lead, out, dissent: list.filter((x) => x.option !== lead).flatMap((x) => x.by.map((v) => v.id)) };
@@ -3768,8 +3786,8 @@ const G_JOBS = {
   juror: { name: 'Juror', tag: 'VERDICT', chip: '', mark: 'juror', spoke: 'Voted without seeing the other votes', holds: '', text: () =>
     `juror. The question is ${gWhere()}. You vote blind: nobody sees another vote until everyone has voted. ` +
     `${gAgain('juror') ? 'This is a new vote. Go by everything said so far, and change your verdict only if a reason convinced you, not because you were outvoted. ' : ''}` +
-    `Reply with exactly these two lines and nothing else:\nVERDICT: one of these, word for word: ${gOptions().join(' / ')}\nCONFIDENCE: how sure you are that this verdict is right, from 0% to 100%\n` +
-    'Do not explain: only the AIs in the minority will be asked to. You must pick one even if you are unsure, and let the confidence show the doubt. Do not reply [pass].' },
+    `Reply with exactly these three lines and nothing else:\nVERDICT: one of these, word for word: ${gOptions().join(' / ')}\nCONFIDENCE: how sure you are that this verdict is right, from 0% to 100%\nREASON: your main reason, in one sentence\n` +
+    'Say no more than that: only the AIs in the minority will be asked to explain in full, once everyone has voted. You must pick one even if you are unsure, and let the confidence show the doubt. Do not reply [pass].' },
   dissent: { name: 'Dissenter', tag: 'EXPLAINS', mark: 'juror, explaining its verdict', spoke: 'Explained a verdict that the jury did not share', holds: 'Voted against the majority, so it explains', text: (m) => {
     const mine = (gc.jury.list.find((x) => x.by.some((v) => v.id === m.id)) || {}).option;
     return `juror, explaining your verdict. You voted "${mine}", and ${gc.jury.lead ? `the jury's answer is "${gc.jury.lead}"` : 'the jury has no single answer'}; the tally is above. Give your strongest reason for "${mine}" and the one thing the others may have missed. ` +
@@ -4538,6 +4556,11 @@ gStrip.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="str
 gStrip.querySelector('button').addEventListener('click', () => { $('gnote').hidden = false; $('ctx-btn').setAttribute('aria-expanded', 'true'); $('gnote-text').focus(); });
 const gTyping = document.createElement('div');
 gTyping.className = 'gmsg gtype';
+const gWaiting = document.createElement('div');
+gWaiting.className = 'gpill sys'; gWaiting.id = 'gwaiting'; gWaiting.innerHTML = '<span class="p"></span>';
+// Held back until its round is over, or paused with every turn of the round taken.
+const gHidden = (m) => (m.kind === 'ai' || m.kind === 'pass') && m.round >= gc.round && gc.turn < gc.order.length && gMode().hides(m);
+const gShown = () => gc.messages.filter((m) => !gHidden(m));
 const gEmpty = document.createElement('div');
 gEmpty.className = 'empty'; gEmpty.id = 'gempty'; gEmpty.innerHTML = $('gempty-tpl').innerHTML;
 const gNear = () => { const l = $('glog'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
@@ -4566,11 +4589,11 @@ function gSrcEl(m) {
 // The same in a download: `link` writes one source.
 const gSrcNote = (m, link) => [m.usage && m.usage.search ? searchText(m.usage.search) + (m.queries ? ': ' + m.queries.join(', ') : '') : '', m.srcs ? 'sources: ' + m.srcs.map(link).join(', ') : m.usage && m.usage.search ? 'no source linked' : ''].filter(Boolean).join('; ');
 const gVoteTag = (v) => (v.option ? `${v.option.toUpperCase()}${v.conf == null ? '' : ` · ${v.conf}% SURE`}` : 'NO CLEAR VERDICT');
-// The jury's count: a bar for each verdict, with who voted for it and how sure each was.
+// The jury's count: a bar for each verdict, with who voted for it, how sure each was and why.
 function gTallyEl(t) {
   const d = document.createElement('div'); d.className = 'gtally'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Tally');
   const all = t.list.reduce((n, x) => n + x.by.length, 0);
-  d.innerHTML = '<div class="h">TALLY</div>' + t.list.map((x) => `<div class="o">${escHtml(x.option)}</div><div class="b" aria-hidden="true"><i style="width:${Math.round((100 * x.by.length) / all)}%"></i></div><div class="n">${x.by.length}</div><div class="w">${escHtml(x.by.map(gConf).join(', '))}</div>`).join('') +
+  d.innerHTML = '<div class="h">TALLY</div>' + t.list.map((x) => `<div class="o">${escHtml(x.option)}</div><div class="b" aria-hidden="true"><i style="width:${Math.round((100 * x.by.length) / all)}%"></i></div><div class="n">${x.by.length}</div><div class="w">${x.by.map((v) => `<div class="v"><b>${escHtml(gConf(v))}</b>${v.reason ? ': ' + escHtml(v.reason) : ', gave no reason'}</div>`).join('')}</div>`).join('') +
     (t.list.length ? '' : '<div class="w">No verdict could be counted.</div>') + (t.out.length ? `<div class="w">Not counted, no clear verdict: ${escHtml(t.out.join(', '))}</div>` : '');
   return d;
 }
@@ -4657,7 +4680,15 @@ function gRender() {
   if (empty && !gEmpty.isConnected) box.appendChild(gEmpty);
   if (empty) gEmpty.querySelector('.sub').textContent = gMode().intro;
   if (!empty && gEmpty.isConnected) gEmpty.remove();
-  for (const m of gc.messages) if (!m.el) { m.el = gMsgEl(m); box.insertBefore(m.el, gTyping.isConnected ? gTyping : null); }
+  // Blind replies wait until their round is over (v0.42.0, Gary 25/12/26): a line says how many are in,
+  // and then each goes in at its own place.
+  const wait = gc.messages.filter(gHidden).length;
+  gc.messages.forEach((m, i) => {
+    if (m.el || gHidden(m)) return;
+    m.el = gMsgEl(m);
+    box.insertBefore(m.el, (gc.messages.slice(i + 1).find((x) => x.el) || {}).el || [gWaiting, gTyping].find((x) => x.isConnected) || null);
+  });
+  if (wait) { gWaiting.firstChild.textContent = gMode().waits(wait); box.insertBefore(gWaiting, gTyping.isConnected ? gTyping : null); } else gWaiting.remove();
   box.querySelectorAll('.gdiv').forEach((d) => { d.textContent = gRoundText(Number(d.dataset.round)); });
   const tm = gc.typing && gs.members.find((x) => x.id === gc.typing);
   if (tm) {
@@ -5091,11 +5122,13 @@ $('g-critic-text').addEventListener('input', () => { gs.criticText = $('g-critic
 $('g-critic-reset').addEventListener('click', () => { gs.criticText = G_CRITIC; $('g-critic-text').value = G_CRITIC; gSave(); $('g-critic-reset').disabled = true; });
 
 // ---------- Download chat: the group transcript as Markdown, in the format server.js wrote ----------
+// Blind replies that are in but not on screen yet stay out of a download too, and it says so.
+const gHeldNote = () => { const n = gc.messages.filter(gHidden).length; return n ? `${n} ${n === 1 ? 'reply' : 'replies'} already in, held back until the round is over. Download again then.` : ''; };
 function gMarkdown(now = new Date()) {
   const dmy = (d) => `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${String(d.getFullYear()).slice(2)}`;
   const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
   const yaml = (v) => JSON.stringify(String(v));
-  const spoken = gc.messages.filter((m) => m.kind === 'ai' || m.kind === 'human').length;
+  const spoken = gShown().filter((m) => m.kind === 'ai' || m.kind === 'human').length;
   const label = (m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model}${m.role && gMode().roles.includes(m.role) && !gMode().locked(m) ? '; role: ' + G_ROLES[m.role].name + (m.role === 'fact' ? (gSearches(m) ? ' with web search' : ', no web search') : '') : ''}${gPersona(m) ? '; persona: ' + gPersona(m) : ''})`;
   const lines = [
     '---',
@@ -5120,11 +5153,12 @@ function gMarkdown(now = new Date()) {
     ...(gs.turnRoles ? ['- **Roles:** rotate each round'] : []),
     ...(gRewriter() ? [`- **Final rewrite by:** ${gRewriter().name}`] : []),
     `- **Rounds:** ${Math.min(gc.round, gc.endRound)} of ${gc.endRound}`,
+    ...(gHeldNote() ? [`- **Not in this file:** ${gHeldNote()}`] : []),
     '',
     '## Chat',
     '',
   ];
-  for (const m of gc.messages) {
+  for (const m of gShown()) {
     const t = hm(new Date(m.ts));
     const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
@@ -5149,7 +5183,8 @@ function gPdf() {
   const out = [`<h1>${escHtml(gs.groupName)}</h1><p class="sub">Group chat, saved ${escHtml(when(now))} · ${escHtml(gs.members.map((m) => `${m.name} (${PROVIDERS[m.prov].name}, ${m.model})`).join(', '))} · Mode now: ${escHtml(gMode().text())}</p>`];
   if (gNotice()) out.push(`<div class="box"><b>Group notice</b>${escHtml(gNotice())}</div>`);
   if (gMode().about().length) out.push(`<div class="box"><b>${escHtml(gMode().name)}</b>${gMode().about().map(([k, v]) => escHtml(`${k}: ${v}`)).join('<br>')}</div>`);
-  for (const m of gc.messages) {
+  if (gHeldNote()) out.push(`<div class="box"><b>Not in this file</b>${escHtml(gHeldNote())}</div>`);
+  for (const m of gShown()) {
     const t = hhmm(m.ts);
     if (m.kind === 'round') { out.push(`<div class="round">Round ${m.round}</div>`); continue; }
     if (m.kind === 'human') {
