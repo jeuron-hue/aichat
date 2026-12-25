@@ -12,7 +12,8 @@
 // { type: "video", url } with a public YouTube link (v0.11.0): Gemini fetches and watches the
 // video itself, nothing is downloaded here; video_detail "auto" (the default; Helium skims),
 // "standard" (every frame), "light" (low resolution, one frame every 5 s) or "high" sets how
-// many tokens it costs. Then the
+// many tokens it costs, and start / end (whole seconds, v0.31.0) on a video part have only that
+// part watched. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -61,7 +62,7 @@ const ALLOWED_USERS = new Set([
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
 const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
 
-type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string } | { type: 'video'; url: string };
+type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string } | { type: 'video'; url: string; start?: number; end?: number };
 type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
 const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
 const MAX_DATA = 14_000_000; // base64 characters of attachments in one call (about 10 MB)
@@ -91,6 +92,17 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 // video_detail counts as auto. Standard (every frame, Gary 19/12/26), Light and High keep the
 // static generateContent route, since auto takes no frame rate or resolution of its own.
 const AUTO_VIDEO = /^gemini-helium/;
+// Part of a video (v0.31.0, Gary 25/12/26): a video part may carry start and end, in whole seconds.
+// The same guide (read 25/12/26): start_offset and end_offset go in the video part's processing
+// object, in static mode only (never with auto), an end past the video clamps to its end, a start
+// past it is a 400, and only the clip is billed. A call with a part goes to the Interactions API
+// for every Gemini model, because generateContent's videoMetadata was reported to cut a YouTube
+// link's frames but not its audio (discuss.ai.google.dev topic 178970, 19/08/26). Each video is set
+// on its own: in one call a whole video at Auto still skims. An image model has no video route
+// through Interactions here, so it is refused a part rather than billed for the whole.
+const MAX_VIDEO_SECS = 86_400;
+const isPart = (x: Part) => x.type === 'video' && (x.start != null || x.end != null);
+const hasPart = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string' && m.content.some(isPart));
 const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 // Amazon Ergo (v0.12.0, Gary 03/12/26) runs on Amazon Bedrock. Its model card
 // (docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html, read 03/12/26):
@@ -386,6 +398,9 @@ function validate(b: any): string | null {
         if (b.provider !== 'gemini') return 'only Gemini watches videos';
         if (typeof x.url !== 'string' || !YOUTUBE.test(x.url)) return 'videos must be YouTube watch links';
         if (++videos > MAX_VIDEOS) return `at most ${MAX_VIDEOS} videos in one call`;
+        for (const k of ['start', 'end']) if (x[k] != null && (!Number.isInteger(x[k]) || x[k] < 0 || x[k] > MAX_VIDEO_SECS)) return `video ${k} must be whole seconds from 0 to ${MAX_VIDEO_SECS}`;
+        if (x.end != null && x.end <= (x.start ?? 0)) return 'video end must be after its start';
+        if (isPart(x) && IMAGE_MODEL.test(b.model)) return 'an image model cannot watch part of a video';
         continue;
       }
       if (x?.type !== 'image' && x?.type !== 'pdf') return 'bad message part';
@@ -451,7 +466,7 @@ function failKind(status: number, text: string, video = false, p?: Provider): st
   // A YouTube video Gemini could not watch: private, unlisted, removed, age-limited or not a
   // video. Gemini answers 400 (or 403 when it may not fetch the link), never about the key.
   if (video && (status === 400 || status === 403) && !/api[ _-]?key|apikey/.test(t) &&
-      /youtube|video|file_?uri|file_?data|url|fetch|permission|not accessible|unavailable|private|invalid argument/.test(t)) return 'video_unavailable';
+      /youtube|video|offset|file_?uri|file_?data|url|fetch|permission|not accessible|unavailable|private|invalid argument/.test(t)) return 'video_unavailable';
   if (/api[ _-]?key|apikey|authenticat|unauthori[sz]ed|invalid.*key|incorrect.*key|permission_denied|access denied/.test(t) && (status === 400 || status === 401 || status === 403)) return 'key_rejected';
   if (status === 401 || status === 403) return 'key_rejected';
   if (status === 429) return 'rate_limit';
@@ -496,13 +511,21 @@ function geminiParts(c: string | Part[], fps?: number) {
     : x.type === 'video' ? { fileData: { fileUri: x.url }, ...(fps ? { videoMetadata: { fps } } : {}) }
     : { inlineData: { mimeType: x.type === 'image' ? x.mime : 'application/pdf', data: x.data } });
 }
-// The Interactions API's own content blocks (auto video, v0.26.0): videos first, each set to auto.
-function iaContent(c: string | Part[]) {
+// The Interactions API's own content blocks (auto video, v0.26.0): videos first. A whole video at
+// Auto detail on Helium is set to auto; a part (v0.31.0), or any other detail, to static, with the
+// detail's frame rate and resolution (Gemini 3 and later take a resolution per video).
+function iaVideo(x: Part & { type: 'video' }, model: string, detail: string) {
+  if (!isPart(x) && detail === 'auto' && AUTO_VIDEO.test(model)) return { type: 'video', uri: x.url, processing: 'auto' };
+  const vd = VIDEO_DETAIL[detail];
+  const res = vd.res && !/^gemini-[12]\b/.test(model) ? { resolution: vd.res === 'MEDIA_RESOLUTION_LOW' ? 'low' : 'high' } : {};
+  return { type: 'video', uri: x.url, ...res, processing: { type: 'static', ...(x.start ? { start_offset: `${x.start}s` } : {}), ...(x.end != null ? { end_offset: `${x.end}s` } : {}), ...(vd.fps ? { fps: vd.fps } : {}) } };
+}
+function iaContent(c: string | Part[], model: string, detail: string) {
   const ps = parts(c);
   const out = [...ps.filter((x) => x.type === 'video'), ...ps.filter((x) => x.type !== 'video')]
     .filter((x) => x.type !== 'text' || x.text.trim())
     .map((x) => x.type === 'text' ? { type: 'text', text: x.text }
-      : x.type === 'video' ? { type: 'video', uri: x.url, processing: 'auto' }
+      : x.type === 'video' ? iaVideo(x, model, detail)
       : x.type === 'image' ? { type: 'image', data: x.data, mime_type: x.mime }
       : { type: 'document', data: x.data, mime_type: 'application/pdf' });
   return out.length ? out : [{ type: 'text', text: '(empty)' }];
@@ -547,7 +570,8 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
       },
     };
   }
-  if (p === 'gemini' && AUTO_VIDEO.test(b.model) && hasVideo(msgs) && (b.video_detail ?? 'auto') === 'auto') {
+  const detail = b.video_detail ?? 'auto';
+  if (p === 'gemini' && hasVideo(msgs) && (hasPart(msgs) || (AUTO_VIDEO.test(b.model) && detail === 'auto'))) {
     return {
       url: IA_URL,
       ia: true,
@@ -556,7 +580,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({
           model: b.model, stream: true, store: false,
-          input: msgs.map((m) => ({ type: m.role === 'assistant' ? 'model_output' : 'user_input', content: iaContent(m.content) })),
+          input: msgs.map((m) => ({ type: m.role === 'assistant' ? 'model_output' : 'user_input', content: iaContent(m.content, b.model, detail) })),
           ...(b.system ? { system_instruction: b.system } : {}),
           generation_config: { max_output_tokens: maxTokens, thinking_summaries: 'auto', ...(b.thinking && b.thinking !== 'off' ? { thinking_level: b.thinking } : {}) },
         }),

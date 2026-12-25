@@ -343,6 +343,14 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .vid-detail{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);white-space:nowrap}
 .vid-detail[hidden]{display:none}
 .vid-detail select{min-height:30px;height:30px;font-size:13px;padding:0 6px}
+.vid-parts{flex:1 1 100%;display:grid;gap:6px;min-width:0}
+.vid-parts:empty{display:none}
+.vid-part{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.vid-part .vid-detail input{width:74px;min-height:30px;height:30px;padding:0 6px;font:400 13px/1 var(--font-mono)}
+.vid-part .vid-detail input[aria-invalid="true"]{border-color:var(--fail)}
+.vp-say{flex:1 1 200px;min-width:0;font-size:12.5px;color:var(--ink-muted)}
+.vp-say.fail{color:var(--fail)}
+.part-line{margin-top:6px;font-size:13px;line-height:18px;color:var(--ink-muted)}
 .imgbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--space-3);padding:0 4px;font-size:13px;line-height:18px;color:var(--ink-2)}
 .imgbar[hidden]{display:none}
 .img-text{flex:1 1 220px;min-width:0}
@@ -779,6 +787,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
               <option value="high">High: sharper frames</option>
             </select>
           </label>
+          <div class="vid-parts" id="vid-parts"></div>
         </div>
         <div class="imgbar" id="imgbar" hidden>
           <span class="img-text" id="img-text" role="status"></span>
@@ -884,7 +893,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.30.1';
+const APP_VERSION = '0.31.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1598,6 +1607,68 @@ function ytLinks(text) {
   for (const m of String(text || '').matchAll(YT_RE)) if (!ids.includes(m[1])) ids.push(m[1]);
   return ids.map((id) => ({ id, url: 'https://www.youtube.com/watch?v=' + id }));
 }
+// Part of a video (v0.31.0, Gary 25/12/26): each link in the message box has its own Watch choice,
+// Whole video (the default) or Part of it with From and To. Google cuts the video itself, so only
+// that part is billed; it takes a part only when every frame is watched, never on Auto. The choice
+// sits here by video id until the message is sent, then on the message's video as start and end
+// (whole seconds; no end means to the end of the video).
+const vidParts = new Map(); // id -> { part, from, to, tried }
+const MAX_VIDEO_SECS = 86_400;
+// "12:30", "1:02:30", "12" (minutes) or "12m30s" in seconds; null when blank, NaN when unreadable.
+function parseTime(t) {
+  t = String(t || '').trim().toLowerCase();
+  if (!t) return null;
+  let m = /^(\d{1,4})(?:[:.](\d{2}))?(?:[:.](\d{2}))?$/.exec(t), s = NaN;
+  if (m && m[3] != null) s = +m[2] < 60 && +m[3] < 60 ? +m[1] * 3600 + +m[2] * 60 + +m[3] : NaN;
+  else if (m) s = m[2] == null || +m[2] < 60 ? +m[1] * 60 + +(m[2] || 0) : NaN;
+  else if ((m = /^(?:(\d{1,2})h)?(?:(\d{1,4})m)?(?:(\d{1,5})s)?$/.exec(t.replace(/\s+/g, '')))) s = +(m[1] || 0) * 3600 + +(m[2] || 0) * 60 + +(m[3] || 0);
+  return s <= MAX_VIDEO_SECS ? s : NaN;
+}
+const clock = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+// The time a pasted link starts at (youtu.be/ID?t=750, &t=12m30s), for each id. It only fills From in.
+function ytStarts(text) {
+  const out = {};
+  for (const m of String(text || '').matchAll(YT_RE)) {
+    const t = /[?&#](?:t|start)=(\d{1,5}|[\dhms]+)(?=$|[&#\s)\]>"',.])/i.exec(String(text).slice(m.index).split(/\s/)[0]);
+    const s = t ? (/^\d+$/.test(t[1]) ? +t[1] : parseTime(t[1])) : 0;
+    if (s > 0 && s <= MAX_VIDEO_SECS && !(m[1] in out)) out[m[1]] = s;
+  }
+  return out;
+}
+// What is picked for one video: {} for the whole of it, { start, end? } for a part, or { err, box }.
+function vidClip(id) {
+  const c = vidParts.get(id);
+  if (!c || !c.part) return {};
+  const a = parseTime(c.from), b = parseTime(c.to);
+  if (Number.isNaN(a) || Number.isNaN(b)) return { err: `${Number.isNaN(a) ? 'From' : 'To'} is not a time. Write it like 12:30 or 1:02:30 (up to 24 hours).`, box: Number.isNaN(a) ? 'from' : 'to' };
+  if (a == null && b == null) return { err: 'Fill in From, To or both, or pick Whole video.', box: 'from', blank: true };
+  if (b != null && b <= (a || 0)) return { err: a ? `To (${clock(b)}) must be later than From (${clock(a)}).` : 'To must be later than 0:00.', box: 'to' };
+  return { start: a || 0, ...(b != null ? { end: b } : {}) };
+}
+const videoPart = (v) => ({ type: 'video', url: v.url, ...(v.start != null ? { start: v.start } : {}), ...(v.end != null ? { end: v.end } : {}) });
+const isPart = (v) => v.start != null || v.end != null;
+const partText = (v) => (v.end != null ? `${clock(v.start || 0)} to ${clock(v.end)}` : `${clock(v.start || 0)} to the end`);
+// The line under a sent message, and in both downloads: which part of which video was picked.
+const partsLine = (vids) => (vids || []).filter(isPart).map((v) => `Part to watch: ${partText(v)}${vids.length > 1 ? ' of ' + v.url : ''}`).join('. ');
+// Gemini's chat models take a part; its image and video-making models do not (ac-chat refuses it).
+const takesPart = (prov, model) => watches(prov) && !/image|nano-banana|^gemini-omni/i.test(model || '');
+// A From time past the end of the video is refused by Google, in the same words as a private video.
+const partHint = (vids) => { const v = vids.find((x) => x.start > 0); return v ? ` It may also be the part: From (${clock(v.start)}) has to be before the end of the video. To change it, paste the link again in a new message.` : ''; };
+// The videos of a message being sent, with the picked parts; the choice then goes back to Whole video.
+function takeVids(text) {
+  return ytLinks(text).map((v) => { const { start, end, err } = vidClip(v.id); vidParts.delete(v.id); return err || start == null ? v : { ...v, start, ...(end != null ? { end } : {}) }; });
+}
+// A part that cannot be read holds the message back: nothing is sent, the reason shows by the boxes.
+function vidPartsOk(text) {
+  if ($('vid-parts').childElementCount) for (const v of ytLinks(text)) {
+    const c = vidClip(v.id);
+    if (!c.err) continue;
+    vidParts.get(v.id).tried = true; renderVidbar();
+    $('vid-parts').querySelector(`[data-id="${v.id}"] .vp-${c.box}`).focus();
+    return false;
+  }
+  return true;
+}
 const watches = (prov) => prov === 'gemini';
 const MAX_VIDEOS = 10;
 // Video detail, for this tab only (page memory). Tokens a minute of video, from Gemini's media
@@ -1721,22 +1792,39 @@ function renderVidbar() {
   const typed = ytLinks($('input').value);
   const vids = (screen === 'group' ? gc.messages : log).flatMap((e) => e.videos || []);
   const bar = $('vidbar');
-  if (!typed.length && !vids.length) { bar.hidden = true; return; }
+  if (!typed.length && !vids.length) { bar.hidden = true; renderVidParts([], false); return; }
   // In AI chat a video is sent once (v0.11.2): until a Gemini reply has watched it.
   const unwatched = vids.filter((v) => !v.watched).length;
   const ais = screen === 'group' ? gs.members.map((m) => ({ prov: m.prov, model: m.model, name: m.name }))
     : (two ? [1, 2] : [1]).map((n) => ({ prov: $('prov' + n).value, model: modelOf(n), name: names()[n] }));
   const w = ais.filter((a) => watches(a.prov)), o = ais.filter((a) => !watches(a.prov));
   const list = (xs) => xs.map((a) => a.name).join(' and ');
-  const k = typed.length, what = k ? (k === 1 ? 'this video' : `these ${k} videos`) : unwatched === 1 ? 'the video' : 'the videos';
+  const k = typed.length;
+  let what = k ? (k === 1 ? 'this video' : `these ${k} videos`) : unwatched === 1 ? 'the video' : 'the videos';
   const out = [];
   const fresh = w.length && (k || unwatched || screen === 'group');
-  if (fresh) {
-    const d = detailFor(w[0].model), rate = videoPerMin(w[0].model, d), c = costOf(w[0].model, rate, 0);
+  // Parts (v0.31.0): the videos this line is about, each with the part picked for it.
+  const canPart = w.some((a) => takesPart(a.prov, a.model));
+  renderVidParts(typed.map((v) => v.id), fresh && canPart);
+  const about = k ? typed.map((v) => ({ ...v, ...(canPart ? vidClip(v.id) : {}) })) : vids.filter((v) => screen === 'group' || !v.watched);
+  // A part with no usable time yet: say that times are needed, not that the video will be watched.
+  const unset = about.filter((v) => v.err).length;
+  const cut = about.filter(isPart), allCut = cut.length + unset > 0 && cut.length + unset === about.length;
+  if (cut.length && about.length === 1) what = `only ${partText(cut[0])} of ${what}`;
+  else if (cut.length) what += ` (only ${cut.map((v) => `${partText(v)} of video ${about.indexOf(v) + 1}`).join(', ')})`;
+  if (fresh && unset) out.push(`${list(w)} will watch part of ${what} once From or To below is right. Until then the message is not sent.`);
+  else if (fresh) {
+    const skims = detailFor(w[0].model) === 'auto', d = skims && allCut ? 'standard' : detailFor(w[0].model), rate = videoPerMin(w[0].model, d), c = costOf(w[0].model, rate, 0);
     const cost = `${rate.toLocaleString('en-GB')} tokens a minute of video` + (c != null ? ` (~US$${usd(c)} a minute on ${w[0].model})` : '');
     // Auto (v0.27.1): Helium skims a long video, so the full-watch rate is only the ceiling.
     if (d === 'auto') out.push(`${list(w)} will watch ${what}. Auto: Helium skims a long video, looking only at the parts it needs, so it usually costs well under the every-frame rate of about ${cost}. A short video is watched in full. The line under the reply says how many looks it took.`);
     else out.push(`${list(w)} will watch ${what}. ${VIDEO_DETAILS[d]}${d === 'standard' ? ', every frame' : ''}: about ${cost}.`);
+    if (cut.length && cut.every((v) => v.end != null)) {
+      const secs = cut.reduce((n, v) => n + v.end - (v.start || 0), 0), full = videoPerMin(w[0].model, d === 'auto' ? 'standard' : d);
+      const tok = Math.round(full * secs / 60), tc = costOf(w[0].model, tok, 0);
+      out.push(`${allCut ? (cut.length > 1 ? 'The parts' : 'This part') : (cut.length > 1 ? 'The cut parts' : 'The cut part')}: ${clock(secs)}, about ${tok.toLocaleString('en-GB')} tokens${tc != null ? ` (~US$${usd(tc)})` : ''}.`);
+    }
+    if (cut.length && skims) out.push('Auto cannot skim a part, so every frame of the part is watched.');
     out.push(screen === 'group' ? 'Each Gemini member watches a video once.' : 'It watches each video once: later messages send only the chat text, not the video.');
     if (o.length) out.push(`${list(o)} cannot watch videos and get${o.length === 1 ? 's' : ''} the link only.`);
   } else if (w.length) {
@@ -1746,10 +1834,58 @@ function renderVidbar() {
   $('vid-text').textContent = out.join(' ');
   $('vid-detail-wrap').hidden = !fresh;
   // The Auto choice shows only when Helium is the watcher (v0.27.1).
-  const auto = w.some((a) => AUTO_WATCHER.test(a.model));
+  // A part is never skimmed (v0.31.0), so with parts alone Auto reads Standard until Whole video is back.
+  const auto = w.some((a) => AUTO_WATCHER.test(a.model)) && !allCut;
   $('vid-detail').querySelector('option[value="auto"]').hidden = !auto;
   $('vid-detail').value = !auto && videoDetail === 'auto' ? 'standard' : videoDetail;
   bar.hidden = false;
+}
+// One Watch row per link in the box. Rows are rebuilt only when the links change, so typing in a
+// time box keeps its place.
+function renderVidParts(ids, show) {
+  const host = $('vid-parts'), key = show ? ids.join() : '';
+  if ((host.dataset.key || '') !== key) {
+    host.dataset.key = key; host.innerHTML = '';
+    if (show) ids.forEach((id, i) => {
+      const nm = ids.length > 1 ? `Video ${i + 1}` : 'the video';
+      const d = document.createElement('div'); d.className = 'vid-part'; d.dataset.id = id;
+      d.innerHTML = '<label class="vid-detail"><span class="vp-name"></span><select class="vp-what"><option value="whole">Whole video</option><option value="part">Part of it</option></select></label>' +
+        '<label class="vid-detail vp-box">From<input type="text" class="vp-from" maxlength="9" autocomplete="off" placeholder="0:00"></label>' +
+        '<label class="vid-detail vp-box">To<input type="text" class="vp-to" maxlength="9" autocomplete="off" placeholder="end"></label><span class="vp-say" role="status"></span>';
+      d.querySelector('.vp-name').textContent = ids.length > 1 ? `Watch video ${i + 1}` : 'Watch';
+      d.querySelector('.vp-name').title = 'youtube.com/watch?v=' + id;
+      d.querySelector('.vp-what').setAttribute('aria-label', `How much of ${nm} to watch`);
+      const set = (o) => { vidParts.set(id, { part: false, from: '', to: '', tried: false, ...vidParts.get(id), ...o }); renderVidbar(); };
+      d.querySelector('.vp-what').addEventListener('change', (ev) => {
+        const part = ev.target.value === 'part', was = vidParts.get(id), t = ytStarts($('input').value)[id];
+        set({ part, tried: false, ...(part && t && !(was && was.from) ? { from: clock(t) } : {}) });
+        if (part) d.querySelector('.vp-from').focus();
+      });
+      for (const k of ['from', 'to']) {
+        const box = d.querySelector('.vp-' + k);
+        box.addEventListener('input', () => set({ [k]: box.value }));
+        // The complaint waits until the box is left, so a half-typed time is not called wrong.
+        box.addEventListener('change', () => { const c = vidParts.get(id); if (c && (c.from.trim() || c.to.trim())) set({ tried: true }); });
+        box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); (k === 'from' ? d.querySelector('.vp-to') : $('input')).focus(); } });
+      }
+      host.appendChild(d);
+    });
+  }
+  const starts = host.childElementCount ? ytStarts($('input').value) : {};
+  for (const d of host.children) {
+    const id = d.dataset.id, c = vidParts.get(id) || { part: false, from: '', to: '' }, r = vidClip(id);
+    d.querySelector('.vp-what').value = c.part ? 'part' : 'whole';
+    d.querySelectorAll('.vp-box').forEach((b) => { b.hidden = !c.part; });
+    for (const k of ['from', 'to']) {
+      const box = d.querySelector('.vp-' + k), bad = !!(c.tried && r.err && r.box === k);
+      if (box.value !== c[k]) box.value = c[k];
+      if (bad) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
+    }
+    const say = d.querySelector('.vp-say'), bad = !!(c.tried && r.err);
+    say.classList.toggle('fail', bad);
+    say.textContent = bad ? r.err : c.part ? (r.err ? 'Times like 12:30 or 1:02:30. From alone watches to the end.' : '')
+      : starts[id] ? `This link starts at ${clock(starts[id])}. Pick Part of it to watch from there.` : '';
+  }
 }
 $('vid-detail').addEventListener('change', () => { videoDetail = $('vid-detail').value in VIDEO_DETAILS ? $('vid-detail').value : 'auto'; renderVidbar(); });
 // Image options for Nano Banana 3 (v0.22.0, Gary 18/12/26), for this tab only (page memory, like
@@ -1929,15 +2065,20 @@ function messagesFor(me, upto, who) {
   const lastUser = seen.map((e) => e.kind).lastIndexOf('user');
   msgs.left = { cant: [], big: [], novideo: false };
   // Videos: Gemini gets the newest MAX_VIDEOS; the others only the links in the text.
-  const vids = new Set();
+  const vids = new Set(), old = new Set();
   // A video goes to Gemini once (Gary, 03/12/26, v0.11.2): after a Gemini reply has watched it,
   // later turns carry only the chat text, so a follow-up does not pay for the video again.
   if (watches(me.prov)) {
     for (let i = seen.length - 1; i >= 0; i--) {
-      for (const v of seen[i].videos || []) { if (v.watched) continue; if (vids.size < MAX_VIDEOS) vids.add(v); else if (i === lastUser) msgs.left.big.push(v.url); }
+      for (const v of seen[i].videos || []) {
+        if (v.watched) continue;
+        // The same link pasted again later (v0.31.0), say with another part: only the newest goes.
+        if ([...vids].some((x) => x.id === v.id)) old.add(v);
+        else if (vids.size < MAX_VIDEOS) vids.add(v); else if (i === lastUser) msgs.left.big.push(v.url);
+      }
     }
   }
-  msgs.sent = [...vids];
+  msgs.sent = [...vids]; msgs.old = [...old];
   if (!watches(me.prov) && lastUser >= 0 && (seen[lastUser].videos || []).length) msgs.left.novideo = true;
   for (let i = seen.length - 1; i >= 0; i--) {
     for (const a of seen[i].atts || []) {
@@ -1953,11 +2094,16 @@ function messagesFor(me, upto, who) {
       const content = [];
       let text = e.text;
       for (const v of e.videos || []) {
-        if (vids.has(v)) content.push({ type: 'video', url: v.url });
-        else if (watches(me.prov) && v.watched) text += `\n\n[The video ${v.url} was watched earlier in this chat and is not sent again: work from what was said about it.]`;
+        const part = isPart(v) ? partText(v) : '';
+        if (vids.has(v)) {
+          content.push(videoPart(v));
+          if (part) text += `\n\n[Of the video ${v.url}, only the part ${part} is attached, so that part is all you can see and hear. Give times as they are in the full video.]`;
+        } else if (watches(me.prov) && (v.replaced || old.has(v))) text += `\n\n[The video ${v.url} is not sent here: the same link comes again in a later message.]`;
+        else if (watches(me.prov) && v.watched) text += `\n\n[${part ? `The part ${part} of the video` : 'The video'} ${v.url} was watched earlier in this chat and is not sent again: work from what was said about it.]`;
         else if (watches(me.prov)) text += `\n\n[The video ${v.url} is not sent again here: at most ${MAX_VIDEOS} videos go in one call.]`;
       }
       if ((e.videos || []).length && !watches(me.prov)) text += `\n\n[${e.videos.length === 1 ? 'This YouTube link' : 'These YouTube links'} reached you as text only: you cannot watch videos here (only Gemini can). Do not describe what a video shows as if you had seen it.]`;
+      if (!watches(me.prov) && partsLine(e.videos)) text += `\n\n[${partsLine(e.videos)}]`;
       for (const a of e.atts || []) {
         if (a.kind === 'text') text += `\n\n[File ${a.name}]\n${a.text}\n[End of ${a.name}]`;
         else if (send.has(a)) content.push(a.kind === 'image' ? { type: 'image', mime: a.mime, data: a.data } : { type: 'pdf', name: a.name, data: a.data });
@@ -2152,7 +2298,7 @@ $('log').addEventListener('click', async (ev) => {
   try { await navigator.clipboard.writeText(text); flash(btn, 'Copied', 'Copy'); } catch { /* blocked */ }
 });
 
-function addUserBubble(text, atts, at) {
+function addUserBubble(text, atts, at, vids) {
   if ($('empty')) $('empty').hidden = true;
   const d = document.createElement('div');
   d.className = 'turn-user';
@@ -2174,6 +2320,7 @@ function addUserBubble(text, atts, at) {
     d.appendChild(row);
   }
   if (text) { const t = document.createElement('div'); t.className = 'turn-text'; t.textContent = text; d.appendChild(t); }
+  if (partsLine(vids)) { const p = document.createElement('div'); p.className = 'part-line'; p.textContent = partsLine(vids); d.appendChild(p); }
   $('log').appendChild(d);
 }
 
@@ -2240,6 +2387,7 @@ function paint(e) {
   if (e.usage && e.usage.in != null) {
     meta.push(`${e.usage.est ? '~' : ''}${e.usage.in} in${e.usage.video ? ` (${e.usage.video} video)` : ''}${e.usage.cread ? ` (${e.usage.cread} cached)` : ''} / ${e.usage.out ?? '?'} out tokens`);
     if (e.usage.looks) meta.push(skimText(e.usage.looks));
+    if (e.parts) meta.push('watched ' + e.parts);
   }
   if (quietOther(e.others)) meta.push(quietOther(e.others));
   if (e.usage && e.usage.in != null) {
@@ -2267,14 +2415,15 @@ async function runReply(e, upto, who) {
   running.add(e); renderButtons();
   e.state = 'waiting'; paint(e);
   const t0 = performance.now();
-  let pending = false, sentVids = [];
+  let pending = false, sentVids = [], oldVids = [];
   const repaint = () => {
     if (pending) return; pending = true;
     requestAnimationFrame(() => { pending = false; const stick = nearBottom(); paint(e); if (stick) toBottom(); });
   };
   try {
     const msgs = messagesFor(e, upto, who);
-    sentVids = msgs.sent || [];
+    sentVids = msgs.sent || []; oldVids = msgs.old || [];
+    e.parts = sentVids.filter(isPart).map(partText).join(', ');
     const n = PROVIDERS[e.prov].name;
     e.attNote = [
       msgs.left.cant.length ? `${n} cannot see ${msgs.left.cant.join(', ')}, so it got your text only.` : '',
@@ -2365,7 +2514,8 @@ async function runReply(e, upto, who) {
       if (kind === 'free_quota' && e.video) kind = 'video_quota';
       e.state = 'error';
       e.error = explain(kind, e.prov, e.model);
-      if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or ask about a shorter video.';
+      if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or paste the link again and pick a shorter part.';
+      if (kind === 'video_unavailable') e.error += partHint(sentVids);
       e.detail = timedOut ? '' : (err.message && err.message !== kind ? err.message : '');
       if (kind === 'signin') renderAuth();
       if (kind === 'needs_verification') oaiNoSummary = true;
@@ -2379,7 +2529,7 @@ async function runReply(e, upto, who) {
   } finally {
     if (e.state === 'done') { broke.delete(e.prov); broke.delete(e.prov + ':' + e.model); }
     // Watched once: a finished reply marks its videos, so later turns leave them out (v0.11.2).
-    if (e.state === 'done') { sentVids.forEach((v) => { v.watched = true; }); if (sentVids.length) renderVidbar(); }
+    if (e.state === 'done') { sentVids.forEach((v) => { v.watched = true; }); oldVids.forEach((v) => { v.watched = v.replaced = true; }); if (sentVids.length) renderVidbar(); }
     renderChips();
     clearTimeout(timer);
     if (!(e.usage && e.usage.in != null) && (e.text || e.think)) {
@@ -2725,12 +2875,13 @@ async function send() {
   if ((!text && !pending.length) || busy()) return;
   if (!modelOf(1) || (two && !modelOf(2))) { $('input').placeholder = 'Type a model id first'; return; }
   if (contextText().length > MAX_CONTEXT) { $('ctx').hidden = false; renderCtx(); return; }
+  if (!vidPartsOk(text)) return;
   $('input').value = ''; grow(); renderSend();
   const who = names();
   const atts = pending; pending = [];
   $('attach-note').dataset.err = ''; renderTray();
-  log.push({ kind: 'user', text, atts, videos: ytLinks(text), at: Date.now() });
-  addUserBubble(text, atts, log[log.length - 1].at);
+  log.push({ kind: 'user', text, atts, videos: takeVids(text), at: Date.now() });
+  addUserBubble(text, atts, log[log.length - 1].at, log[log.length - 1].videos);
   renderVidbar();
   if (!two) {
     const upto = log.length;
@@ -2763,7 +2914,7 @@ async function relayRound(who, order) {
 function stopAll() { for (const e of running) e.ctl.abort(); }
 function clearChat() {
   for (const e of log) { for (const a of e.atts || []) if (a.url) URL.revokeObjectURL(a.url); revokeImgs(e); }
-  pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = [];
+  vidParts.clear(); pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = [];
   $('attach-note').dataset.err = ''; renderTray();
   log = [];
   $('log').innerHTML = '';
@@ -2906,6 +3057,7 @@ function chatMarkdown() {
       out.push(`### Gary · ${when(e.at)}`, '');
       if (e.atts && e.atts.length) out.push(`_Attached: ${e.atts.map((a) => a.name).join(', ')}_`, '');
       if (e.text) out.push(e.text, '');
+      if (partsLine(e.videos)) out.push(`_${partsLine(e.videos)}_`, '');
       continue;
     }
     const head = `### ${e.name} (${e.model})${e.at ? ' · ' + when(e.at) : ''}`;
@@ -3008,7 +3160,7 @@ function chatPdfHtml() {
       const named = atts.filter((a) => !a.url).map((a) => a.name);
       out.push(`<div class="turn you"><div class="head">${escHtml(you())} <span class="meta">${escHtml(when(e.at))}</span></div>` +
         (named.length ? `<div class="atts">Attached: ${escHtml(named.join(', '))}</div>` : '') +
-        printFigs(atts.filter((a) => a.url)) + (e.text ? `<div class="text">${escHtml(e.text)}</div>` : '') + '</div>');
+        printFigs(atts.filter((a) => a.url)) + (e.text ? `<div class="text">${escHtml(e.text)}</div>` : '') + (partsLine(e.videos) ? `<div class="atts">${escHtml(partsLine(e.videos))}</div>` : '') + '</div>');
       continue;
     }
     const nt = [e.state === 'stopped' ? 'Stopped.' : '', e.state === 'error' ? `Failed: ${e.error}` : '', e.attNote, e.note, otherNote(e.others, true)].filter(Boolean).join(' ');
@@ -3188,7 +3340,8 @@ function gLine(m) {
   if (m.kind === 'system') return '[System] ' + m.text;
   const att = m.atts && m.atts.length ? `${m.text ? ' ' : ''}[attached: ${m.atts.map((a) => a.name).join(', ')}]` : '';
   const made = m.imgs && m.imgs.length ? `${m.text ? ' ' : ''}[posted ${m.imgs.length === 1 ? 'an image' : m.imgs.length + ' images'}]` : '';
-  return m.name + (m.critic ? ' (critic)' : '') + (m.final ? ' (final rewrite)' : '') + ': ' + m.text + att + made;
+  const cut = partsLine(m.videos) ? ` [${partsLine(m.videos)}]` : '';
+  return m.name + (m.critic ? ' (critic)' : '') + (m.final ? ' (final rewrite)' : '') + ': ' + m.text + att + made + cut;
 }
 function gVisible(member, from) {
   return gc.messages.slice(from).filter((m) => (m.kind === 'ai' && m.senderId !== member.id) || m.kind === 'human' || (m.kind === 'system' && m.forAI));
@@ -3256,13 +3409,16 @@ function gPrompt(member, rt, final = false) {
 function gAttach(member, from) {
   const t = takes(member.prov, member.model);
   let budget = MAX_CALL_DATA;
-  const parts = [], extra = [];
+  const parts = [], extra = [], vids = [];
   let nv = 0;
   for (const m of gVisible(member, from)) {
     for (const v of m.videos || []) {
       if (!watches(member.prov)) extra.push(`[${m.name} shared the YouTube link ${v.url}. You cannot watch videos here (only Gemini can): do not describe what it shows as if you had seen it.]`);
-      else if (gBadVid.has(v.id)) extra.push(`[${m.name} shared ${v.url}, which Gemini could not watch.]`);
-      else if (nv++ < MAX_VIDEOS) parts.push({ type: 'video', url: v.url });
+      else if (gBadVid.has(v.id) || v.bad) extra.push(`[${m.name} shared ${v.url}, which Gemini could not watch.]`);
+      else if (nv++ < MAX_VIDEOS) {
+        parts.push(videoPart(v)); vids.push(v);
+        if (isPart(v)) extra.push(`[Of the video ${v.url}, only the part ${partText(v)} is attached, so that part is all you can see and hear. Give times as they are in the full video.]`);
+      }
     }
     for (const a of m.atts || []) {
       if (a.kind === 'text') { extra.push(`[File ${a.name} from ${m.name}]\n${a.text}\n[End of ${a.name}]`); continue; }
@@ -3273,7 +3429,7 @@ function gAttach(member, from) {
       } else extra.push(`[${m.name} attached ${a.name} (${a.kind === 'image' ? 'photo' : 'PDF'}), which you cannot see here.]`);
     }
   }
-  return { parts, extra };
+  return { parts, extra, vids };
 }
 function gClean(raw, member) {
   let t = String(raw || '').trim();
@@ -3358,7 +3514,7 @@ async function gSpeak(member, final = false) {
   const seenUpTo = gc.messages.length;
   const kept = gVisible(member, rt.started ? rt.lastSeen : 0).filter(gKeep);
   const known = gSnapshot(member);
-  const { parts, extra } = gAttach(member, rt.started ? rt.lastSeen : 0);
+  const { parts, extra, vids } = gAttach(member, rt.started ? rt.lastSeen : 0);
   const text = [prompt, ...extra].join('\n\n');
   const content = parts.length ? [{ type: 'text', text }, ...parts] : text;
   let r;
@@ -3367,7 +3523,12 @@ async function gSpeak(member, final = false) {
   try { r = await gCall(member, [...rt.history.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content }], room); } catch (err) {
     // A video it could not watch is named to it as text from then on; quota failures say so.
     const vs = parts.filter((x) => x.type === 'video');
-    if (vs.length && err.kind === 'video_unavailable') for (const v of vs) gBadVid.add(v.url.slice(-11));
+    if (vs.length && err.kind === 'video_unavailable') {
+      // With a part that has a From time, the time may be what was wrong: only this message's video
+      // is marked, so the same link with another part is tried again.
+      for (const v of vids) if (v.start > 0) v.bad = true; else gBadVid.add(v.id);
+      err.partHint = partHint(vids);
+    }
     if (vs.length && err.kind === 'free_quota' && !/\blimit: 0\b/.test(err.message || '')) err.kind = 'video_quota';
     throw err;
   }
@@ -3377,7 +3538,7 @@ async function gSpeak(member, final = false) {
   rt.started = true; rt.lastSeen = seenUpTo; rt.known = known;
   let c = final ? gCleanFinal(r.text, member) : gClean(r.text, member);
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
-  return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others };
+  return { ...c, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', ') };
 }
 
 // ---------- taking turns ----------
@@ -3434,7 +3595,7 @@ async function gLoop() {
         let kind = r.kind;
         if (kind === 'free_quota' && /\blimit: 0\b/.test(r.err.message || '')) kind = 'not_free';
         const detail = r.err.message && r.err.message !== kind ? r.err.message : '';
-        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model), detail });
+        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model) + (r.err.partHint || ''), detail });
         if (kind === 'no_credit') broke.add(m.prov);
         if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
         if (kind === 'model_not_found' || (kind === 'not_free' && !viaVercel(m.prov)) || kind === 'no_access') unavailable.add(m.prov + ':' + m.model);
@@ -3446,7 +3607,7 @@ async function gLoop() {
         const imgs = [], others = [...r.others];
         const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
         for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); else if (!others.includes('an image the page could not read')) others.push('an image the page could not read'); }
-        const extra = { think: r.think, others };
+        const extra = { think: r.think, others, parts: r.parts };
         gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, cut: r.cut ? gs.maxChars : 0, usage: r.usage, imgs, ...extra });
         if (r.usage) { loadMonth(); gSession.use.push(...useParts(m.model, r.usage)); }
       }
@@ -3481,7 +3642,7 @@ async function gFinal() {
   let msg;
   if (r.kind === 'aborted') gc.finalNote = 'Final rewrite stopped. Press Final rewrite to make it again.';
   else if (r.err) {
-    msg = gAdd({ kind: 'error', ...base, text: 'final rewrite failed. ' + explain(r.kind, m.prov, m.model), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
+    msg = gAdd({ kind: 'error', ...base, text: 'final rewrite failed. ' + explain(r.kind, m.prov, m.model) + (r.err.partHint || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
     gc.finalNote = 'Final rewrite failed. Press Final rewrite to try again.';
   } else if (r.pass) {
     msg = gAdd({ kind: 'error', ...base, text: 'the final rewrite came back empty.', usage: r.usage });
@@ -3578,7 +3739,7 @@ function gNew() {
   Object.assign(gc, { status: 'idle', round: 0, turn: 0, endRound: 0, messages: [], typing: null, humanJoined: false, lastDiv: 0, allOut: false, modeKey: '', lastMode: '', lastNotice: null, held: false, allPassed: 0, order: [], orderRound: 0, burst: 0, burstCap: 0, blocked: '', stepped: null, roundPaused: 0, finalDue: false, finalNote: '', finalNow: false });
   gc.skipped.clear();
   $('glog').innerHTML = '';
-  if (screen === 'group') { pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
+  if (screen === 'group') { vidParts.clear(); pending.forEach((a) => a.url && URL.revokeObjectURL(a.url)); pending = []; $('attach-note').dataset.err = ''; renderTray(); }
   gRender();
 }
 // Gary's message goes in before the next speaker. Before any run it starts the full run of
@@ -3586,6 +3747,7 @@ function gNew() {
 function gSend() {
   const text = $('input').value.trim();
   if (!text && !pending.length) return;
+  if (!vidPartsOk(text)) return;
   if ((gc.status === 'idle' || gc.status === 'finished') && gs.members.length && !gCapOk('send')) return;
   $('input').value = ''; grow(); renderSend();
   const atts = pending; pending = [];
@@ -3595,7 +3757,7 @@ function gSend() {
     gAdd({ kind: 'system', forAI: true, text: `There is also a real person in the group, "${gs.humanName}", who just spoke for the first time.` });
   }
   gModeCheck();
-  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: ytLinks(text) });
+  gAdd({ kind: 'human', senderId: 'human', name: gs.humanName, text, atts, videos: takeVids(text) });
   renderVidbar();
   gToBottom();
   if (gc.status === 'idle') { gc.round = Math.max(1, gc.round); gc.turn = 0; gc.endRound = gc.round - 1 + gs.rounds; gc.finalDue = true; gc.finalNote = ''; gc.status = 'running'; gLoop(); }
@@ -3637,6 +3799,7 @@ function gMsgEl(m) {
       b.appendChild(box);
     }
     if (m.text) b.appendChild(document.createTextNode(m.text));
+    if (partsLine(m.videos)) { const p = document.createElement('div'); p.className = 'part-line'; p.textContent = partsLine(m.videos); b.appendChild(p); }
     return d;
   }
   if (m.kind === 'ai') {
@@ -3645,7 +3808,7 @@ function gMsgEl(m) {
     d.querySelector('.who').textContent = m.name;
     if (m.critic) d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag" title="Spoke from the critic seat">CRITIC</span>');
     if (m.final) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', '<span class="crit-tag final-tag" title="The full rewrite of the original text, made once the run ended">FINAL REWRITE</span>'); }
-    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
+    d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
     d.querySelector('.gbub').textContent = m.text;
     // Copy the whole reply as its raw text (Gary, 20/12/26), like Copy under an AI chat reply.
@@ -4003,7 +4166,7 @@ function gMarkdown(now = new Date()) {
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
     if (m.kind === 'ai' && m.final) lines.push(`**${t} ${m.name} (final rewrite):**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
     else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${m.critic ? ' (critic)' : ''}:** ${[m.text, extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
-    else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}`, '');
+    else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}${partsLine(m.videos) ? ` _(${partsLine(m.videos)})_` : ''}`, '');
     else if (m.kind === 'pass') lines.push(`*${t} ${m.name} read it and passed.*${extra ? ` _(${extra})_` : ''}`, '');
     else if (m.kind === 'error') lines.push(`*${t} ${m.name} couldn't reply: ${m.text}*`, '');
     else if (m.kind === 'system') lines.push(`*${t} [System] ${m.text}*`, '');
@@ -4028,7 +4191,7 @@ function gPdf() {
       const atts = m.atts || [], named = atts.filter((a) => !a.url).map((a) => a.name);
       out.push(`<div class="turn you"><div class="head">${escHtml(m.name)} <span class="meta">${t}</span></div>` +
         (named.length ? `<div class="atts">Attached: ${escHtml(named.join(', '))}</div>` : '') + printFigs(atts.filter((a) => a.url)) +
-        (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + '</div>');
+        (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + (partsLine(m.videos) ? `<div class="atts">${escHtml(partsLine(m.videos))}</div>` : '') + '</div>');
       continue;
     }
     const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', otherNote(m.others, true)].filter(Boolean).join(' ');
