@@ -28,6 +28,7 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
      "checked": "YYYY-MM-DD (today, Singapore time)",
      "prices": { "<model id>": { "in": 4, "out": 20, "source": "page URL: the line you read it from" } },
      "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [], "vercel": ["amazon/ergo-1.0"], "grok": ["spacexai/grok-4.7"] },
+     "searchFees": { "anthropic": { "fee": 10, "source": "page URL: the line" }, "openai": { "fee": 10, "source": "page URL: the line" } },
      "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true, "vercel": true, "grok": true },
      "unread": { "<provider>": "why the page could not be read" }
    }
@@ -36,12 +37,13 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    - Gemini image models (ids ending `-image`, and `gemini-nano-banana-*`, Nano Banana): give a price for each one `listed` or already in `PRICES`, with `out` at the image output rate per million tokens (the "(images)" figure on Gemini's pricing page), not the text rate. `apply.mjs` keeps their prices up to date and never adds them to the picks: they show under More models. `gemini-nano-banana-3` is one of Gary's picks (he asked for it, 18/12/26), and its `out` is the image rate too.
    - Gemini Omni (`gemini-omni-*`, v0.23.0): a video model and one of Gary's picks. Its `out` is the video output rate (US$12 on 19/12/26), and `gemini-omni-1.2-flash:text` holds the text and thinking rate (US$9). Never add other Omni models to the picks.
    - Ergo's cached input (v0.29.1): give `global.amazon.ergo-1.0:cache-read` and `global.amazon.ergo-1.0:cache-write` in `prices` too, each with `in` at the page's cache read or cache write rate and `out` 0. They are prices only: never put them in `listed`. The same goes for Grok's `spacexai/grok-4.7:cache-read` (v0.30.0).
+   - `searchFees` (v0.32.0): the web search fee in US$ per 1,000 searches, for the Fact-checker's web search. Claude: https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool.md ("Usage and pricing"). ChatGPT: https://developers.openai.com/api/docs/pricing.md (built-in tools, web search for reasoning models). Leave a provider out if its page could not be read: the fee and its date then stay as they were.
    - `listed`: the API model ids the "Model ids from" pages list for general text chat. List every one you read, old ones too: `apply.mjs` works out which are new against `price-run/known-models.json` and skips snapshots, `-latest` aliases, other makers' models and non-chat models (embedding, other image models, audio, live, speech, coder, vl, omni and the like; Gemini `-image` models are listed but only priced, see `prices`) itself. A model id is the exact string the API takes, not the marketing name.
    - `complete`: true only if you read every "Model ids from" page for that provider verbatim to its end (for Qwen's newly-released page: to entries at least a month old).
    - Leave out of `listed` any provider in `unread`.
 5. Run `node price-run/apply.mjs /tmp/found.json --dry` and read its summary. Re-check on the page any price or new model that looks wrong, fix `/tmp/found.json`, and run it again.
 6. Run `node price-run/apply.mjs /tmp/found.json`. Keep its output: the summary and the last line, `MERGE=yes` or `MERGE=no: <reasons>`. If it says `nothing to release`, stop and report.
-7. Run the checks: `node checks/static.cjs`, `node --experimental-strip-types checks/fn.test.mjs`, `node checks/price-run.test.mjs`, `node checks/ui.test.cjs`. They must all pass. Do not edit a check to make it pass.
+7. Run the checks: `node checks/static.cjs`, `node --experimental-strip-types checks/fn.test.mjs`, `node checks/price-run.test.mjs`, `node checks/ui.test.cjs`, `node checks/modes.test.cjs`. They must all pass. Do not edit a check to make it pass.
 8. Commit `index.html`, `CHANGELOG.md` and `price-run/known-models.json` with the subject `Prices checked <dd/mm/yy> (v<version>)`, push, and open a pull request into `main` with the summary as its body (start it with the attribution lines your session instructions give). Assign `jeuron-hue`.
 9. Merge it (`gh api -X PUT repos/jeuron-hue/aichat/pulls/<n>/merge -f merge_method=merge`) only if the last line was `MERGE=yes`, every check passed, and the pull request is mergeable. Gary's standing approval of 03/12/26 covers this. Otherwise leave it open and say why in a comment.
 10. Report in your final message, in plain words: the version, the pull request link, merged or waiting for Gary and why, each price that changed (old and new), each new model added, and any page that could not be read.
@@ -49,5 +51,5 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
 ## Never
 
 - Change a default (the first model of a provider), a group default, or remove a pick.
-- Change anything outside `index.html`'s `PRICES`, `PROVIDERS` model lists, `PRICES_CHECKED` and `APP_VERSION`, `CHANGELOG.md` and `price-run/known-models.json`. `apply.mjs` makes those edits; do not hand-edit them.
+- Change anything outside `index.html`'s `PRICES`, `PROVIDERS` model lists, `PRICES_CHECKED`, `SEARCH_FEE`, `SEARCH_CHECKED` and `APP_VERSION`, `CHANGELOG.md` and `price-run/known-models.json`. `apply.mjs` makes those edits; do not hand-edit them.
 - Write to Supabase or ask for any key.

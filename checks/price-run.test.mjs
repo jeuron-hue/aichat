@@ -126,4 +126,17 @@ const samePrices = () => Object.fromEntries(Object.values(picks).flat().map((id)
   assert.match(out, /New Gemini image model gemini-4-neon-image found with no price, so not priced/);
   ok('Gemini image models are priced and kept up to date but never join the picks; Imagen stays out');
 }
+// 7. the web search fee (v0.32.0): dated when read, changed when it moved, left alone when not read
+{
+  const known = Object.fromEntries(PROVS.map((p) => [p, [...picks[p]]]));
+  const dir = sandbox(known), at = (h) => h.match(/const SEARCH_FEE = [^\n]+\nconst SEARCH_CHECKED = [^\n]+/)[0];
+  const base7 = { checked: '2027-02-15', prices: samePrices(), listed: picks };
+  run(dir, base7); assert.equal(at(html(dir)), at(base));
+  let out = run(dir, { ...base7, searchFees: { anthropic: { fee: 10 }, openai: { fee: 12, source: 'test' } } });
+  assert.equal(at(html(dir)), "const SEARCH_FEE = { anthropic: 10, openai: 12 };\nconst SEARCH_CHECKED = '2027-02-15';");
+  assert.match(out, /ChatGPT's web search fee changed from US\$10 to US\$12 per 1,000 searches[\s\S]*MERGE=yes/);
+  out = run(dir, { ...base7, searchFees: { anthropic: { fee: 30 }, openai: { fee: 12 } } });
+  assert.match(out, /MERGE=no: the Claude web search fee moves by more than half/);
+  ok('the web search fee is kept up to date and dated; a big jump needs Gary');
+}
 console.log(`\n${n} checks passed`);

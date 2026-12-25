@@ -13,7 +13,8 @@
 // video itself, nothing is downloaded here; video_detail "auto" (the default; Helium skims),
 // "standard" (every frame), "light" (low resolution, one frame every 5 s) or "high" sets how
 // many tokens it costs, and start / end (whole seconds, v0.31.0) on a video part have only that
-// part watched. Then the
+// part watched. search: true (v0.32.0) lets Claude or ChatGPT search the web in this call, at most
+// 3 times; nothing searches without it. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
 // the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
 //
@@ -32,6 +33,8 @@
 //   {"other":"kind"}                      any other output part the page cannot show, named
 //                                         (Gary, 03/12/26: nothing that was paid for is
 //                                         ever dropped silently)
+//   {"query":"text"}                      what a web search looked for (v0.32.0)
+//   {"src":{"url":"...","title":"..."}}   a page the reply cites, once each (v0.32.0)
 //   {"done":true,"usage":{"in":n,"out":n},"stop":"..."} at the end (usage when the provider
 //                                         gives it; stop only when the reply did not end
 //                                         normally: length, blocked; usage.video: the input
@@ -41,11 +44,14 @@
 //                                         looked into a video, v0.26.1; usage.cread and
 //                                         usage.cwrite: input tokens Bedrock read from and
 //                                         wrote to its prompt cache, part of in, v0.29.1;
-//                                         cread also for Grok, v0.30.0)
+//                                         cread also for Grok, v0.30.0; usage.search: web
+//                                         searches made, each with a fee, and usage.pages:
+//                                         the input tokens they brought in, part of in and
+//                                         an estimate for ChatGPT, v0.32.0)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, bad_level, bad_image, needs_verification,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, no_search, bad_level, bad_image, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -296,6 +302,18 @@ function chatThinking(p: Provider, lvl?: string): Record<string, unknown> {
   return {};
 }
 
+// Web search (v0.32.0, Gary 25/12/26): only when the page sends search: true, which it does only for
+// a Group chat Fact-checker whose "Search the web" box Gary ticked. Claude and ChatGPT only, at most
+// 3 searches a call. Read 25/12/26:
+// - Claude (web search tool guide): web_search_20250305 takes max_uses; usage.server_tool_use
+//   .web_search_requests is the billed count; US$10 per 1,000, and what it reads is billed as input.
+// - ChatGPT (web search guide, Responses API): tool web_search, capped by max_tool_calls; no count in
+//   the usage, so the web_search_call items whose action is a search are counted; US$10 per 1,000,
+//   and the page content at the model's input rate.
+// Gemini waits: Google's docs name no limit per call, and Helium is not confirmed to search.
+const SEARCHES = new Set<Provider>(['anthropic', 'openai']);
+const MAX_SEARCHES = 3;
+
 async function listModels(p: Provider, key: string): Promise<{ id: string; name?: string }[]> {
   const bad = p === 'amazon' ? bedrockKeyProblem(key) : null;
   if (bad) throw Object.assign(new Error(bad), { kind: 'key_format' });
@@ -378,6 +396,8 @@ function validate(b: any): string | null {
   let total = 0, data = 0, videos = 0;
   if (b.video_detail != null && !(b.video_detail in VIDEO_DETAIL)) return 'bad video detail';
   if (b.thinking != null && !LEVELS.has(b.thinking)) return 'bad thinking level';
+  if (b.search != null && typeof b.search !== 'boolean') return 'bad web search setting';
+  if (b.search && !SEARCHES.has(b.provider)) return 'web search is on Claude and ChatGPT only';
   if (b.image != null) {
     const o = b.image;
     if (typeof o !== 'object' || Array.isArray(o)) return 'bad image options';
@@ -417,13 +437,15 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number; cread?: number; cwrite?: number };
+type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number; cread?: number; cwrite?: number; search?: number; pages?: number };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
 // "Insufficient Balance", OpenAI 429 "insufficient_quota".
-function failKind(status: number, text: string, video = false, p?: Provider): string {
+function failKind(status: number, text: string, video = false, p?: Provider, search = false): string {
   const t = text.toLowerCase();
+  // Web search asked for and refused: switched off for the account, or not taken by the model.
+  if (search && (status === 400 || status === 403) && /web[ _-]?search|max_tool_calls/.test(t)) return 'no_search';
   // Thinking (v0.13.0): OpenAI gives reasoning summaries only to verified organisations; a
   // model that does not take the chosen thinking level or the off switch says so in a 400.
   if (p === 'openai' && status === 400 && /verif/.test(t) && /summar|reasoning/.test(t)) return 'needs_verification';
@@ -566,7 +588,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
       init: {
         method: 'POST',
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...claudeThinking(b.model, b.thinking), ...(b.system ? { system: b.system } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
+        body: JSON.stringify({ model: b.model, max_tokens: maxTokens, stream: true, ...claudeThinking(b.model, b.thinking), ...(b.system ? { system: b.system } : {}), ...(b.search ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: MAX_SEARCHES }] } : {}), messages: msgs.map((m) => ({ role: m.role, content: anthropicContent(m.content) })) }),
       },
     };
   }
@@ -618,6 +640,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           model: b.model, stream: true, store: false, max_output_tokens: maxTokens,
           ...(b.system ? { instructions: b.system } : {}),
           ...(reasons && Object.keys(reasoning).length ? { reasoning } : {}),
+          ...(b.search ? { tools: [{ type: 'web_search' }], max_tool_calls: MAX_SEARCHES } : {}),
           input: msgs.map((m) => ({ role: m.role, content: m.role === 'assistant' ? textOf(m.content) : responsesContent(m.content) })),
         }),
       },
@@ -637,7 +660,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
 
 // What a reader hands back besides text (v0.10.0). Every output part the provider returns
 // reaches the page: images as images, reasoning as reasoning, anything else by name.
-type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void };
+type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void; src: (url: unknown, title: unknown) => void; query: (q: unknown) => void };
 // OpenAI-style delta keys that carry no output of their own. reasoning_details, phase and
 // provider_metadata come on every Vercel AI Gateway reply (v0.14.1, Gary 06/12/26):
 // reasoning_details repeats delta.reasoning (Vercel's reasoning docs, read 05/12/26), and the
@@ -680,7 +703,7 @@ async function* awsEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ ty
 }
 const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().trim();
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false) {
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false, search = false) {
   if (aws) {
     for await (const ev of awsEvents(body)) {
       const d = ev.data ?? {};
@@ -714,6 +737,11 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   // Reasoning the provider billed but did not show (v0.13.0): a Claude thinking block that came
   // back empty, or reasoning tokens counted with no summary text. Named, never dropped.
   let shown = false, unshown = false, hiddenTokens = 0, looks = 0;
+  // Web search (v0.32.0): `gap` parts the text before a search from the text after it; `args` is the
+  // search Claude is writing.
+  let wrote = false, gap = false, args: string | null = null, firstIn = 0;
+  const say = (t: string) => { if (!t) return; if (gap && wrote) out.text('\n\n'); gap = false; wrote = true; out.text(t); };
+  const searched = () => { usage.search = (usage.search ?? 0) + 1; gap = true; };
   const think = (t: string) => { if (t) { out.think(t); shown = true; } };
   for await (const data of sseData(body)) {
     if (!data || data === '[DONE]') continue;
@@ -752,15 +780,33 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         const t = j.content_block?.type;
         if (t === 'redacted_thinking') out.other('hidden reasoning');
         else if (t === 'thinking') { if (shown) out.think('\n\n'); unshown = true; }
+        else if (search && t === 'server_tool_use' && j.content_block.name === 'web_search') { args = ''; gap = true; }
+        else if (search && t === 'web_search_tool_result') {
+          // A failed search is not billed; one past the limit was never run.
+          const bad = Array.isArray(j.content_block.content) ? '' : String(j.content_block.content?.error_code ?? 'no reason given');
+          if (!bad) searched();
+          else out.other(bad === 'max_uses_exceeded' ? `a web search past the limit of ${MAX_SEARCHES}, not run` : `a web search that failed (${bad.replace(/_/g, ' ')})`);
+        }
         else if (t && t !== 'text') out.other(String(t).replace(/_/g, ' '));
       }
-      else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') out.text(j.delta.text);
+      else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { if (search) say(j.delta.text); else out.text(j.delta.text); }
+      else if (search && j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') { if (args != null) args += j.delta.partial_json ?? ''; }
+      else if (search && j.type === 'content_block_delta' && j.delta?.type === 'citations_delta') out.src(j.delta.citation?.url, j.delta.citation?.title);
+      else if (args != null && j.type === 'content_block_stop') { try { out.query(JSON.parse(args).query); } catch { /* cut short */ } args = null; }
       else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') { if (j.delta.thinking) unshown = false; think(j.delta.thinking ?? ''); }
       else if (j.type === 'content_block_stop' && unshown) { out.other('hidden reasoning'); unshown = false; }
-      else if (j.type === 'message_start') usage.in = j.message?.usage?.input_tokens;
+      else if (j.type === 'message_start') { usage.in = j.message?.usage?.input_tokens; firstIn = usage.in ?? 0; }
       else if (j.type === 'message_delta') {
         usage.out = j.usage?.output_tokens;
         const r = j.delta?.stop_reason;
+        if (search) {
+          // The closing count is the bill: what the searches brought in is part of the input tokens.
+          const n = j.usage?.server_tool_use?.web_search_requests;
+          if (Number.isFinite(n)) usage.search = n;
+          if (j.usage?.input_tokens > firstIn) usage.in = j.usage.input_tokens;
+          if (usage.search && usage.in != null) usage.pages = usage.in - firstIn;
+          if (r === 'pause_turn') out.other('a pause before the reply was finished (Claude stopped searching midway)');
+        }
         if (r === 'max_tokens') usage.stop = 'length'; else if (r === 'refusal') usage.stop = 'blocked';
       }
       else if (j.type === 'error') throw new Error(j.error?.message ?? 'provider error');
@@ -795,17 +841,25 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
     } else if (p === 'openai') {
       // Responses API stream (v0.13.0): typed events.
       const t = String(j.type ?? '');
-      if (t === 'response.output_text.delta' || t === 'response.refusal.delta') { if (j.delta) out.text(j.delta); }
+      if (t === 'response.output_text.delta' || t === 'response.refusal.delta') { if (search) say(j.delta ?? ''); else if (j.delta) out.text(j.delta); }
       else if (t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') think(j.delta ?? '');
       else if (t === 'response.reasoning_summary_part.added') { if (shown) out.think('\n\n'); }
       else if (t === 'response.output_item.added') {
         const k = j.item?.type;
-        if (k && k !== 'message' && k !== 'reasoning') out.other(String(k).replace(/_/g, ' '));
+        if (search && k === 'web_search_call') gap = true; // counted when it is done
+        else if (k && k !== 'message' && k !== 'reasoning') out.other(String(k).replace(/_/g, ' '));
       }
       else if (t === 'response.content_part.added') {
         const k = j.part?.type;
         if (k && k !== 'output_text' && k !== 'refusal' && k !== 'reasoning_text') out.other(String(k).replace(/_/g, ' '));
       }
+      else if (search && t === 'response.output_item.done' && j.item?.type === 'web_search_call') {
+        // Opening a page or looking inside one is not a search, and only a search has a fee.
+        const a = j.item.action ?? {};
+        if (j.item.status === 'failed') out.other('a web search that failed');
+        else if (!a.type || a.type === 'search') { searched(); for (const q of Array.isArray(a.queries) && a.queries.length ? a.queries : [a.query]) out.query(q); }
+      }
+      else if (search && t === 'response.output_text.annotation.added') { if (j.annotation?.type === 'url_citation') out.src(j.annotation.url, j.annotation.title); }
       else if (t === 'response.completed' || t === 'response.incomplete') {
         const u = j.response?.usage;
         if (u) { usage.in = u.input_tokens; usage.out = u.output_tokens; hiddenTokens = u.output_tokens_details?.reasoning_tokens ?? 0; }
@@ -1099,7 +1153,7 @@ Deno.serve(async (req) => {
   if (!res.ok || !res.body) {
     clearTimeout(timer);
     const text = await res.text().catch(() => '');
-    return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+    return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p, !!b.search), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
   }
 
   const enc = new TextEncoder();
@@ -1111,13 +1165,19 @@ Deno.serve(async (req) => {
       const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
       try {
         // An unnamed kind is sent once per reply; the page counts images itself.
-        const told = new Set<string>();
+        const told = new Set<string>(), srcs = new Set<string>();
         await readStream(p, res.body!, {
           text: (t) => { outChars += t.length; send({ t }); },
           img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
           think: (t) => { outChars += t.length; send({ think: t }); },
           other: (k) => { outChars += 1; if (!told.has(k)) { told.add(k); send({ other: k }); } },
-        }, usage, aws, ia);
+          // Web search (v0.32.0): each cited page once, and what was searched for.
+          src: (url, title) => { if (typeof url === 'string' && /^https?:\/\//i.test(url) && !srcs.has(url)) { srcs.add(url); send({ src: { url, title: String(title || url).slice(0, 300) } }); } },
+          query: (q) => { if (typeof q === 'string' && q.trim()) { outChars += q.length; send({ query: q.trim().slice(0, 500) }); } },
+        }, usage, aws, ia, !!b.search);
+        // ChatGPT gives no count of what its searches brought in: the input past the prompt, at 4
+        // characters a token. Not possible with a photo or PDF in the call.
+        if (p === 'openai' && usage.search && usage.in != null && !(b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text'))) usage.pages = Math.max(0, usage.in - Math.ceil(inChars / 4));
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
@@ -1144,6 +1204,12 @@ Deno.serve(async (req) => {
             : split
             ? Promise.all([recordUsage(req, p, b.model, usage.in!, img, false), recordUsage(req, p, b.model + ':text', 0, usage.out! - img, false)])
             : recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
+          (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+          await job;
+        }
+        // Web searches carry a fee each (v0.32.0): their number goes in as the '<model>:search' row.
+        if (usage.search) {
+          const job = recordUsage(req, p, b.model + ':search', usage.search, 0, !exact);
           (globalThis as any).EdgeRuntime?.waitUntil?.(job);
           await job;
         }

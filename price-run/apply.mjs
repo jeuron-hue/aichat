@@ -118,6 +118,23 @@ for (const id of want) {
   PRICES[id] = [now[0], now[1], checked];
 }
 
+// ---------- the web search fee, US$ per 1,000 searches (v0.32.0) ----------
+const feeBlock = html.match(/const SEARCH_FEE = \{([^}]*)\}/);
+if (!feeBlock) fail('SEARCH_FEE not found in index.html');
+const feeNow = Object.fromEntries([...feeBlock[1].matchAll(/(\w+): ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]));
+const fees = found.searchFees || {}, feeLines = [];
+let feesRead = true;
+for (const [prov, old] of Object.entries(feeNow)) {
+  const fee = fees[prov] && Number(fees[prov].fee);
+  if (!Number.isFinite(fee) || fee <= 0) { feesRead = false; report.push(`- Web search fee of ${PROVS[prov].name}: not read, so it stays at US$${num(old)} per 1,000 searches.`); continue; }
+  if (fee === old) continue;
+  if (Math.abs(fee - old) / old > 0.5) review.push(`the ${PROVS[prov].name} web search fee moves by more than half (from ${num(old)} to ${num(fee)} per 1,000)`);
+  feeLines.push(`- ${PROVS[prov].name}'s web search fee changed from US$${num(old)} to US$${num(fee)} per 1,000 searches.`);
+  feeNow[prov] = fee;
+}
+const oldFeesChecked = (html.match(/const SEARCH_CHECKED = '([^']+)'/) || [])[1];
+if (!oldFeesChecked) fail('SEARCH_CHECKED not found in index.html');
+
 const addedCount = Object.values(added).flat().length;
 const allRead = Object.keys(PROVS).every((p) => !unread[p] && found.listed && found.listed[p]);
 const oldChecked = (html.match(/const PRICES_CHECKED = '([^']+)'/) || [])[1];
@@ -141,6 +158,9 @@ for (const [prov, ids] of Object.entries(added)) {
 }
 html = html.replace(/const PRICES_CHECKED = '[^']+'/, `const PRICES_CHECKED = '${newChecked}'`);
 
+html = html.replace(/const SEARCH_FEE = \{[^}]*\}/, `const SEARCH_FEE = { ${Object.entries(feeNow).map(([k, v]) => `${k}: ${num(v)}`).join(', ')} }`);
+if (feesRead) html = html.replace(/const SEARCH_CHECKED = '[^']+'/, `const SEARCH_CHECKED = '${checked}'`);
+
 // ---------- change lines ----------
 for (const [prov, ids] of Object.entries(added)) {
   for (const id of ids) { const p = PRICES[id]; lines.push(`- New model in the ${PROVS[prov].name} list: ${id} (US$${num(p[0])} in, US$${num(p[1])} out per million tokens). The default stays as it was.`); }
@@ -153,13 +173,14 @@ for (const c of changes) {
       ? `- New image model priced: ${c.id}, US$${num(c.now[0])} in, ${num(c.now[1])} out (image output rate) per million tokens. It shows under More models.`
       : `- ${c.id}: price added, US$${num(c.now[0])} in, ${num(c.now[1])} out per million tokens.`);
 }
-if (!changes.length && !addedCount) lines.push('- No price changes and no new models.');
+lines.push(...feeLines);
+if (!changes.length && !addedCount && !feeLines.length) lines.push('- No price changes and no new models.');
 lines.unshift(allRead
   ? `- Prices of the picked models checked against the five providers' pricing pages on ${ddmmyy(checked)} (fortnightly scheduled run).`
   : `- Scheduled price check of ${ddmmyy(checked)}: only part done, ${Object.keys(unread).map((p) => (PROVS[p] ? PROVS[p].name : p)).join(', ')} not read, so "checked" stays at ${ddmmyy(oldChecked)}.`);
 if (baseline) lines.push('- Recorded the models each provider lists today (price-run/known-models.json), so later runs can spot new ones.');
 
-const somethingNew = changes.length || addedCount || newChecked !== oldChecked || baseline;
+const somethingNew = changes.length || feeLines.length || (feesRead && checked !== oldFeesChecked) || addedCount || newChecked !== oldChecked || baseline;
 
 // ---------- version and CHANGELOG ----------
 const vm = html.match(/const APP_VERSION = '(\d+)\.(\d+)\.(\d+)'/);
@@ -177,7 +198,7 @@ cl = first < 0 ? cl + '\n' + entry : cl.slice(0, first + 1) + entry + cl.slice(f
 const out = [];
 out.push(`# Price run ${ddmmyy(checked)}`, '');
 out.push(somethingNew ? `Release v${ver}.` : 'Nothing to record, no release.', '');
-out.push('## Changes', ...(changes.length || addedCount ? lines.slice(1).filter((l) => !l.startsWith('- Recorded')) : ['- None.']), '');
+out.push('## Changes', ...(changes.length || addedCount || feeLines.length ? lines.slice(1).filter((l) => !l.startsWith('- Recorded')) : ['- None.']), '');
 if (changes.length) {
   out.push('## Sources', ...changes.map((c) => `- ${c.id}: ${c.source || '(no quote given)'}`), '');
 }

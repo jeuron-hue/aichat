@@ -30,7 +30,7 @@ const files = walk('');
 
 // ---------- files ----------
 const REQUIRED = ['index.html', 'supabase/migrations/0001_ac_usage.sql', 'CHANGELOG.md', 'CLAUDE.md', 'README.md', 'supabase/functions/ac-chat/index.ts',
-  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'checks/group-golden.cjs', 'checks/group-golden.json', 'price-run/README.md', 'price-run/apply.mjs'];
+  'checks/static.cjs', 'checks/fn.test.mjs', 'checks/ui.test.cjs', 'checks/price-run.test.mjs', 'checks/group-golden.cjs', 'checks/group-golden.json', 'checks/modes.test.cjs', 'price-run/README.md', 'price-run/apply.mjs'];
 const ALLOWED = [...REQUIRED, '.gitignore', '.nojekyll', 'price-run/known-models.json'];
 for (const f of REQUIRED) check(files.includes(f), `required file ${f}`);
 const extra = files.filter((f) => !ALLOWED.includes(f) && !f.startsWith('vendor/') && !/^supabase\/migrations\/\d{4}_[a-z0-9_]+\.sql$/.test(f));
@@ -139,6 +139,10 @@ check(/which the page cannot show\. It was billed\./.test(html), 'parts the page
 check(/'gemini-3\.1-flash-image': \[[\d.]+, [\d.]+, '\d{4}-\d{2}-\d{2}'\]/.test(html), 'Gemini image models are priced, with a date');
 check(/id="save-md"/.test(html) && /id="save-pdf"/.test(html) && /id="m-pdf"/.test(html), 'Download chat offers Markdown and PDF, on desktop and phone');
 check(!fn.includes('—') && !read('CLAUDE.md').includes('—') && !read('README.md').includes('—'), 'no em dashes in function or docs');
+
+// ---------- web search only where Gary ticks it (v0.32.0, Gary 25/12/26) ----------
+check((html.match(/\.search = true/g) || []).length === 2 && /if \(search\) body\.search = true;/.test(html) && /if \(fSearch\.checked\) m\.search = true;/.test(html), 'the page asks for a web search in one place, set by the tick box alone');
+check(/const SEARCHES = new Set<Provider>\(\['anthropic', 'openai'\]\);/.test(fn) && /const MAX_SEARCHES = 3;/.test(fn) && /const G_SEARCH = \['anthropic', 'openai'\];/.test(html), 'web search: Claude and ChatGPT only, 3 searches a call');
 
 // ---------- CHANGELOG.md (versioning rule, 30/10/26) ----------
 // Every heading is "## <version>, dd/mm/yy HHMM hrs" with an optional ", <label>"; the

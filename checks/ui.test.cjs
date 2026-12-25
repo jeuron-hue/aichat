@@ -1445,8 +1445,8 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => {
     G_MODES.trial = { ...G_BASE, name: 'Trial', rounds: () => 2, order: (r) => (r === 1 ? gs.members.map((m) => m.id) : [gs.members[0].id]),
       sees: (member, m) => m.kind !== 'ai' || m.round < gc.round, whole: () => true, key: () => 'trial', line: () => 'Mode: Trial.', text: () => 'Trial',
-      closers: () => [{ key: 'sum', member: gs.members[1] }, { key: 'final', member: gs.members[1] }] };
-    G_CLOSERS.sum = { ...G_CLOSERS.final, label: 'Summary', tag: 'SUMMARY', mark: 'summary', lines: () => ['Sum it up.'], room: () => G_TOKENS };
+      closers: () => [{ key: 'trialsum', member: gs.members[1] }, { key: 'final', member: gs.members[1] }] };
+    G_CLOSERS.trialsum = { ...G_CLOSERS.final, label: 'Summary', tag: 'SUMMARY', mark: 'summary', lines: () => ['Sum it up.'], room: () => G_TOKENS };
     gs.mode = 'trial'; gs.maxChars = 5; gs.members[0].model = 'aa'; gs.members[1].model = 'rw'; gRender();
   });
   const e0 = seen.length, ecalls = () => seen.slice(e0).filter((x) => x.system && /group chat/.test(x.system));
@@ -1461,7 +1461,7 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => { G_MODES.trial.keeps = false; }); await page.click('#newchat');
   const e1 = seen.length; await page.click('#gbar-btn'); await gWaitDone();
   assert.ok(seen.slice(e1).filter((x) => x.system && /group chat/.test(x.system)).every((x) => x.messages.length === 1));
-  await page.evaluate(() => { delete G_MODES.trial; delete G_CLOSERS.sum; gs.mode = 'open'; gs.maxChars = 200; gs.members[0].model = 'aa'; gSave(); }); await page.click('#newchat');
+  await page.evaluate(() => { delete G_MODES.trial; delete G_CLOSERS.trialsum; gs.mode = 'open'; gs.maxChars = 200; gs.members[0].model = 'aa'; gSave(); }); await page.click('#newchat');
   ok('mode engine: a mode sets who speaks, what stays hidden until later, whole replies, its rounds and its closing calls');
   // v0.29.3: a long paste reaches every AI in full on every turn, and does not push out the replies
   const gpaste = 'PASTE-START ' + 'lorem ipsum '.repeat(1700) + 'PASTE-END'; // about 20,400 characters
