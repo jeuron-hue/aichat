@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.44.0, 25/12/26 2348 hrs
+- Verify: each checker gives every claim two marks (Gary, 25/12/26). Facts: "looks wrong", "can't confirm" or "no problem seen". Point, whether those facts support what the claim argues: "supported", "not supported" or "no point made". The marks must agree with the reason given.
+- Verify: the AI that answers makes one point in each claim and puts the facts that support it together, instead of one claim per fact. A fact that counts against its answer gets a claim of its own.
+- Verify: each box of the table holds both marks, facts first. A mark that is missing or not on the list reads "not checked", for that mark only.
+- Verify: the result line names every claim marked "looks wrong", "can't confirm" or "not supported", with the mark and who gave it, the claim that most checkers question first, then how many marks are missing. The stray dot in front of it is gone, and on a phone it has the whole width.
+- Verify: what a checker writes after its last numbered line stands under the table with its name, and in Download chat.
+- No other mode changed. No ac-chat change.
+
 ## v0.43.0, 25/12/26 2258 hrs
 - Verify: the AI that answers numbers its claims 1, 2, 3 and so on, unless your question already asks for numbered claims (Gary, 25/12/26). The corrected answer in a further round does the same.
 - Verify: each checker writes one line for every claim, in number order: the number, one of the three marks, then the reason. The limit of 8 lines is gone, and no claim may be skipped or grouped. For each claim it asks two things: does it match the facts, and do the facts support the conclusion.
