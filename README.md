@@ -150,6 +150,10 @@ Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FO
 - The judge's call counts in the call cap: 5 AIs for 3 rounds is 13 calls, 10 AIs is 28. "More rounds" continues the debate and brings a new verdict.
 - The Final rewrite and the critic settings are greyed out here.
 
+### Pre-mortem (v0.34.0)
+
+Pick **Pre-mortem** under Mode and give the plan, in the group notice or as your message. Every AI is told that the plan failed six months from now and says why. Nobody sees the others' reasons until all have answered, so they cannot copy each other. One round, one call per AI. "1 more round" asks for causes nobody has named yet. To talk the reasons over, set Mode to Open: the AIs have them all by then. Raise Max characters for fuller reasons; 200 is about 25 words. No roles, Final rewrite or critic in this mode.
+
 ## YouTube videos (v0.11.0)
 
 Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).

@@ -296,14 +296,14 @@ const shots = process.env.SHOTS;
   assert.match(await text('#gbar'), /Debate team needs 2 AIs on each team and a judge: 5 AIs\. You have 3, so add 2 in Set up\./);
   await page.fill('#input', 'x'); await page.click('#send');
   assert.equal(calls.length, 0); assert.equal(await page.inputValue('#input'), 'x', 'the message stays in the box');
-  await open({ mode: 'debate', debateRounds: 1, rounds: 7, members: [AI('a', 'openai'), AI('f', 'gemini', { role: 'fact' }), AI('b', 'anthropic'), AI('c', 'openai'), AI('d', 'vercel'), AI('e', 'amazon')] });
+  await open({ mode: 'debate', roundsBy: { debate: 1 }, rounds: 7, members: [AI('a', 'openai'), AI('f', 'gemini', { role: 'fact' }), AI('b', 'anthropic'), AI('c', 'openai'), AI('d', 'vercel'), AI('e', 'amazon')] });
   assert.equal(await page.evaluate(() => gSeated('judge')[0].id), 'b', 'the judge comes from the one maker on neither team; both Ergo routes are one maker');
   await page.click('#gsetup-btn');
   await page.fill('#g-topic', 'Tea beats coffee');
   assert.match(await text('#g-debate-note'), /^B judges, and its maker is on neither team\./);
   assert.equal(await page.inputValue('#g-rounds'), '1');
   await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
-  assert.deepEqual(await page.evaluate(() => [gs.rounds, gs.debateRounds]), [7, 2], 'Debate team has its own number of rounds');
+  assert.deepEqual(await page.evaluate(() => [gs.rounds, gs.roundsBy.debate]), [7, 2], 'Debate team has its own number of rounds');
   assert.equal(await page.isDisabled('#g-final'), true); assert.equal(await page.isDisabled('#g-critic'), true); assert.equal(await page.isDisabled('#g-critic-text'), true);
   const seat = (id) => `.ds-row[data-id="${id}"] select`;
   assert.equal(await page.$eval(seat('f'), (e) => e.value), 'fact');
@@ -335,7 +335,7 @@ const shots = process.env.SHOTS;
   const drawn = new Set();
   for (let i = 0; i < 8; i++) {
     if (i) await page.click('#newchat');
-    else await open({ mode: 'debate', debateRounds: 1, drawSides: true, members: [...five(), AI('f', 'gemini', { role: 'fact' })] });
+    else await open({ mode: 'debate', roundsBy: { debate: 1 }, drawSides: true, members: [...five(), AI('f', 'gemini', { role: 'fact' })] });
     if (!i) { assert.match(await text('#gchips'), /DRAWN AT START/); reply = judge('WINNER: FOR'); }
     await page.evaluate(() => { $('g-topic').value = 'T'; });
     await go();
@@ -365,7 +365,7 @@ const shots = process.env.SHOTS;
   await page.click('#gbar-end');
   assert.match(await text('#gbar'), /Stopped before the judge's verdict\. Press Judge's verdict to make it\./);
   await page.click('#gbar-final'); await settle(); assert.equal(calls.length, 10); assert.equal(job(calls.at(-1)), 'JUDGE');
-  await open({ mode: 'debate', debateRounds: 2, members: five() });
+  await open({ mode: 'debate', roundsBy: { debate: 2 }, members: five() });
   await page.evaluate(() => { $('g-topic').value = 'T'; });
   reply = (b) => (['mb', 'md'].includes(b.model) ? { error: 'no_credit' } : null);
   await go();
@@ -393,7 +393,7 @@ const shots = process.env.SHOTS;
   ok('Debate team can start in a chat that is already going, and hand back to Open');
 
   // the phone
-  await open({ mode: 'debate', debateRounds: 1, members: five() }, { width: 390, height: 844 });
+  await open({ mode: 'debate', roundsBy: { debate: 1 }, members: five() }, { width: 390, height: 844 });
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; });
   reply = judge('WINNER: FOR'); await go();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -402,6 +402,53 @@ const shots = process.env.SHOTS;
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && $('gsetup').scrollWidth <= $('gsetup').clientWidth), true);
   await shot('debate-phone-setup');
   ok('Debate team fits a phone');
+
+  // ---------- Pre-mortem (v0.34.0) ----------
+  const says = (b) => ({ t: `cause from ${b.model}` });
+  const seen = (b) => ['ma', 'mb', 'mc'].filter((m) => lastOf(b).includes('cause from ' + m)).join();
+  await open({ mode: 'premortem', rounds: 10, members: [AI('a', 'anthropic', { role: 'devil' }), AI('b', 'gemini'), AI('c', 'qwen')] });
+  assert.match(await text('#gbar'), /3 AIs · 1 round · up to 3 calls · Pre-mortem mode/);
+  await page.click('#gbar-btn');
+  assert.match(await text('#gbar'), /Put the plan in the group notice, or send it as your message\./); assert.equal(calls.length, 0);
+  reply = says;
+  await page.fill('#input', 'Move the plant to flow by June'); await page.click('#send'); await settle();
+  assert.equal(who(), 'abc');
+  for (const c of calls) {
+    assert.equal(seen(c), '', 'nobody sees another reason in the round');
+    assert.match(lastOf(c), /Host: Move the plant to flow by June/);
+    assert.match(lastOf(c), /Your role in this group: pre-mortem\. It is six months from now and the plan has failed badly\./);
+    assert.doesNotMatch(lastOf(c).replace('Do not reply [pass].', ''), /\[pass\]/);
+    assert.doesNotMatch(lastOf(c), /Devil's advocate/);
+  }
+  assert.deepEqual(await tags(), [['A', 'PRE-MORTEM'], ['B', 'PRE-MORTEM'], ['C', 'PRE-MORTEM']]);
+  assert.match(await text('#gbar'), /Finished · 1 round · To talk the reasons over, set Mode to Open/);
+  await shot('premortem');
+  // a further round: each has now read all the first reasons, and still answers blind
+  await page.click('#gbar-btn'); await settle();
+  assert.equal(who(), 'abcabc');
+  assert.deepEqual(calls.slice(3).map(seen), ['mb,mc', 'ma,mc', 'ma,mb'], 'the first reasons, each once');
+  for (const c of calls.slice(3)) { assert.match(lastOf(c), /pre-mortem, a further round/); assert.equal((lastOf(c).match(/cause from/g) || []).length, 2); }
+  // then Open: the held reasons arrive, and the role comes back
+  await page.selectOption('#gmode', 'open'); await page.fill('#input', 'discuss'); await page.click('#send'); await settle();
+  assert.deepEqual(calls.slice(6).map(seen), ['mb,mc', 'ma,mc', 'ma,mb']);
+  assert.equal(roleIn(calls[6]), "Devil's advocate");
+  ok("Pre-mortem: every AI answers blind, the reasons are shared after the round, and Open can take them up");
+
+  await open({ mode: 'premortem', members: [AI('a', 'anthropic'), AI('b', 'gemini'), AI('c', 'qwen')] });
+  await page.fill('#gnote-text', 'Plan: open a second lab').catch(() => page.evaluate(() => { $('gnote-text').value = 'Plan: open a second lab'; }));
+  await page.evaluate(() => { $('gstep').checked = true; }); await go();
+  assert.equal(calls.length, 1); assert.equal(await page.$eval('#gmode option[value="open"]', (o) => o.disabled), true, 'no switching halfway, which would break the blind');
+  await page.evaluate(() => { $('gstep').checked = false; });
+  await page.fill('#input', 'the lab is in Tuas'); await page.click('#send'); await go();
+  assert.equal(calls.length, 3); assert.match(lastOf(calls[1]), /Host: the lab is in Tuas/); assert.equal(seen(calls[2]), '');
+  await page.click('#newchat'); await page.click('#gsetup-btn'); await member(0);
+  assert.equal(await page.isDisabled('.f-role'), true); assert.match(await text('.gs-rolenote'), /^Every AI already has a job in Pre-mortem mode, so there are no roles\./);
+  assert.match(await text('#g-modebox'), /^PRE-MORTEM ?Each AI is told the plan failed.*Max characters is 200, about 25 words\. Raise it below for fuller reasons\./);
+  assert.equal(await page.isDisabled('#g-final'), true); assert.equal(await page.isDisabled('#g-critic'), true);
+  assert.equal(await page.isHidden('#g-debate'), true);
+  assert.equal(await page.inputValue('#g-rounds'), '1');
+  await page.evaluate(() => { $('gsetup').scrollTop = $('g-modebox').offsetTop - 70; }); await shot('premortem-setup');
+  ok('Pre-mortem: takes the plan from the notice or a message, no roles, its own single round');
 
   await browser.close(); server.close();
   assert.deepEqual(errors, []);
