@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.31.1, 25/12/26 1443 hrs
+- Group chat: nothing looks or works differently. The inside was rebuilt so that new modes can be added one at a time (Gary, 25/12/26): each mode is now one recipe that says who speaks and in what order, what each AI sees, what each is told, and how a run ends. Core jobs that belong to a mode, and optional roles on a member, have their place in it from the start.
+- Open and Critic were recorded before the change: 21 test chats with 284 fake calls, with every prompt, speaking order, bar text and download. The new version gives exactly the same. The recording is now a standing check (checks/group-golden.cjs).
+- No ac-chat change.
+
 ## v0.31.0, 25/12/26 1424 hrs
 - YouTube: pick which part Gemini watches (Gary, 25/12/26). With a link in the message box, Watch says Whole video (the default, as before) or Part of it, with From and To. From alone watches to the end, To alone from the start. Google cuts the video itself, so its guide says only that part is billed. In AI chat and Group chat; each link in a message has its own choice.
 - Times are typed like 12:30 or 1:02:30. A link that already carries a start time fills in From when you pick Part of it. A time that cannot be read, or a To before From, holds the message back and says why.

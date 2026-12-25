@@ -1109,7 +1109,6 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('.hint'), /The AIs now know you are in the group\./);
   ok('Gary jumps in: his message goes in before the next speaker and the AIs are told he joined');
   // both chats stay alive; the toggle shows a background run
-  await page.click('#g-members-head').catch(() => {});
   await page.click('#gsetup-btn'); await page.click('#g-members .gs-mem >> nth=0');
   assert.deepEqual(await page.$$eval('#g-members .f-think option', (os) => os.map((o) => o.textContent)), ['Off', 'Low', 'Medium (default)', 'High', 'Extra high', 'Max']);
   await page.locator('#gsetup').screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'ac-group-thinking.png') });
@@ -1315,7 +1314,8 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
   // all-PASS stop
   await gModels('passer', 'passer');
-  await page.fill('#g-rounds', '5').catch(async () => { await page.click('#gsetup-btn'); await page.fill('#g-rounds', '5'); });
+  if (!(await page.isVisible('#gsetup'))) await page.click('#gsetup-btn');
+  await page.fill('#g-rounds', '5');
   await page.press('#g-rounds', 'Tab'); if (await page.isVisible('#gsetup')) await page.click('#gsetup-close');
   const ap0 = seen.length;
   await page.click('#gbar-btn'); await gWaitDone();
@@ -1440,6 +1440,29 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.isHidden('#gbar-final'), true);
   ok('Final rewrite: a cap that blocks it is named in the bar, the button makes it later, and Stop skips it but says so');
   await page.click('#newchat');
+  // v0.31.1: the parts of the mode engine that Open and Critic do not use, through a made-up mode
+  // (round 1 hidden until it is over, then only the first AI; whole replies; two closing calls)
+  await page.evaluate(() => {
+    G_MODES.trial = { ...G_BASE, name: 'Trial', rounds: () => 2, order: (r) => (r === 1 ? gs.members.map((m) => m.id) : [gs.members[0].id]),
+      sees: (member, m) => m.kind !== 'ai' || m.round < gc.round, whole: () => true, key: () => 'trial', line: () => 'Mode: Trial.', text: () => 'Trial',
+      closers: () => [{ key: 'sum', member: gs.members[1] }, { key: 'final', member: gs.members[1] }] };
+    G_CLOSERS.sum = { ...G_CLOSERS.final, label: 'Summary', tag: 'SUMMARY', mark: 'summary', lines: () => ['Sum it up.'], room: () => G_TOKENS };
+    gs.mode = 'trial'; gs.maxChars = 5; gs.members[0].model = 'aa'; gs.members[1].model = 'rw'; gRender();
+  });
+  const e0 = seen.length, ecalls = () => seen.slice(e0).filter((x) => x.system && /group chat/.test(x.system));
+  await page.click('#gbar-btn'); await gWaitDone();
+  assert.deepEqual(ecalls().map((x) => x.model), ['aa', 'rw', ...Array(nm - 2).fill(0).map((_, i) => ecalls()[2 + i].model), 'aa', 'rw', 'rw']);
+  assert.doesNotMatch(ecalls()[1].messages[0].content, /says ok/); // hidden in round 1
+  assert.match(ecalls()[nm].messages.at(-1).content, /New messages since you last spoke:\n[^\n]*: rw says ok/); // and read once the round is over
+  assert.match(ecalls().at(-2).messages.at(-1).content, /: aa says ok\n[^\n]*: aa says ok\n\nSum it up\.$/);
+  assert.equal(await page.textContent('#glog .gmsg .gbub'), 'aa says ok'); // whole, though Max characters is 5
+  assert.deepEqual(await page.$$eval('#glog .final-tag', (els) => els.map((e) => e.textContent)), ['SUMMARY', 'FINAL REWRITE']);
+  // each AI's own turns are left out where a mode says so
+  await page.evaluate(() => { G_MODES.trial.keeps = false; }); await page.click('#newchat');
+  const e1 = seen.length; await page.click('#gbar-btn'); await gWaitDone();
+  assert.ok(seen.slice(e1).filter((x) => x.system && /group chat/.test(x.system)).every((x) => x.messages.length === 1));
+  await page.evaluate(() => { delete G_MODES.trial; delete G_CLOSERS.sum; gs.mode = 'open'; gs.maxChars = 200; gs.members[0].model = 'aa'; gSave(); }); await page.click('#newchat');
+  ok('mode engine: a mode sets who speaks, what stays hidden until later, whole replies, its rounds and its closing calls');
   // v0.29.3: a long paste reaches every AI in full on every turn, and does not push out the replies
   const gpaste = 'PASTE-START ' + 'lorem ipsum '.repeat(1700) + 'PASTE-END'; // about 20,400 characters
   await page.evaluate(() => { gs.rounds = 4; gs.mode = 'critic'; gSave(); gRender(); });
@@ -1630,22 +1653,22 @@ const server = http.createServer((req, res) => {
 
   // Group chat (v0.11.0): a Gemini member gets a shared YouTube link as a video, once; the others as text
   const gvid = await page.evaluate(() => {
-    const from = gc.messages.length;
+    const from = gc.messages.length, unread = (n) => gc.messages.slice(n);
     gc.messages.push({ kind: 'human', name: 'Host', text: 'watch https://youtu.be/abcdefghijk', atts: [], videos: ytLinks('https://youtu.be/abcdefghijk') });
-    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, from);
-    const cla = gAttach({ id: 'x2', prov: 'anthropic', model: 'claude-haiku-5-5' }, from);
+    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, unread(from));
+    const cla = gAttach({ id: 'x2', prov: 'anthropic', model: 'claude-haiku-5-5' }, unread(from));
     gBadVid.add('abcdefghijk');
-    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, from);
+    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-4-hydrogen' }, unread(from));
     gBadVid.clear(); gc.messages.pop();
     return { gem, cla, bad };
   });
   const gpart = await page.evaluate(() => {
-    const from = gc.messages.length;
+    const from = gc.messages.length, unread = (n) => gc.messages.slice(n);
     const m = { kind: 'human', name: 'Host', text: 'watch https://youtu.be/abcdefghijk', atts: [], videos: [{ ...ytLinks('https://youtu.be/abcdefghijk')[0], start: 60, end: 120 }] };
     gc.messages.push(m);
-    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, from), line = gLine(m);
+    const gem = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, unread(from)), line = gLine(m);
     m.videos[0].bad = true;
-    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, from);
+    const bad = gAttach({ id: 'x1', prov: 'gemini', model: 'gemini-helium' }, unread(from));
     gc.messages.pop();
     return { gem: gem.parts, extra: gem.extra[0], line, bad: bad.parts };
   });
