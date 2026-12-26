@@ -529,7 +529,7 @@ const shots = process.env.SHOTS;
   assert.equal(who(), 'acbd'.repeat(3) + 'j');
   assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch/i.test(x)), 'nothing of the switches reaches an AI while they are off');
   assert.match(lastOf(calls.at(-1)), /against the team that made it\. Count a dodged question against the team that dodged it, more than an honest admission\./);
-  assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\./);
+  assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\. These three lines always come first, even if the topic lists what the verdict must cover\.\nThen the verdict itself/);
   assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18 ·/);
   assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n/);
   // Set up: folded, this mode's switches only, fixed from the start until New chat
@@ -576,6 +576,10 @@ const shots = process.env.SHOTS;
       assert.equal(x[i + 1][2], `This is the cross-examination. ${by} of the ${s} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say in two or three sentences why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `);
       assert.match(lastOf(calls[5 + i]), new RegExp(`${by} \\(${s} team, asks\\): m\\w reply ${5 + i}`), 'the answer has just read the question');
     }
+    // the word guide gives way to the length in the job text, in these four turns only (v0.46.1)
+    calls.slice(4, 8).forEach((c) => assert.ok(lastOf(c).endsWith('Do not reply [pass].\n\nYour turn. Keep to the length asked for above.'), lastOf(c).slice(-200)));
+    calls.slice(8, 12).forEach((c) => assert.match(lastOf(c), /\n\nYour turn\. Aim for about 25 words\.$/));
+    calls.slice(0, 4).forEach((c) => assert.match(lastOf(c), /\n\nIt is your turn to speak\.$/));
     assert.match(lastOf(calls[4]), /\[System\] Cross-examination\. Each team asks/);
     calls.slice(8, 12).forEach((c) => assert.match(roleText(c), /answer it better\. If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that\. Then, if there is room,/));
     calls.slice(0, 8).forEach((c) => assert.doesNotMatch(roleText(c), /dodged your team's question/));
@@ -613,6 +617,12 @@ const shots = process.env.SHOTS;
   // a question that failed for the moment is not tried again, and its answer is skipped
   await debate({ cross: 'On', opens: 'AGAINST' }); reply = (b, t, i) => (i === 5 || i === 6 ? { error: 'provider_down', message: 'x' } : judge('WINNER: FOR\n' + SC(9, 5))(b)); await go();
   assert.equal(who(), 'acbd' + 'cb' + 'acbd' + 'j', 'neither question was asked, so nobody answers, and the side that opened still starts round 3');
+  // an AI whose first call is a question
+  await debate({ cross: 'On', opens: 'AGAINST' }); reply = (b, t, i) => (i === 2 ? { error: 'provider_down', message: 'x' } : judge('WINNER: FOR\n' + SC(9, 5))(b)); await go();
+  const firsts = calls.filter((c) => /length asked for above/.test(lastOf(c))); assert.equal(firsts.length, 4);
+  const begun = firsts.filter((c) => /^This is a group chat called/.test(lastOf(c)));
+  assert.equal(begun.length, 1); assert.equal(begun[0].model, 'mc');
+  assert.ok(lastOf(begun[0]).endsWith('\n\nIt is your turn to speak. Keep to the length asked for above.'));
   ok('Cross-examination: uneven teams, the Fact-checker, the call count, an AI that drops out and a question that failed');
 
   // Debaters know the scoring: every debater turn, in the same place, and not the judge

@@ -988,7 +988,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.46.0';
+const APP_VERSION = '0.46.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3327,7 +3327,7 @@ const G_VERDICT = () => {
     `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
     'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.',
     'Pick one winner. A draw is not allowed, unless the topic allows one. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST" ("WINNER: DRAW" for a draw that was allowed), because the page reads the result from it. ' +
-      'Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N/10, evidence N/10, honesty N/10" and "AGAINST: answers N/10, evidence N/10, honesty N/10". Answers: how directly the team answered the other team\'s strongest points and questions. Evidence: how well its claims are backed by what the topic gives. Honesty: whether it admitted what is unknown or against it, and invented or overstated nothing. The winning team must have the higher total.',
+      'Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N/10, evidence N/10, honesty N/10" and "AGAINST: answers N/10, evidence N/10, honesty N/10". Answers: how directly the team answered the other team\'s strongest points and questions. Evidence: how well its claims are backed by what the topic gives. Honesty: whether it admitted what is unknown or against it, and invented or overstated nothing. The winning team must have the higher total. These three lines always come first, even if the topic lists what the verdict must cover.',
     'Then the verdict itself, in plain text. If the topic says what it must cover, cover that and nothing else. If not, write about 200 words at most: the best argument of each team, the point that decided it, and what the losing team left unanswered.',
   ].join('\n');
 };
@@ -3363,6 +3363,8 @@ const G_VERDICT = () => {
 //                   default, is what the mode does without the switch; gSwitch(key) reads the setting
 //   before(r)       round r is about to start: what the mode puts in the transcript first
 //   part()          what this turn is within its job ("asks"), kept on the message and in its label
+//   ownLength()     whether this turn's job says how long the message must be, so the usual word guide is
+//                   left out of its last line
 //   retake()        whether a turn whose AI has just dropped out goes to its stand-in at once, instead of
 //                   being lost
 //   standIn(id)     who takes the turn of a member that is gone or sitting out; null: the turn is dropped
@@ -3405,7 +3407,7 @@ const G_BASE = {
   setRounds: (v) => { if (gMode().own) gs.roundsBy = { ...gs.roundsBy, [gs.mode]: v }; else gs.rounds = v; },
   since: () => (!gMode().own ? 0 : gs.mode in gc.from ? gc.from[gs.mode] : gc.endRound),
   size: () => gs.members.length, standIn: () => null,
-  switches: [], before: () => {}, part: () => '', retake: () => false,
+  switches: [], before: () => {}, part: () => '', ownLength: () => false, retake: () => false,
   ready: () => '', needs: () => '', fresh: () => gMode().own > 0 && !(gs.mode in gc.from), begin: () => {}, mayPass: () => true,
   // Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
   // goes on only to that total; once the total is reached, another full set.
@@ -3489,6 +3491,7 @@ const G_MODES = {
     ],
     before: (r) => { if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
     part: () => (gc.round === gCrossRound() && gc.turn < 4 ? ['asks', 'answers'][gc.turn % 2] : ''),
+    ownLength: () => !!gMode().part(),
     // An AI that drops out in the cross-examination leaves its question or answer to a team mate at
     // once; a question that was not asked needs no answer.
     retake: () => !!gMode().part(),
@@ -4285,6 +4288,7 @@ function gFinalLines() {
 // `unread` is what gUnread gave for this turn; `closer` is the closing call being made, if it is one.
 function gPrompt(member, rt, unread, closer = null) {
   const now = gSnapshot(member), pass = gMode().mayPass(member), fit = closer && closer.uncut ? (l) => l.map(gLine) : gCap, full = !closer && gMode().whole(member);
+  const own = !closer && gMode().ownLength() ? ' Keep to the length asked for above' : '';
   if (!rt.started) {
     const history = fit(unread);
     return [
@@ -4299,7 +4303,7 @@ function gPrompt(member, rt, unread, closer = null) {
       '',
       history.length ? 'Messages in the group so far:\n' + history.join('\n') : 'Nobody has said anything yet.',
       '',
-      ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), 'It is your turn to speak.']),
+      ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), 'It is your turn to speak.' + (own && own + '.')]),
     ].join('\n');
   }
   const k = rt.known || {};
@@ -4317,7 +4321,7 @@ function gPrompt(member, rt, unread, closer = null) {
     ...notes,
     fresh.length ? 'New messages since you last spoke:\n' + fresh.join('\n') : 'No new messages since you last spoke.',
     '',
-    ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), `Your turn.${full ? '' : ` Aim for about ${gWords()} words`}${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
+    ...(closer ? [...closer.lines(member), ...gRoleFirst(member)] : [...gRoleLines(member), `Your turn.${full ? '' : own || ` Aim for about ${gWords()} words`}${pass ? '; reply [pass] if you have nothing to say' : ''}.`]),
   ].join('\n');
 }
 // Gary's attachments go to each member once, with the turn in which it first sees them: photos
