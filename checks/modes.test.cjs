@@ -531,13 +531,13 @@ const shots = process.env.SHOTS;
   assert.match(lastOf(calls.at(-1)), /against the team that made it\. Count a dodged question against the team that dodged it, more than an honest admission\./);
   assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\. These three lines always come first, even if the topic lists what the verdict must cover\.\nThen the verdict itself/);
   assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18 ·/);
-  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Cross-examination question:\*\* Weakest claim\n- \*\*Test switch, Reply shape:\*\* Prose\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n/);
   // Set up: folded, this mode's switches only, fixed from the start until New chat
   await debate(null); await page.click('#gsetup-btn');
   assert.equal(await page.isVisible('#g-tests summary'), true); assert.equal(await page.$eval('#g-tests', (e) => e.open), false);
   await page.click('#g-tests summary');
   assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.parentNode.firstChild.textContent, [...x.options].map((o) => o.textContent).join('/'), x.value])),
-    [['Cross-examination', 'Off/On', 'Off'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss']]);
+    [['Cross-examination', 'Off/On', 'Off'], ['Cross-examination question', 'Weakest claim/Commit', 'Weakest claim'], ['Reply shape', 'Prose/Point first', 'Prose'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss']]);
   const sw = (k, v) => page.selectOption(`#g-tests-rows select[data-key="${k}"]`, v);
   await sw('cross', 'On'); await sw('opens', 'AGAINST');
   assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).switches), { debate: { cross: 'On', opens: 'AGAINST' } });
@@ -551,11 +551,11 @@ const shots = process.env.SHOTS;
   assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Test switch/);
   await page.selectOption('#gmode', 'debate'); assert.equal(await page.isVisible('#g-tests'), true);
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; }); reply = judge('WINNER: AGAINST\n' + SC(6, 8)); await go();
-  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), [true, true, true]);
+  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), Array(5).fill(true));
   assert.equal(who(), 'acbd' + 'cabd' + 'acbd' + 'j');
   await page.evaluate(() => { delete gs.switches; gSave(); });
   assert.match(await page.evaluate(() => gMarkdown()), /Cross-examination:\*\* On/, 'fixed until New chat, whatever Set up says');
-  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Off'], [false, 'Coin toss']]);
+  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Weakest claim'], [false, 'Prose'], [false, 'Off'], [false, 'Coin toss']]);
   // a setting that is not on the list is dropped
   await open({ mode: 'debate', members: duo(), switches: { debate: { cross: 'Maybe', opens: 'FOR', nope: 'On' }, open: { cross: 'On' } } });
   assert.deepEqual(await page.evaluate(() => gs.switches), { debate: { opens: 'FOR' } });
@@ -633,6 +633,102 @@ const shots = process.env.SHOTS;
   await debate({ scoring: 'On', cross: 'On', opens: 'FOR' }); await go(); assert.ok(calls.slice(0, 12).every((c) => roleText(c).includes(KNOW)));
   ok('Debaters know the scoring: one passage in every debater turn, nothing else');
 
+  // Reply shape, Point first, and Cross-examination question, Commit (v0.47.0)
+  const SHAPE = (w) => `Write for someone who skims. First line: ${w}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+  const WORDS = 'Use everyday words. Say what a fact is, not its number. ', GO = 'Go straight to the point:', KEEP = 'Keep to the length asked for above.';
+  const texts = async (x) => { await debate({ opens: 'AGAINST', ...x }); await go(); return calls.map(lastOf); };
+  const base13 = await texts({ cross: 'On' }), quiz = (i) => i >= 4 && i < 8, asking = (i) => i === 4 || i === 6;
+  const point = await texts({ cross: 'On', shape: 'Point first' });
+  base13.forEach((t, i) => {
+    if (i === 12) return assert.equal(point[i], t, 'the judge is told nothing of it');
+    let want = t.replace(GO, (asking(i) ? WORDS : SHAPE(quiz(i) ? 'your answer' : 'your one point')) + GO).replace('Then say in two or three sentences why your side', 'Then say why your side');
+    if (!quiz(i)) want = want.replace(/Your turn\. Aim for about 25 words\.$/, 'Your turn. ' + KEEP).replace(/It is your turn to speak\.$/, 'It is your turn to speak. ' + KEEP);
+    assert.equal(point[i], want, `call ${i + 1}`);
+  });
+  const both = await texts({ cross: 'On', shape: 'Point first', scoring: 'On' });
+  assert.ok(both[0].includes(SHAPE('your one point') + 'The judge scores each team out of 30') && both[4].includes(WORDS + 'The judge scores') && both[5].includes(SHAPE('your answer') + 'The judge scores'), 'just before the scoring text');
+  const commit = await texts({ cross: 'On', question: 'Commit' });
+  base13.forEach((t, i) => assert.equal(commit[i], !asking(i) ? t : t.replace(/one question\. Find the claim[\s\S]*?enough to answer\. /, 'one question that makes it commit: what it would do, choose or give up if something in the topic turned out one way or the other. Pick a question where any honest answer helps your side. Do not ask which fact shows something, and do not ask for proof that both teams know is missing. '), `call ${i + 1}`));
+  assert.deepEqual(await texts({ question: 'Commit' }), await texts({}), 'without a cross-examination it changes nothing');
+  // a reply in that shape keeps its lines, on the page, in the download and for the others; prose is one line as before
+  const shaped = 'Tea costs less.\n\n- It needs no machine.\n   - Leaves keep for a year.';
+  await debate({ shape: 'Point first', opens: 'AGAINST' }); reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: shaped }; await go();
+  assert.equal(await page.$eval('#glog .gmsg .gbub', (e) => e.textContent), 'Tea costs less.\n- It needs no machine.\n- Leaves keep for a year.');
+  assert.match(lastOf(calls[1]), /A \(AGAINST team\): Tea costs less\.\n- It needs no machine\.\n- Leaves/);
+  await debate({ opens: 'AGAINST' }); reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: shaped }; await go();
+  assert.equal(await page.$eval('#glog .gmsg .gbub', (e) => e.textContent), 'Tea costs less. - It needs no machine. - Leaves keep for a year.');
+  ok('Reply shape and Cross-examination question: only the asked-for words change, only in the turns meant, and a point-first reply keeps its lines');
+
+  // ---------- Guess the winner (v0.47.0) ----------
+  const LOW = 'WINNER: FOR\n' + SC(5, 9), leak = () => page.evaluate(() => /WINNER|WINS|team wins|lower total|answered every point|Hm, tea/i.test($('glog').textContent + $('gbar').textContent + $('gbar-what').title));
+  const ending = async (more = {}) => { await debate({ opens: 'AGAINST' }, duo(), more); reply = (b) => { const v = judge(LOW)(b); return v && { ...v, lines: [{ think: 'Hm, tea.' }] }; }; await go(); };
+  await debate(null); await page.click('#gsetup-btn'); assert.equal(await page.isChecked('#g-guess'), false, 'off by default');
+  await page.check('#g-guess'); assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).guess), true);
+  await ending(); const told = calls.map((c) => JSON.stringify(c.messages)); assert.equal(await leak(), true);
+  assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /You said/);
+  await ending({ guess: true }); assert.deepEqual(calls.map((c) => JSON.stringify(c.messages)), told, 'the AIs are not told');
+  assert.equal(await leak(), false, 'nothing on the page gives the verdict away');
+  assert.deepEqual(await page.$$eval('.gguess button', (b) => b.map((x) => x.textContent)), ['FOR', 'AGAINST', 'Show me']);
+  assert.match(await text('.gguess'), /^Who do you think won\?/); assert.match(await text('#gbar'), /The verdict is in\. Say who you think won to see it/);
+  let md0 = await page.evaluate(() => gMarkdown()); assert.match(md0, /WINNER: FOR/); assert.match(md0, /the lower total/); assert.doesNotMatch(md0, /You said/);
+  await shot('debate-guess');
+  await page.focus('.gguess [data-guess="against"]'); await page.keyboard.press('Enter');
+  assert.equal(await text('.gsaid-line'), 'You said AGAINST. The judge said FOR.'); assert.equal(await page.evaluate(() => document.activeElement.className), 'gsaid-line');
+  assert.deepEqual((await tags()).at(-1), ['J', "JUDGE'S VERDICT: FOR WINS"]); assert.match(await text('#gbar'), /Verdict: the FOR team wins, 15 to 27/); assert.match((await text('#glog')), /gave it the lower total/);
+  md0 = await page.evaluate(() => { printPdf = (n, h) => { window._pdf = h; }; gPdf(); return gMarkdown() + window._pdf; }); assert.equal(md0.split('You said AGAINST. The judge said FOR.').length, 3, 'in both downloads');
+  await shot('debate-guessed');
+  await ending({ guess: true }); await page.click('.gguess .link'); assert.equal(await page.locator('.gsaid-line').count(), 0); assert.equal(await leak(), true); assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /You said/);
+  await ending({ guess: true }); await page.click('#gsetup-btn'); await page.uncheck('#g-guess'); assert.equal(await leak(), true, 'unticking shows it');
+  await page.check('#g-guess'); assert.equal(await leak(), true, 'ticking later covers nothing that was shown');
+  await debate({ opens: 'AGAINST' }, duo(), { guess: true }); reply = judge('No idea.'); await go(); await page.click('[data-guess="for"]'); assert.equal(await text('.gsaid-line'), 'You said FOR. The judge named no winner.');
+  ok('Guess the winner: off by default; the verdict, its scores, its notes and the result line wait for a guess or Show me; no AI is told, and the downloads hold it all');
+
+  // ---------- Short view (v0.47.0) ----------
+  const firsts2 = await page.evaluate((l) => l.map((t) => gFirst(t)), [
+    'It costs US$3.49 a month, e.g. the basic plan, i.e. less than coffee. Then more.', 'See e.g. Qwen and Dr. Tan vs. Mr. Lim at approx. 5 mg. Next.', 'First line\nSecond. Third', 'No. The plan fails. More', 'It is No. 3 on the list! More', '1. Move the plant. 2. Wait.',
+    'He asked "why?" and left. Bye', '**Go now.** Then rest.', 'Is it so?" Yes.', 'We start at 9 a.m. Tomorrow we rest.', 'In the U.S. Senate it failed. So', 'Wait... then go. Stop', 'Pick option B. It is cheap.', 'v0.46.1 is out. Good', 'WINNER: FOR\nFOR: 1', 'no end at all', '茶便宜。咖啡贵。', 'Use tea, coffee, etc. Then stop.']);
+  assert.deepEqual(firsts2, ['It costs US$3.49 a month, e.g. the basic plan, i.e. less than coffee.', 'See e.g. Qwen and Dr. Tan vs. Mr. Lim at approx. 5 mg.', 'First line', 'No.', 'It is No. 3 on the list!', '1. Move the plant.',
+    'He asked "why?" and left.', '**Go now.**', 'Is it so?"', 'We start at 9 a.m.', 'In the U.S. Senate it failed.', 'Wait... then go.', 'Pick option B.', 'v0.46.1 is out.', 'WINNER: FOR', 'no end at all', '茶便宜。', 'Use tea, coffee, etc.']);
+  const seenText = (i) => page.$$eval('#glog .gmsg', (e, k) => e[k].querySelector('.gbub').innerText.replace(/\s+/g, ' ').trim(), i);
+  const full = 'It costs US$3.49, e.g. the basic plan. The rest follows. And more.';
+  for (const mode of ['open', 'critic', 'debate', 'premortem', 'jury', 'relay', 'interview', 'verify']) {
+    await open({ mode, rounds: 1, roundsBy: { debate: 1 }, members: duo() }); assert.equal(await text('#gview'), 'View: Full');
+    reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: full, lines: [{ think: 'Hm.' }] };
+    await page.fill('#input', 'Tea beats coffee. Full stop.'); await page.click('#send'); await settle();
+    const before = await page.evaluate(() => [$('glog').innerHTML, gMarkdown()]), sent = calls.length;
+    await page.click('#gview'); assert.equal(await text('#gview'), 'View: Short');
+    const n0 = await page.locator('#glog .gmsg').count(); assert.ok(n0 > 1, mode);
+    for (let i = 0; i < n0; i++) assert.match(await seenText(i), /^(It costs US\$3\.49, e\.g\. the basic plan\.|WINNER: FOR|NO CLEAR.*) More of \w+'s message$/, mode);
+    assert.equal(await page.locator('#glog .think:visible').count(), 0); assert.match(await text('#glog .gme .gbub'), /^Tea beats coffee\. Full stop\.$/, 'his own message stays whole');
+    assert.equal(await page.evaluate(() => gMarkdown()), before[1], 'Download chat holds the full text');
+    await page.click('#gview'); assert.equal(await page.evaluate(() => $('glog').innerHTML), before[0], 'Full is as it was'); assert.equal(calls.length, sent);
+  }
+  // open and close: a tap, the keyboard, and what a screen reader is told; also while a run goes on
+  await open({ rounds: 2, short: true, members: [AI('a', 'anthropic'), AI('b', 'gemini')] }); reply = () => ({ t: full, lines: [{ think: 'Hm.' }] });
+  await page.check('#gstep'); await go(); assert.equal(await text('#gview'), 'View: Short', 'it stays for the tab');
+  const bub = page.locator('#glog .gmsg .gbub').first(), btn = page.getByRole('button', { name: "More of A's message" });
+  assert.equal(await btn.getAttribute('aria-expanded'), 'false'); await bub.click({ position: { x: 20, y: 14 } });
+  assert.match(await seenText(0), /^It costs US\$3\.49, e\.g\. the basic plan\. The rest follows\. And more\. Less of A's message$/);
+  assert.equal(await page.locator('#glog .think:visible').count(), 1); await page.click('#glog .think summary'); assert.equal(await page.locator('#glog .gfold.open').count(), 1, 'the reasoning opens without closing the message');
+  assert.equal(await page.getByRole('button', { name: "Less of A's message" }).getAttribute('aria-expanded'), 'true');
+  await go(); assert.equal(await page.locator('#glog .gfold.open').count(), 1, 'a new reply comes in short and leaves the open one open'); assert.match(await seenText(1), /plan\. More/);
+  await bub.click({ position: { x: 20, y: 14 } }); assert.match(await seenText(0), /plan\. More/);
+  await page.focus('#glog .gmore'); await page.keyboard.press('Enter'); assert.equal(await page.locator('#glog .gfold.open').count(), 1); await page.keyboard.press('Space'); assert.equal(await page.locator('#glog .gfold.open').count(), 0);
+  await page.evaluate(() => getSelection().selectAllChildren(document.querySelector('#glog .gbub'))); await page.evaluate(() => document.querySelector('#glog .gbub').click()); assert.equal(await page.locator('#glog .gfold.open').count(), 0, 'selecting text opens nothing');
+  await page.click('#glog .gcopy'); await page.waitForTimeout(50); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full); assert.equal(await page.locator('#glog .gfold.open').count(), 0);
+  // one sentence and nothing else: nothing to open
+  await open({ rounds: 1, short: true, members: [AI('a', 'anthropic')] }); reply = () => ({ t: 'Just this.' }); await go(); assert.equal(await page.locator('.gmore').count(), 0);
+  // on a phone the button sits in the bar
+  for (const view of [{ width: 412, height: 860 }, { width: 360, height: 700 }]) {
+    await open({ mode: 'debate', roundsBy: { debate: 1 }, guess: true, members: duo() }, view); reply = (b) => judge(LOW)(b) || { t: full }; await page.fill('#input', 'Tea'); await page.click('#send'); await settle();
+    assert.equal(await page.evaluate(() => $('gview').parentNode.id), 'gbar'); await page.click('#gview'); assert.match(await seenText(0), /plan\. More/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await shot('short-phone-' + view.width);
+    await page.click('[data-guess="for"]'); assert.match(await seenText(-1 + await page.locator('#glog .gmsg').count()), /^WINNER: FOR More/);
+  }
+  await page.setViewportSize({ width: 1280, height: 860 }); await page.waitForFunction(() => $('gview').parentNode.id === 'grow2');
+  ok('Short view: first sentence or line of every AI reply in every mode, opened by a tap or the keyboard; Full, the prompts, Copy and the downloads are untouched');
+
+  await debate(null); await toss(false); await go();
   // the scores: totals from the lines in the form asked for, never guessed or corrected
   const scored = async (t) => { reply = judge(t); await page.click('#gbar-final'); await settle(); return [await page.evaluate(() => gMode().result()), (await lines()).at(-1)]; };
   let sc = await scored('WINNER: FOR\nFOR: answers 7/10, evidence 8/10, honesty 9/10');

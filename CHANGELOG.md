@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.47.0, 26/12/26 1718 hrs
+- Group chat, every mode: a View button, Full (as before) or Short (Gary, 26/12/26). In Short each AI reply shows its first sentence, or its first line if that ends sooner. A tap on it, or More, opens the rest with its reasoning and sources, and another tap closes it. It can be changed at any time, also during a run. Labels, system lines, tables and the result line stay as they are, the AIs are not told, and Copy and Download chat always hold the full text.
+- Debate team: a tick box in Set up, Guess the winner (off). When the verdict is in, the page first asks who you think won, FOR or AGAINST, then shows the verdict and the result line under "You said FOR. The judge said AGAINST." Show me opens it without a guess. The AIs are not told. Download chat holds the verdict in any case, and the guess if there is one.
+- Debate team, test switch Reply shape (Prose): Point first asks every debater for its point in one line, then two or three short lines that back it up. Those lines stay lines on the page, in Download chat and in what the other AIs read.
+- Debate team, test switch Cross-examination question (Weakest claim): Commit asks a question that makes the other team say what it would do, choose or give up.
+- With the defaults, what the AIs are sent is as in v0.46.1, and so is the judge's text whatever the switches say. No other mode's prompts changed. No ac-chat change.
+
 ## v0.46.1, 26/12/26 1500 hrs
 - Debate team: the four turns of a cross-examination end with "Keep to the length asked for above." instead of "Aim for about N words", which worked against the one to three sentences those turns ask for (Gary, 26/12/26).
 - Debate team: the judge is told that the winner line and the two score lines always come first, even if the topic lists what the verdict must cover.
