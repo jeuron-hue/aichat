@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.45.1, 26/12/26 1222 hrs
+- Jury: the AI that argues the other side must now also take the reason the jurors gave most often and answer it, or say that it can't (Gary, 26/12/26). Only that text changed: the votes, the minority step and who speaks are as before.
+- No other mode changed. No ac-chat change.
+
 ## v0.45.0, 26/12/26 0027 hrs
 - Jury: when every vote that could be read is for the same verdict, and there are at least two, the AI with the lowest confidence now argues the other side, in one more call (Gary, 26/12/26). It has read all the votes, their reasons and the tally. The tally stays as voted, and nobody speaks after it. When the votes differ, the minority explains, as before.
 - Jury: that message is labelled "for the other side; it voted ...", and the result line says who argued the other side. The result line now has a line of its own, the whole width on a phone.
