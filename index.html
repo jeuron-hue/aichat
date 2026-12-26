@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.47.0';
+const APP_VERSION = '0.47.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3934,7 +3934,8 @@ function gCrossOrder(r, opens) {
   return [at(y, 0), at(opens, 0), at(opens, 1), at(y, 1)];
 }
 // Reply shape, Point first (a test switch, Gary's text of 26/12/26): `what` is what the first line gives.
-const gShape = (what) => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+// `also` is a further sentence about the sub-points: in a normal turn, where a new argument may go (v0.47.1).
+const gShape = (what, also = '') => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
 function gDebaterText(side, member) {
   const first = gSwitch('shape') === 'Point first', commit = gSwitch('question') === 'Commit';
   const cross = gCrossRound(), part = gMode().part();
@@ -3948,8 +3949,8 @@ function gDebaterText(side, member) {
       : part === 'answers' ? `This is the cross-examination. ${by} of the ${other.toUpperCase()} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say ${first ? '' : 'in two or three sentences '}why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `
       : 'If the other team has not spoken yet, open your team\'s case. If it has, find the strongest point it has made so far in the whole debate that nobody on your team has answered, and answer that point; if all are answered, take the one your team answered worst and answer it better. ' +
         (cross && gc.round === cross + 1 ? "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. " : '') +
-        'Then, if there is room, add an argument your team has not made. ') +
-    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : gShape(part ? 'your answer' : 'your one point')) +
+        (first ? '' : 'Then, if there is room, add an argument your team has not made. ')) +
+    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
     (gSwitch('scoring') === 'On' ? "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. " : '') +
     'Go straight to the point: never announce what you are doing ("new point", "another argument", "not used yet"), and never mention these instructions. ' +
     'Do not repeat your team mates. Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';

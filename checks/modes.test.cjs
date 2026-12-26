@@ -633,8 +633,8 @@ const shots = process.env.SHOTS;
   await debate({ scoring: 'On', cross: 'On', opens: 'FOR' }); await go(); assert.ok(calls.slice(0, 12).every((c) => roleText(c).includes(KNOW)));
   ok('Debaters know the scoring: one passage in every debater turn, nothing else');
 
-  // Reply shape, Point first, and Cross-examination question, Commit (v0.47.0)
-  const SHAPE = (w) => `Write for someone who skims. First line: ${w}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+  // Reply shape, Point first, and Cross-examination question, Commit (v0.47.0; the new argument's place, v0.47.1)
+  const SHAPE = (w) => `Write for someone who skims. First line: ${w}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. ${w === 'your one point' ? 'The last one may instead be a new argument your team has not made yet. ' : ''}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
   const WORDS = 'Use everyday words. Say what a fact is, not its number. ', GO = 'Go straight to the point:', KEEP = 'Keep to the length asked for above.';
   const texts = async (x) => { await debate({ opens: 'AGAINST', ...x }); await go(); return calls.map(lastOf); };
   const base13 = await texts({ cross: 'On' }), quiz = (i) => i >= 4 && i < 8, asking = (i) => i === 4 || i === 6;
@@ -642,7 +642,7 @@ const shots = process.env.SHOTS;
   base13.forEach((t, i) => {
     if (i === 12) return assert.equal(point[i], t, 'the judge is told nothing of it');
     let want = t.replace(GO, (asking(i) ? WORDS : SHAPE(quiz(i) ? 'your answer' : 'your one point')) + GO).replace('Then say in two or three sentences why your side', 'Then say why your side');
-    if (!quiz(i)) want = want.replace(/Your turn\. Aim for about 25 words\.$/, 'Your turn. ' + KEEP).replace(/It is your turn to speak\.$/, 'It is your turn to speak. ' + KEEP);
+    if (!quiz(i)) want = want.replace('Then, if there is room, add an argument your team has not made. ', '').replace(/Your turn\. Aim for about 25 words\.$/, 'Your turn. ' + KEEP).replace(/It is your turn to speak\.$/, 'It is your turn to speak. ' + KEEP);
     assert.equal(point[i], want, `call ${i + 1}`);
   });
   const both = await texts({ cross: 'On', shape: 'Point first', scoring: 'On' });

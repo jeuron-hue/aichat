@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.47.1, 26/12/26 1834 hrs
+- Debate team, test switch Reply shape on Point first: a normal turn no longer says "Then, if there is room, add an argument your team has not made", which clashed with "your one point" and "Nothing else". Instead the last sub-point may be a new argument (Gary, 26/12/26).
+- With Prose nothing changed, and neither did the questions, the answers, the judge's text or any other mode. No ac-chat change.
+
 ## v0.47.0, 26/12/26 1718 hrs
 - Group chat, every mode: a View button, Full (as before) or Short (Gary, 26/12/26). In Short each AI reply shows its first sentence, or its first line if that ends sooner. A tap on it, or More, opens the rest with its reasoning and sources, and another tap closes it. It can be changed at any time, also during a run. Labels, system lines, tables and the result line stay as they are, the AIs are not told, and Copy and Download chat always hold the full text.
 - Debate team: a tick box in Set up, Guess the winner (off). When the verdict is in, the page first asks who you think won, FOR or AGAINST, then shows the verdict and the result line under "You said FOR. The judge said AGAINST." Show me opens it without a guess. The AIs are not told. Download chat holds the verdict in any case, and the guess if there is one.
