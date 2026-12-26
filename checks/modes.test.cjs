@@ -527,17 +527,17 @@ const shots = process.env.SHOTS;
   await debate(null); await toss(false); await go();
   const plain = calls.map((c) => JSON.stringify(c.messages)), plainTexts = calls.map(roleText);
   assert.equal(who(), 'acbd'.repeat(3) + 'j');
-  assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch/i.test(x)), 'nothing of the switches reaches an AI while they are off');
+  assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch|last round/i.test(x)), 'nothing of the switches reaches an AI while they are off');
   assert.match(lastOf(calls.at(-1)), /against the team that made it\. Count a dodged question against the team that dodged it, more than an honest admission\./);
   assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\. These three lines always come first, even if the topic lists what the verdict must cover\.\nThen the verdict itself/);
   assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18 ·/);
-  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Cross-examination question:\*\* Weakest claim\n- \*\*Test switch, Reply shape:\*\* Prose\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Cross-examination question:\*\* Weakest claim\n- \*\*Test switch, Reply shape:\*\* Prose\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n- \*\*Test switch, Last round:\*\* In turn\n/);
   // Set up: folded, this mode's switches only, fixed from the start until New chat
   await debate(null); await page.click('#gsetup-btn');
   assert.equal(await page.isVisible('#g-tests summary'), true); assert.equal(await page.$eval('#g-tests', (e) => e.open), false);
   await page.click('#g-tests summary');
   assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.parentNode.firstChild.textContent, [...x.options].map((o) => o.textContent).join('/'), x.value])),
-    [['Cross-examination', 'Off/On', 'Off'], ['Cross-examination question', 'Weakest claim/Commit', 'Weakest claim'], ['Reply shape', 'Prose/Point first', 'Prose'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss']]);
+    [['Cross-examination', 'Off/On', 'Off'], ['Cross-examination question', 'Weakest claim/Commit', 'Weakest claim'], ['Reply shape', 'Prose/Point first', 'Prose'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss'], ['Last round', 'In turn/Closed', 'In turn']]);
   const sw = (k, v) => page.selectOption(`#g-tests-rows select[data-key="${k}"]`, v);
   await sw('cross', 'On'); await sw('opens', 'AGAINST');
   assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).switches), { debate: { cross: 'On', opens: 'AGAINST' } });
@@ -551,11 +551,11 @@ const shots = process.env.SHOTS;
   assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Test switch/);
   await page.selectOption('#gmode', 'debate'); assert.equal(await page.isVisible('#g-tests'), true);
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; }); reply = judge('WINNER: AGAINST\n' + SC(6, 8)); await go();
-  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), Array(5).fill(true));
+  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), Array(6).fill(true));
   assert.equal(who(), 'acbd' + 'cabd' + 'acbd' + 'j');
   await page.evaluate(() => { delete gs.switches; gSave(); });
   assert.match(await page.evaluate(() => gMarkdown()), /Cross-examination:\*\* On/, 'fixed until New chat, whatever Set up says');
-  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Weakest claim'], [false, 'Prose'], [false, 'Off'], [false, 'Coin toss']]);
+  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Weakest claim'], [false, 'Prose'], [false, 'Off'], [false, 'Coin toss'], [false, 'In turn']]);
   // a setting that is not on the list is dropped
   await open({ mode: 'debate', members: duo(), switches: { debate: { cross: 'Maybe', opens: 'FOR', nope: 'On' }, open: { cross: 'On' } } });
   assert.deepEqual(await page.evaluate(() => gs.switches), { debate: { opens: 'FOR' } });
@@ -658,6 +658,48 @@ const shots = process.env.SHOTS;
   await debate({ opens: 'AGAINST' }); reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: shaped }; await go();
   assert.equal(await page.$eval('#glog .gmsg .gbub', (e) => e.textContent), 'Tea costs less. - It needs no machine. - Leaves keep for a year.');
   ok('Reply shape and Cross-examination question: only the asked-for words change, only in the turns meant, and a point-first reply keeps its lines');
+
+  // Last round, Closed (v0.48.0): in the round that ends a run a debater gets nothing the other team says in it
+  const SHUT = 'This is the last round, and it is closed: you do not see what the other team says in it, and they do not see what your team says. So do not guess at it. Make the message that should decide the debate for your team. ';
+  const TOLD = ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.';
+  const had = (i) => calls.map((_, k) => k + 1).filter((k) => new RegExp(`: m\\w reply ${k}(?!\\d)`).test(lastOf(calls[i]))); // which replies are in call i's new message
+  const unshut = (t) => t.replace('draw. ' + SHUT, 'draw. ').replace('more than an honest admission.' + TOLD, 'more than an honest admission.');
+  for (const x of [{ cross: 'On', question: 'Commit', shape: 'Point first', scoring: 'On' }, { opens: 'FOR' }]) {
+    const turn = await texts(x), order = who(), shut = await texts({ ...x, last: 'Closed' });
+    assert.equal(who(), order, 'the order and the number of calls stay');
+    shut.forEach((t, i) => {
+      if (i < 8) return assert.equal(t, turn[i], `call ${i + 1}`);
+      if (i === 12) { assert.ok(t.includes('more than an honest admission.' + TOLD + '\nPick one winner.')); return assert.equal(unshut(t), turn[i]); }
+      assert.ok(t.includes('never switch or call it a draw. ' + SHUT)); assert.equal(roleText(calls[i]).replace(SHUT, ''), turn[i].slice(turn[i].indexOf('Your role in this group: ')).split('\n\n')[0]);
+    });
+    assert.deepEqual([8, 9, 10, 11].map((i) => had(i).filter((k) => k > 8)), [[], [], [9], [10]], 'the team mate only');
+    const side = (i) => 'ab'.includes(calls[i].model[1]);
+    for (const i of [8, 9, 10, 11]) for (const j of [8, 9, 10, 11]) if (side(i) !== side(j)) assert.equal(allOf(calls[i]).includes(`reply ${j + 1}`), false, `reply ${j + 1} is nowhere in call ${i + 1}`);
+    assert.ok([9, 10, 11, 12].every((k) => had(12).includes(k)), 'the judge reads it all');
+  }
+  // more rounds: everybody gets what was held back, once, and the last of the new rounds is the closed one
+  await go(); assert.equal(who().slice(13).length, 13);
+  assert.equal(who().slice(8, 17), 'cadb' + 'j' + 'cadb'); assert.deepEqual([13, 14, 15, 16].map((i) => had(i).filter((k) => k > 8 && k < 13)), [[10, 11, 12], [9, 11, 12], [10, 12], [9, 11]]);
+  assert.deepEqual(calls.map((c, i) => [i, lastOf(c).includes(SHUT)]).filter(([, y]) => y).map(([i]) => i), [8, 9, 10, 11, 21, 22, 23, 24]);
+  // on the page: held back together with a line that says so, in a download too; Stop shows them
+  await debate({ last: 'Closed', opens: 'AGAINST' }); await page.evaluate(() => { $('gstep').checked = true; }); for (let i = 0; i < 10; i++) await go();
+  assert.equal(await page.locator('#glog .gmsg').count(), 8); assert.match(await text('#gwaiting'), /^The last round is closed\. In so far: 2 of 4 messages\./);
+  assert.match(await page.evaluate(() => gMarkdown()), /Not in this file:\*\* 2 replies already in/); await shot('debate-closed');
+  assert.equal(await page.evaluate(() => { gc.typing = 'b'; gRender(); const t = $('gbar').textContent; gc.typing = null; gRender(); return /B is (typing|finishing)/.test(t); }), true);
+  await go(); await go(); assert.equal(await page.locator('#glog .gmsg').count(), 12); assert.equal(await page.locator('#gwaiting').count(), 0);
+  await debate({ last: 'Closed', opens: 'AGAINST' }); await page.evaluate(() => { $('gstep').checked = true; }); for (let i = 0; i < 9; i++) await go();
+  await page.click('#gbar-end'); assert.equal(await page.locator('#glog .gmsg').count(), 9, 'Stop shows what is in'); await page.click('#gbar-final'); await settle(); assert.ok(lastOf(calls.at(-1)).includes(TOLD));
+  // stopped before the last round: no round was closed, so the judge is told of none
+  await debate({ last: 'Closed', opens: 'AGAINST' }); await page.evaluate(() => { $('gstepr').checked = true; }); await go(); await go(); await page.click('#gbar-end'); await page.click('#gbar-final'); await settle();
+  assert.equal(calls.length, 9); assert.ok(calls.every((c) => !/last round/i.test(allOf(c))));
+  // a run that ends on the cross-examination does not close it
+  await debate({ last: 'Closed', cross: 'On', opens: 'AGAINST' }); await page.evaluate(() => { $('gstepr').checked = true; }); await go(); await page.click('#gbar-end'); await page.evaluate(() => { $('gstepr').checked = false; });
+  await page.fill('#input', 'Think of price'); await page.click('#send'); await settle(); assert.equal(who(), 'acbd' + 'cabd' + 'j'); assert.ok(had(5).includes(5)); assert.ok(calls.every((c) => !/last round/i.test(allOf(c))));
+  // the Fact-checker reads the whole closed round, and is held back with it
+  await debate({ last: 'Closed', opens: 'AGAINST' }, six, { roundsBy: { debate: 1 } }); await go(); assert.equal(who(), 'acbdecfj');
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(had), [[], [], [1], [2], [1, 3], [4], [1, 2, 3, 4, 5, 6]]); assert.doesNotMatch(lastOf(calls[6]), /it is closed/);
+  await debate({ last: 'Closed' }); await page.click('#gsetup-btn'); assert.match(await text('#g-debate-note'), /The last round is closed: [\s\S]*The teams take strict turns\. The judge/);
+  ok('Last round, Closed: each team is blind to the other in the round that ends a run, the page shows it together, the judge and later rounds get it all, and nothing else changes');
 
   // ---------- Guess the winner (v0.47.0) ----------
   const LOW = 'WINNER: FOR\n' + SC(5, 9), leak = () => page.evaluate(() => /WINNER|WINS|team wins|lower total|answered every point|Hm, tea/i.test($('glog').textContent + $('gbar').textContent + $('gbar-what').title));
@@ -1164,6 +1206,8 @@ const shots = process.env.SHOTS;
   await page.evaluate(() => { $('glog').scrollTop = 1e6; }); await shot('verify-table');
   assert.ok(await page.$eval('.gchecks', (e) => e.scrollHeight - e.clientHeight < 2), 'the whole table shows, not a strip of it');
   await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => { $('glog').scrollTop = 1e6; }); await shot('verify-table-phone');
+  // the page settles a moment after the window is made narrow (run 08): wait for that, then measure
+  await page.waitForFunction(() => innerWidth === 390 && document.documentElement.scrollWidth <= innerWidth, null, { timeout: 5000 }).catch(() => {});
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a wide table scrolls inside its own box');
   assert.ok(await page.$eval('.gchecks', (e) => e.scrollWidth - e.clientWidth < 2), 'four checkers fit side by side on a phone'); assert.ok(await page.$eval('#gbar-what', (e) => e.clientWidth > 320), 'the result has the whole width'); await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => { window.__p = ''; printPdf = (n, h) => { window.__p = h; }; gPdf(); }); assert.match(await page.evaluate(() => window.__p), /<tr><th>7<\/th><td>Facts: no problem seen<br>Point: supported<\/td><td>Facts: not checked<br>Point: not checked<\/td>[\s\S]*C, after its last numbered line:<\/b>\nGeneral &lt;b&gt;remark/);

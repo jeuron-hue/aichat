@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.47.1';
+const APP_VERSION = '0.48.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3344,7 +3344,8 @@ const G_VERDICT = () => {
     'Verdict. The debate is over and you are its judge. The usual chat rules do not apply to this turn: no word limit from the group, and do not reply [pass].',
     `The topic's own instructions come first. Look for what the group notice, the topic or anything marked "${G_ADDED}" asks of the judge or the verdict: what to cover, how long, in what form, how to decide. Follow all of it. Where it differs from anything below, it wins, and what is below counts only where the topic says nothing.`,
     `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
-    'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.',
+    'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.' +
+      (d.closed === gc.endRound ? ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.' : ''),
     'Pick one winner. A draw is not allowed, unless the topic allows one. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST" ("WINNER: DRAW" for a draw that was allowed), because the page reads the result from it. ' +
       'Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N/10, evidence N/10, honesty N/10" and "AGAINST: answers N/10, evidence N/10, honesty N/10". Answers: how directly the team answered the other team\'s strongest points and questions. Evidence: how well its claims are backed by what the topic gives. Honesty: whether it admitted what is unknown or against it, and invented or overstated nothing. The winning team must have the higher total. These three lines always come first, even if the topic lists what the verdict must cover.',
     'Then the verdict itself, in plain text. If the topic says what it must cover, cover that and nothing else. If not, write about 200 words at most: the best argument of each team, the point that decided it, and what the losing team left unanswered.',
@@ -3510,8 +3511,18 @@ const G_MODES = {
       { key: 'shape', name: 'Reply shape', choices: ['Prose', 'Point first'], def: 'Prose' },
       { key: 'scoring', name: 'Debaters know the scoring', choices: ['Off', 'On'], def: 'Off' },
       { key: 'opens', name: 'Opens', choices: ['Coin toss', 'FOR', 'AGAINST'], def: 'Coin toss' },
+      { key: 'last', name: 'Last round', choices: ['In turn', 'Closed'], def: 'In turn' },
     ],
-    before: (r) => { if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
+    // Last round, Closed: gc.debate.closed is the round of the run that ends it, noted as it opens. A
+    // debater does not get what anyone outside its team says in it until it is over, and nor does the
+    // page. A cross-examination is never closed: its answers need the questions.
+    sees: (member, m) => {
+      const s = gSeats().get(member.id);
+      return !(gClosed() && ['for', 'against'].includes(s) && m.round >= gc.round && m.job && m.job !== s);
+    },
+    hides: (m) => gClosed() && !!m.job,
+    waits: (n) => `The last round is closed. In so far: ${n} of ${gc.order.length} messages. You see them together when the last one is in, or if you stop the run.`,
+    before: (r) => { if (r === gc.endRound && r !== gCrossRound() && gSwitch('last') === 'Closed') gc.debate.closed = r; if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
     part: () => (gc.round === gCrossRound() && gc.turn < 4 ? ['asks', 'answers'][gc.turn % 2] : ''),
     ownLength: (member) => !!gMode().part() || gMode().lines(member),
     // Point first asks for short lines, so they stay lines.
@@ -3926,6 +3937,8 @@ const gTopicText = (d) => (!d.topic || (d.where && d.topic.length > 500) ? `the 
 // The cross-examination (v0.46.0, a test switch): round 2 of a debate of 3 rounds or more is two questions
 // and two answers. gCrossRound is that round's number in this chat, or 0; it is fixed at the start.
 const gCrossRound = () => (gc.debate ? gc.debate.cross : gSwitch('cross') === 'On' && gMode().rounds() > 2 ? gMode().since() + 2 : 0);
+// Whether the round being run is a closed last round (v0.48.0, a test switch).
+const gClosed = () => !!gc.debate && gc.debate.closed === gc.round;
 // The team that did not open asks and the other answers, by their first speakers of round 1; then the
 // other way round, by their second speakers.
 function gCrossOrder(r, opens) {
@@ -3944,6 +3957,7 @@ function gDebaterText(side, member) {
   return `debater on the ${side.toUpperCase()} team. This is a debate between two teams on one topic: ${gTopicText(d)}. Your team says ${side === 'for' ? 'yes to it: argue that it is right' : 'no to it: argue that it is wrong'}. ` +
     `${names(side) ? `With you on the team: ${names(side)}. ` : ''}The ${other.toUpperCase()} team: ${names(other) || '(nobody left)'}.${gSeated('judge').length ? ` ${names('judge')} judges at the end.` : ''} ` +
     'Hold your side on every turn, whatever you think yourself, and never switch or call it a draw. ' +
+    (gClosed() ? 'This is the last round, and it is closed: you do not see what the other team says in it, and they do not see what your team says. So do not guess at it. Make the message that should decide the debate for your team. ' : '') +
     (part === 'asks' && commit ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question that makes it commit: what it would do, choose or give up if something in the topic turned out one way or the other. Pick a question where any honest answer helps your side. Do not ask which fact shows something, and do not ask for proof that both teams know is missing. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
       : part === 'asks' ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question. Find the claim its case depends on that has the least behind it, name that claim, and ask the question that team would least like to answer. It must be a question the topic gives enough to answer. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
       : part === 'answers' ? `This is the cross-examination. ${by} of the ${other.toUpperCase()} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say ${first ? '' : 'in two or three sentences '}why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `
@@ -5458,7 +5472,8 @@ function gRenderDebate() {
     gSwitch('shape') === 'Point first' ? 'Each debater gives its point in one line, then two or three short lines that back it up.' : '',
     gSwitch('scoring') === 'On' ? 'The debaters are told how the judge scores.' : '',
     !judge ? '' : own ? `${judge.name} judges, but ${own.name} on a team comes from the same maker. ${d ? '' : 'Add an AI from a maker nobody else here uses for a neutral judge.'}` : `${judge.name} judges, and its maker is on neither team.`,
-    'The teams take strict turns, so the side that does not open has the last word. The judge reads the whole debate and speaks once, at the end. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.'].filter(Boolean).join(' ');
+    gSwitch('last') === 'Closed' ? 'The last round is closed: neither team sees what the other says in it, and you see its messages together once it is over. If you add rounds, everyone reads them then, and the last of the added rounds is closed.' : '',
+    `The teams take strict turns${gSwitch('last') === 'Closed' ? '' : ', so the side that does not open has the last word'}. The judge reads the whole debate and speaks once, at the end. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.`].filter(Boolean).join(' ');
 }
 // Guess the winner: unticked, it uncovers a verdict that is waiting for a guess.
 $('g-guess').addEventListener('change', () => {
