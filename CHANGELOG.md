@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.46.1, 26/12/26 1500 hrs
+- Debate team: the four turns of a cross-examination end with "Keep to the length asked for above." instead of "Aim for about N words", which worked against the one to three sentences those turns ask for (Gary, 26/12/26).
+- Debate team: the judge is told that the winner line and the two score lines always come first, even if the topic lists what the verdict must cover.
+- No other text and no other mode changed. No ac-chat change.
+
 ## v0.46.0, 26/12/26 1434 hrs
 - Group chat: Set up has a folded part, Test switches, for ways to run a mode that Gary is trying out (Gary, 26/12/26). It shows the switches of the mode picked, and nothing for a mode that has none. They are fixed from the start of a run until New chat, Download chat lists them, and the AIs are not told about them. Only Debate team has any yet, and each default is how it worked before.
 - Debate team, switch Cross-examination (off): in a debate of 3 rounds or more, round 2 is two questions and two answers. The team that did not open asks first, and the team that opened starts round 3. Each of these replies is labelled "asks" or "answers". If an AI drops out in that round, a team mate takes its turn at once, and a question that could not be asked needs no answer.
