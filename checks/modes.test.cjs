@@ -514,6 +514,130 @@ const shots = process.env.SHOTS;
   assert.match(lastOf(calls.at(-5)), /Zanzibar: and now/); assert.match(allOf(calls.at(-5)), /a real person/);
   ok('Debate team: nobody is told a person is in the room; the message is a Topic card, later ones are added to it, and Open is as before');
 
+  // ---------- test switches (v0.46.0): Cross-examination, Debaters know the scoring, Opens ----------
+  const SC = (f, a) => `FOR: answers ${f}/10, evidence ${f}/10, honesty ${f}/10\nAGAINST: answers ${a}/10, evidence ${a}/10, honesty ${a}/10`;
+  const duo = () => [AI('a', 'anthropic', { side: 'against' }), AI('b', 'gemini', { side: 'against' }), AI('j', 'openai', { side: 'judge' }), AI('c', 'qwen', { side: 'for' }), AI('d', 'deepseek', { side: 'for' })];
+  const roleText = (b) => lastOf(b).slice(lastOf(b).indexOf('Your role in this group: ')).split('\n\n')[0];
+  const debate = async (switches, members = duo(), more = {}) => {
+    await open({ mode: 'debate', members, ...(switches ? { switches: { debate: switches } } : {}), ...more });
+    reply = judge('WINNER: AGAINST\n' + SC(6, 8)); await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; });
+  };
+  const HEAD = /^(Your role[\s\S]*?never switch or call it a draw\. )([\s\S]*?)(Go straight to the point:[\s\S]*)$/;
+  // all off, against the switches set to what the mode does anyway: nothing changes
+  await debate(null); await toss(false); await go();
+  const plain = calls.map((c) => JSON.stringify(c.messages)), plainTexts = calls.map(roleText);
+  assert.equal(who(), 'acbd'.repeat(3) + 'j');
+  assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch/i.test(x)), 'nothing of the switches reaches an AI while they are off');
+  assert.match(lastOf(calls.at(-1)), /against the team that made it\. Count a dodged question against the team that dodged it, more than an honest admission\./);
+  assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\./);
+  assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18 ·/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n/);
+  // Set up: folded, this mode's switches only, fixed from the start until New chat
+  await debate(null); await page.click('#gsetup-btn');
+  assert.equal(await page.isVisible('#g-tests summary'), true); assert.equal(await page.$eval('#g-tests', (e) => e.open), false);
+  await page.click('#g-tests summary');
+  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.parentNode.firstChild.textContent, [...x.options].map((o) => o.textContent).join('/'), x.value])),
+    [['Cross-examination', 'Off/On', 'Off'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss']]);
+  const sw = (k, v) => page.selectOption(`#g-tests-rows select[data-key="${k}"]`, v);
+  await sw('cross', 'On'); await sw('opens', 'AGAINST');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).switches), { debate: { cross: 'On', opens: 'AGAINST' } });
+  assert.match(await text('#g-debate-note'), /Round 2 is a cross-examination: each team asks the other one question and the other team answers it, 4 calls\./);
+  assert.match(await text('#g-draw-note'), /The AGAINST team opens, as set in Test switches\./);
+  await page.evaluate(() => { $('gsetup').scrollTop = $('g-tests').offsetTop - 70; }); await shot('debate-switches');
+  await page.fill('#g-rounds', '2'); await page.press('#g-rounds', 'Tab');
+  assert.match(await text('#g-debate-note'), /Cross-examination needs 3 rounds or more, so this debate has none\./);
+  await page.fill('#g-rounds', '3'); await page.press('#g-rounds', 'Tab');
+  await page.selectOption('#gmode', 'open'); assert.equal(await page.isHidden('#g-tests'), true);
+  assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Test switch/);
+  await page.selectOption('#gmode', 'debate'); assert.equal(await page.isVisible('#g-tests'), true);
+  await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; }); reply = judge('WINNER: AGAINST\n' + SC(6, 8)); await go();
+  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), [true, true, true]);
+  assert.equal(who(), 'acbd' + 'cabd' + 'acbd' + 'j');
+  await page.evaluate(() => { delete gs.switches; gSave(); });
+  assert.match(await page.evaluate(() => gMarkdown()), /Cross-examination:\*\* On/, 'fixed until New chat, whatever Set up says');
+  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Off'], [false, 'Coin toss']]);
+  // a setting that is not on the list is dropped
+  await open({ mode: 'debate', members: duo(), switches: { debate: { cross: 'Maybe', opens: 'FOR', nope: 'On' }, open: { cross: 'On' } } });
+  assert.deepEqual(await page.evaluate(() => gs.switches), { debate: { opens: 'FOR' } });
+  ok('Test switches: folded in Set up, for the mode picked, fixed until New chat, listed in Download chat, and with all of them off no AI is told anything');
+
+  // Cross-examination, either side opening
+  for (const [opens, order, asker] of [['AGAINST', 'acbd' + 'cabd' + 'acbd', 'FOR'], ['FOR', 'cadb' + 'acdb' + 'cadb', 'AGAINST']]) {
+    await debate({ cross: 'On', opens }); assert.match(await text('#gbar'), /3 rounds · up to 13 calls/); await go();
+    assert.equal(who(), order + 'j');
+    assert.equal((await lines())[0], `The ${opens} team speaks first.`);
+    assert.ok((await lines()).includes(`Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${asker} team asks first.`));
+    const T = (s) => (s === 'FOR' ? 'AGAINST' : 'FOR'), name = { a: 'A', b: 'B', c: 'C', d: 'D' }, x = calls.slice(4, 8).map((c) => roleText(c).match(HEAD));
+    const same = calls.slice(0, 4).map((c) => [c.model, roleText(c).match(HEAD)]);
+    x.forEach((m, i) => { const [, r1] = same.find(([k]) => k === calls[4 + i].model); assert.equal(m[1], r1[1]); assert.equal(m[3], r1[3], 'only the middle changes'); });
+    for (const [i, s] of [[0, asker], [2, T(asker)]]) {
+      assert.equal(x[i][2], `This is the cross-examination. Ask the ${T(s)} team one question. Find the claim its case depends on that has the least behind it, name that claim, and ask the question that team would least like to answer. It must be a question the topic gives enough to answer. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `);
+      const by = name[order[4 + i]];
+      assert.equal(x[i + 1][2], `This is the cross-examination. ${by} of the ${s} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say in two or three sentences why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `);
+      assert.match(lastOf(calls[5 + i]), new RegExp(`${by} \\(${s} team, asks\\): m\\w reply ${5 + i}`), 'the answer has just read the question');
+    }
+    assert.match(lastOf(calls[4]), /\[System\] Cross-examination\. Each team asks/);
+    calls.slice(8, 12).forEach((c) => assert.match(roleText(c), /answer it better\. If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that\. Then, if there is room,/));
+    calls.slice(0, 8).forEach((c) => assert.doesNotMatch(roleText(c), /dodged your team's question/));
+    assert.match(lastOf(calls.at(-1)), /\(AGAINST team, answers\): /);
+    assert.deepEqual((await tags()).slice(4, 6), [[name[order[4]], `${asker} TEAM, ASKS`], [name[order[5]], `${T(asker)} TEAM, ANSWERS`]]);
+    const d = await page.evaluate(() => gMarkdown());
+    assert.match(d, new RegExp(`${name[order[4]]} \\(${asker} team, asks\\):`)); assert.match(d, new RegExp(`Opened by:\\*\\* the ${opens} team, as set in Test switches`));
+    if (opens === 'AGAINST') await shot('debate-cross');
+  }
+  // round 1 is the same with and without it; 1 or 2 rounds have none; a further run has no second one
+  const first4 = async (x) => { await debate(x); await go(); return calls.slice(0, 4).map((c) => JSON.stringify(c.messages)); };
+  assert.deepEqual(await first4({ opens: 'AGAINST' }), await first4({ opens: 'AGAINST', cross: 'On' }));
+  assert.deepEqual((await first4({ opens: 'AGAINST' })).map((x) => x.replace('The AGAINST team speaks first.', 'Coin toss for the opening: the AGAINST team speaks first.')), plain.slice(0, 4));
+  for (const n of [1, 2]) { await debate({ cross: 'On', opens: 'AGAINST' }, duo(), { roundsBy: { debate: n } }); await go(); assert.equal(who(), 'acbd'.repeat(n) + 'j'); assert.equal(calls.some((c) => /ross-examination/.test(allOf(c))), false); }
+  await debate({ cross: 'On', opens: 'AGAINST' }); await go(); await go();
+  assert.equal(who().slice(13), 'acbd'.repeat(3) + 'j'); assert.equal((await lines()).filter((l) => /^Cross-exam/.test(l)).length, 1);
+  ok('Cross-examination: round 2 is ask, answer, ask, answer, with the right speakers, texts and labels for either opening side, and the side that opened starts round 3');
+
+  // teams of 3 and 2 with a Fact-checker: the others sit round 2 out, and the count goes by it, paused or not
+  const six = [AI('a', 'anthropic', { side: 'against' }), AI('b', 'gemini', { side: 'against' }), AI('e', 'grok', { side: 'against' }), AI('c', 'qwen', { side: 'for' }), AI('d', 'deepseek', { side: 'for' }), AI('j', 'openai', { side: 'judge' }), AI('f', 'gemini', { role: 'fact' })];
+  await debate({ cross: 'On', opens: 'AGAINST' }, six);
+  assert.match(await text('#gbar'), /up to 20 calls/); // 7 + 5 + 7 + the verdict
+  await page.evaluate(() => { $('gstepr').checked = true; }); await go(); assert.equal(who(), 'acbdecf');
+  await page.evaluate(() => { $('gstepr').checked = false; gRender(); }); assert.match(await text('#gbar'), /Resume: up to 13 calls/);
+  await page.evaluate(() => { $('gstepr').checked = true; }); await go(); assert.equal(who().slice(7), 'cabdf', 'E sits it out, the Fact-checker comes last');
+  await page.evaluate(() => { $('gstepr').checked = false; gRender(); }); assert.match(await text('#gbar'), /Resume: up to 8 calls/);
+  await go(); assert.equal(calls.length, 20); assert.equal(who().slice(12), 'adbcedfj', 'round 3 goes on as if round 2 had been no normal round');
+  // an AI that drops out: when it should answer, and when it should ask, a team mate takes the turn at once
+  const out = (id, at) => (b, t, i) => (b.model === 'm' + id && i >= at ? { error: 'no_credit' } : judge('WINNER: FOR\n' + SC(9, 5))(b));
+  await debate({ cross: 'On', opens: 'AGAINST' }); reply = out('a', 6); await go();
+  assert.equal(who(), 'acbd' + 'ca' + 'bbd' + 'bcbd' + 'j');
+  assert.match(roleText(calls[6]), /C of the FOR team has just asked your team a question/); assert.match(roleText(calls[7]), /Ask the FOR team one question/);
+  await debate({ cross: 'On', opens: 'AGAINST' }); reply = out('c', 5); await go();
+  assert.equal(who(), 'acbd' + 'cd' + 'abd' + 'adbd' + 'j'); assert.match(roleText(calls[6]), /D of the FOR team has just asked/);
+  // a question that failed for the moment is not tried again, and its answer is skipped
+  await debate({ cross: 'On', opens: 'AGAINST' }); reply = (b, t, i) => (i === 5 || i === 6 ? { error: 'provider_down', message: 'x' } : judge('WINNER: FOR\n' + SC(9, 5))(b)); await go();
+  assert.equal(who(), 'acbd' + 'cb' + 'acbd' + 'j', 'neither question was asked, so nobody answers, and the side that opened still starts round 3');
+  ok('Cross-examination: uneven teams, the Fact-checker, the call count, an AI that drops out and a question that failed');
+
+  // Debaters know the scoring: every debater turn, in the same place, and not the judge
+  const KNOW = "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. Go straight to the point:";
+  await debate({ scoring: 'On' }); await toss(false); await go();
+  assert.deepEqual(calls.map((c) => roleText(c).replace(KNOW, 'Go straight to the point:')), plainTexts); assert.ok(calls.slice(0, 12).every((c) => roleText(c).includes(KNOW)));
+  assert.equal(allOf(calls.at(-1)).includes('Play to win'), false);
+  await debate({ scoring: 'On', cross: 'On', opens: 'FOR' }); await go(); assert.ok(calls.slice(0, 12).every((c) => roleText(c).includes(KNOW)));
+  ok('Debaters know the scoring: one passage in every debater turn, nothing else');
+
+  // the scores: totals from the lines in the form asked for, never guessed or corrected
+  const scored = async (t) => { reply = judge(t); await page.click('#gbar-final'); await settle(); return [await page.evaluate(() => gMode().result()), (await lines()).at(-1)]; };
+  let sc = await scored('WINNER: FOR\nFOR: answers 7/10, evidence 8/10, honesty 9/10');
+  assert.equal(sc[0], 'Verdict: the FOR team wins, without totals: the AGAINST score line is missing or cannot be read'); assert.match(sc[1], /^The AGAINST score line is missing or cannot be read, so no totals are shown\.$/);
+  sc = await scored('WINNER: AGAINST\n' + SC(8, 7));
+  assert.equal(sc[0], 'Verdict: the AGAINST team wins, 21 to 24, although it has the lower total'); assert.match(sc[1], /^J named the AGAINST team the winner but gave it the lower total, 21 to 24\. Both are shown as given\.$/);
+  await shot('debate-lower-total');
+  assert.equal((await scored('**WINNER: FOR**\n**FOR:** answers 8/10, evidence 7.5/10, honesty 9/10\n- AGAINST: answers 5/10, evidence 6/10, honesty 7/10.'))[0], 'Verdict: the FOR team wins, 24.5 to 18');
+  assert.equal((await scored('WINNER: FOR\n' + SC(7, 7)))[0], 'Verdict: the FOR team wins, 21 to 21, although the totals are equal');
+  assert.equal((await scored('WINNER: DRAW\n' + SC(7, 7)))[0], 'Verdict: a draw, 21 to 21');
+  for (const bad of ['FOR: answers 11/10, evidence 8/10, honesty 9/10', 'FOR: 24/30', 'FOR: answers 8/10, evidence 8/10, honesty 8/10\nFOR: answers 9/10, evidence 8/10, honesty 8/10', 'FOR: answers eight, evidence 8/10, honesty 8/10'])
+    assert.match((await scored(`WINNER: FOR\n${bad}\nAGAINST: answers 5/10, evidence 5/10, honesty 5/10`))[0], /wins, without totals: the FOR score line/);
+  assert.match((await scored('WINNER: FOR'))[0], /without totals: both score lines are missing/);
+  ok('The verdict: both totals in the result line; a score line that is missing or unreadable, or a winner with the lower total, is said, not guessed');
+
   // the phone
   await open({ mode: 'debate', roundsBy: { debate: 1 }, members: five() }, { width: 390, height: 844 });
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; });

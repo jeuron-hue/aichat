@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.46.0, 26/12/26 1434 hrs
+- Group chat: Set up has a folded part, Test switches, for ways to run a mode that Gary is trying out (Gary, 26/12/26). It shows the switches of the mode picked, and nothing for a mode that has none. They are fixed from the start of a run until New chat, Download chat lists them, and the AIs are not told about them. Only Debate team has any yet, and each default is how it worked before.
+- Debate team, switch Cross-examination (off): in a debate of 3 rounds or more, round 2 is two questions and two answers. The team that did not open asks first, and the team that opened starts round 3. Each of these replies is labelled "asks" or "answers". If an AI drops out in that round, a team mate takes its turn at once, and a question that could not be asked needs no answer.
+- Debate team, switch Debaters know the scoring (off): every debater is told how the judge scores.
+- Debate team, switch Opens (Coin toss): FOR or AGAINST names the side that speaks first, instead of the toss.
+- Debate team, always: the judge scores each team out of 30 (answers, evidence, honesty), and counts a dodged question more than an honest admission. The result line shows both totals. A score line that is missing or unreadable, or a winner with the lower total, is said so, never guessed or corrected.
+- The call count adds up the rounds one by one, since a cross-examination can be shorter than the other rounds.
+- No other mode changed. No ac-chat change.
+
 ## v0.45.1, 26/12/26 1222 hrs
 - Jury: the AI that argues the other side must now also take the reason the jurors gave most often and answer it, or say that it can't (Gary, 26/12/26). Only that text changed: the votes, the minority step and who speaks are as before.
 - No other mode changed. No ac-chat change.
