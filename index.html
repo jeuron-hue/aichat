@@ -983,7 +983,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.45.0';
+const APP_VERSION = '0.45.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3907,11 +3907,11 @@ const G_JOBS = {
     return `juror, explaining your verdict. You voted "${mine}", and ${gc.jury.lead ? `the jury's answer is "${gc.jury.lead}"` : 'the jury has no single answer'}; the tally is above. Give your strongest reason for "${mine}" and the one thing the others may have missed. ` +
       'Do not change your verdict just because you were outvoted. If you now think you were wrong, say so and say what changed your mind. Do not invent facts. Do not reply [pass].';
   } },
-  // The other side of a jury that agrees (v0.45.0): Gary's text of 26/12/26.
+  // The other side of a jury that agrees (v0.45.0): Gary's text of 26/12/26; from v0.45.1 it answers the jury's main reason.
   otherside: { name: 'Other side', tag: (m) => `FOR THE OTHER SIDE; IT VOTED ${m.voted.toUpperCase()}`, chip: 'OTHER SIDE', mark: (m) => `for the other side; it voted ${m.voted}`, spoke: 'Was asked to argue a verdict that nobody voted for. The tally stays as voted', holds: 'Voted like everyone else, and now argues the other side', text: () => {
     const { lead, rest } = gc.jury;
     return `juror, speaking for the other side. All the votes went to "${lead}", yours too; the tally is above. Your vote was one of the least sure, so you now make the best honest case against it. Argue for ${rest.length > 1 ? `the strongest of these: ${rest.join(', ')}` : `"${rest[0]}"`}. ` +
-      'Give the strongest reason for it and the one thing the jury may have missed. Do not make the facts sound stronger than they are. Then end with one line that starts "This would be right if:" and says what would have to be true. If making this case has changed your mind, say so. Rules that the topic sets come first. Do not invent facts. Do not reply [pass].';
+      'Give the strongest reason for it. Then take the reason the jurors gave most often and answer it; if you can\'t, say so. Then name the one thing the jury may have missed. Do not make the facts sound stronger than they are. Then end with one line that starts "This would be right if:" and says what would have to be true. If making this case has changed your mind, say so. Rules that the topic sets come first. Do not invent facts. Do not reply [pass].';
   } },
   draft: { name: 'Drafter', is: 'the drafter', tag: 'DRAFT', chip: 'DRAFTS', mark: 'draft', spoke: 'The first step of the relay', holds: 'Drafts the text', text: (m) => gRelayText('draft', m) },
   improve: { name: 'Improver', is: 'an improver', tag: 'IMPROVED', chip: 'IMPROVES', mark: 'improved version', spoke: 'A middle step of the relay: it saw only the version before', holds: 'Improves the latest version', text: (m) => gRelayText('improve', m) },
