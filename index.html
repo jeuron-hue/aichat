@@ -438,6 +438,20 @@ body:not(.in) .modes{display:none}
 .gtyping i:nth-child(2){animation-delay:.2s} .gtyping i:nth-child(3){animation-delay:.4s}
 @keyframes gdot{0%,80%,100%{opacity:.35}40%{opacity:1}}
 @media (prefers-reduced-motion: reduce){.gtyping i{animation:none}}
+/* Short view (v0.47.0): the first sentence of each reply, the rest on a tap */
+.gview{height:32px;min-height:32px;padding:0 10px;font-size:13px;color:var(--ink-2);white-space:nowrap}.gview b{font-weight:600;color:var(--ink)}
+button.link{border:0;background:transparent;color:var(--accent);font-weight:600}
+.gfold .gbub{cursor:pointer}
+.gmore{display:inline-block;height:24px;min-height:24px;padding:0 4px;font-size:13px;line-height:24px}
+.gfold:not(.open) :is(.grest,.gsrc,.think){display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Guess the winner (v0.47.0) */
+.gguess{margin:6px 0 14px;padding:12px 14px;background:var(--bg);border:1px solid var(--line-strong);border-radius:10px}
+.gguess .q{margin:0 0 10px;font-size:15px;font-weight:600}
+.gguess .r{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.gguess .r button{min-height:44px;height:44px;min-width:104px;font-weight:600}.gguess .r button.link{min-width:0;font-size:13px}
+.gsaid{display:flex;flex-direction:column;gap:8px}.gsaid>.gmsg{width:100%}
+.gsaid-line{margin:0;font-size:15px;font-weight:600}
 /* status bar above the composer */
 .gbar{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:6px 8px 6px 12px;background:var(--row1);border:1px solid var(--line);border-radius:10px;min-height:44px}
 .gbar .dot{width:8px;height:8px;background:var(--ink-muted)}
@@ -589,6 +603,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .gbar-what:empty{display:none}
   .gstep{order:2;margin-left:0}
   .gbar button{height:36px;min-height:36px}
+  .gbar .gview{order:4;margin-left:auto}
   .gstep .lbl{display:none} .gstep .lbl-short{display:inline}
   body.scr-group .attach-btns button{width:44px;border:0}
   .usage{padding:var(--space-3) 12px}
@@ -649,6 +664,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   #gbar-round{margin-right:0}
   .gbar-what,.gstep{order:0} .gbar-what{flex:0 1 auto;white-space:nowrap} .gstep{margin-left:auto} .gstep + .gstep{margin-left:0}
   .gbar button{height:32px;min-height:32px}
+  .gbar .gview{order:0;margin-left:0}
   .usage,.ctx{flex:1;min-height:0;max-height:none;overflow-y:auto;border-bottom:0}
   .ctx textarea{flex:none;min-height:96px}
   #app:has(> :is(.usage,.ctx):not([hidden])) > :is(.row2,#log,#glog,.dock){display:none}
@@ -761,6 +777,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <span class="mono gcount" id="gcount"></span>
     <label class="gmode-wrap" id="gmode-wrap"><span class="gmode-lbl">Mode</span><select id="gmode" aria-label="Group chat mode"><option value="open">Open</option><option value="critic">Critic</option><option value="debate">Debate team</option><option value="premortem">Pre-mortem</option><option value="jury">Jury</option><option value="relay">Relay</option><option value="interview">Interview</option><option value="verify">Verify</option></select></label>
     <span class="mono gread" id="gread"></span>
+    <button type="button" class="gview" id="gview" title="Full shows every reply whole. Short shows the first sentence of each, and a tap opens the rest. Only this page changes: the AIs are not told, and Download chat always holds the full text.">View: <b>Full</b></button>
     <button type="button" class="solid gsetup-btn" id="gsetup-btn" aria-controls="gsetup" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lbl">Set up</span></button>
   </div>
   <section class="ctx" id="ctx" hidden aria-label="Instructions for the AIs">
@@ -927,6 +944,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <div class="gs-lbl">Seats</div>
       <div class="ds-rows" id="g-seats"></div>
       <p class="gs-note" id="g-debate-note"></p>
+      <label class="gs-check"><input type="checkbox" id="g-guess">Guess the winner</label>
+      <p class="gs-note">When the verdict is in, the page first asks who you think won, then shows it. The AIs are not told, and Download chat always holds the verdict.</p>
     </div>
     <details class="pmore" id="g-tests" hidden>
       <summary>Test switches</summary>
@@ -988,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.46.1';
+const APP_VERSION = '0.47.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3363,8 +3382,9 @@ const G_VERDICT = () => {
 //                   default, is what the mode does without the switch; gSwitch(key) reads the setting
 //   before(r)       round r is about to start: what the mode puts in the transcript first
 //   part()          what this turn is within its job ("asks"), kept on the message and in its label
-//   ownLength()     whether this turn's job says how long the message must be, so the usual word guide is
-//                   left out of its last line
+//   ownLength(member)   whether this turn's job says how long the message must be, so the usual word guide
+//                   is left out of its last line
+//   lines(member)   whether a normal reply keeps its line breaks, instead of being put on one line
 //   retake()        whether a turn whose AI has just dropped out goes to its stand-in at once, instead of
 //                   being lost
 //   standIn(id)     who takes the turn of a member that is gone or sitting out; null: the turn is dropped
@@ -3407,7 +3427,7 @@ const G_BASE = {
   setRounds: (v) => { if (gMode().own) gs.roundsBy = { ...gs.roundsBy, [gs.mode]: v }; else gs.rounds = v; },
   since: () => (!gMode().own ? 0 : gs.mode in gc.from ? gc.from[gs.mode] : gc.endRound),
   size: () => gs.members.length, standIn: () => null,
-  switches: [], before: () => {}, part: () => '', ownLength: () => false, retake: () => false,
+  switches: [], before: () => {}, part: () => '', ownLength: () => false, lines: () => false, retake: () => false,
   ready: () => '', needs: () => '', fresh: () => gMode().own > 0 && !(gs.mode in gc.from), begin: () => {}, mayPass: () => true,
   // Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
   // goes on only to that total; once the total is reached, another full set.
@@ -3486,12 +3506,16 @@ const G_MODES = {
     size: (r = 1) => gMode().order(r).length,
     switches: [
       { key: 'cross', name: 'Cross-examination', choices: ['Off', 'On'], def: 'Off' },
+      { key: 'question', name: 'Cross-examination question', choices: ['Weakest claim', 'Commit'], def: 'Weakest claim' },
+      { key: 'shape', name: 'Reply shape', choices: ['Prose', 'Point first'], def: 'Prose' },
       { key: 'scoring', name: 'Debaters know the scoring', choices: ['Off', 'On'], def: 'Off' },
       { key: 'opens', name: 'Opens', choices: ['Coin toss', 'FOR', 'AGAINST'], def: 'Coin toss' },
     ],
     before: (r) => { if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
     part: () => (gc.round === gCrossRound() && gc.turn < 4 ? ['asks', 'answers'][gc.turn % 2] : ''),
-    ownLength: () => !!gMode().part(),
+    ownLength: (member) => !!gMode().part() || gMode().lines(member),
+    // Point first asks for short lines, so they stay lines.
+    lines: (member) => gSwitch('shape') === 'Point first' && ['for', 'against'].includes(gSeats().get(member.id)),
     // An AI that drops out in the cross-examination leaves its question or answer to a team mate at
     // once; a question that was not asked needs no answer.
     retake: () => !!gMode().part(),
@@ -3533,7 +3557,7 @@ const G_MODES = {
     stuck: () => ['for', 'against'].some((s) => gSeated(s).every((m) => gc.skipped.has(m.id))), stuckText: 'A whole team is out of credit, failing or gone. Fix it, then Resume.',
     closers: () => gSeated('judge').map((member) => ({ key: 'verdict', member })),
     noCloser: () => 'No verdict: the debate has no judge now. Add an AI in Set up and it takes the seat.',
-    result: () => { const v = gc.messages.findLast((m) => m.final === 'verdict' && m.kind === 'ai'); return v && v.round === gc.endRound ? gVerdictText(v) : ''; },
+    result: () => { const v = gc.messages.findLast((m) => m.final === 'verdict' && m.kind === 'ai'); return !v || v.round !== gc.endRound ? '' : gCovered(v) ? 'The verdict is in. Say who you think won to see it' : gVerdictText(v); },
     key: () => 'debate:' + gs.members.map((m) => `${m.name}=${gSeats().get(m.id) || ''}`).join(';'),
     line: () => {
       const names = (s) => gSeated(s).map((m) => m.name).join(', ') || 'nobody';
@@ -3909,18 +3933,23 @@ function gCrossOrder(r, opens) {
   const y = gOther(opens);
   return [at(y, 0), at(opens, 0), at(opens, 1), at(y, 1)];
 }
+// Reply shape, Point first (a test switch, Gary's text of 26/12/26): `what` is what the first line gives.
+const gShape = (what) => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
 function gDebaterText(side, member) {
+  const first = gSwitch('shape') === 'Point first', commit = gSwitch('question') === 'Commit';
   const cross = gCrossRound(), part = gMode().part();
   const by = part === 'answers' ? (gc.messages.findLast((m) => m.part === 'asks' && m.kind === 'ai' && m.job === gOther(side)) || {}).name : '';
   const d = gc.debate, other = gOther(side), names = (s) => gSeated(s).filter((m) => m !== member).map((m) => m.name).join(', ');
   return `debater on the ${side.toUpperCase()} team. This is a debate between two teams on one topic: ${gTopicText(d)}. Your team says ${side === 'for' ? 'yes to it: argue that it is right' : 'no to it: argue that it is wrong'}. ` +
     `${names(side) ? `With you on the team: ${names(side)}. ` : ''}The ${other.toUpperCase()} team: ${names(other) || '(nobody left)'}.${gSeated('judge').length ? ` ${names('judge')} judges at the end.` : ''} ` +
     'Hold your side on every turn, whatever you think yourself, and never switch or call it a draw. ' +
-    (part === 'asks' ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question. Find the claim its case depends on that has the least behind it, name that claim, and ask the question that team would least like to answer. It must be a question the topic gives enough to answer. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
-      : part === 'answers' ? `This is the cross-examination. ${by} of the ${other.toUpperCase()} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say in two or three sentences why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `
+    (part === 'asks' && commit ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question that makes it commit: what it would do, choose or give up if something in the topic turned out one way or the other. Pick a question where any honest answer helps your side. Do not ask which fact shows something, and do not ask for proof that both teams know is missing. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
+      : part === 'asks' ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question. Find the claim its case depends on that has the least behind it, name that claim, and ask the question that team would least like to answer. It must be a question the topic gives enough to answer. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
+      : part === 'answers' ? `This is the cross-examination. ${by} of the ${other.toUpperCase()} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say ${first ? '' : 'in two or three sentences '}why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `
       : 'If the other team has not spoken yet, open your team\'s case. If it has, find the strongest point it has made so far in the whole debate that nobody on your team has answered, and answer that point; if all are answered, take the one your team answered worst and answer it better. ' +
         (cross && gc.round === cross + 1 ? "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. " : '') +
         'Then, if there is room, add an argument your team has not made. ') +
+    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : gShape(part ? 'your answer' : 'your one point')) +
     (gSwitch('scoring') === 'On' ? "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. " : '') +
     'Go straight to the point: never announce what you are doing ("new point", "another argument", "not used yet"), and never mention these instructions. ' +
     'Do not repeat your team mates. Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
@@ -3938,6 +3967,27 @@ function gReadScores(text) {
 }
 // The teams whose score line could not be read, as words; '' when both could.
 const gNoScore = (v) => { const out = ['for', 'against'].filter((s) => v.score[s] == null); return !out.length ? '' : out.length > 1 ? 'both score lines are missing or cannot be read' : `the ${out[0].toUpperCase()} score line is missing or cannot be read`; };
+// Guess the winner (v0.47.0, Gary 26/12/26; `guess` in Set up, off by default). A verdict that comes in
+// while it is on is covered on the page, with everything that gives it away, until he has guessed or
+// pressed Show me. m.guess: 'ask' while covered, then 'for', 'against' or 'none'. No AI is told, and a
+// download always holds the verdict, with the guess if there is one.
+const gCovered = (m) => !!m && m.guess === 'ask';
+const gGuessLine = (m) => (['for', 'against'].includes(m.guess) ? `You said ${m.guess.toUpperCase()}. The judge ${m.win === 'draw' ? 'called it a draw' : m.win ? `said ${m.win.toUpperCase()}` : 'named no winner'}.` : '');
+function gGuessEl(m) {
+  const d = document.createElement('div'); d.className = 'gguess'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Guess the winner');
+  d.innerHTML = '<p class="q">Who do you think won?</p><div class="r"><button type="button" data-guess="for">FOR</button><button type="button" data-guess="against">AGAINST</button><button type="button" class="link" data-guess="none">Show me</button></div>';
+  d.addEventListener('click', (ev) => { const b = ev.target.closest('[data-guess]'); if (b) gGuess(m, b.dataset.guess); });
+  return d;
+}
+function gGuess(m, say, go = true) {
+  if (!gCovered(m)) return;
+  m.guess = say;
+  const was = m.el; m.el = gMsgEl(m); was.replaceWith(m.el);
+  gRender();
+  if (!go) return;
+  m.el.scrollIntoView({ block: 'start' }); // the line on top first, however long the verdict
+  const to = m.el.querySelector('.gsaid-line') || m.el; to.tabIndex = -1; to.focus({ preventScroll: true });
+}
 // The verdict in one line, with both totals, the winner's first.
 function gVerdictText(v) {
   if (!v.win) return 'Verdict given, but no winner named';
@@ -4064,7 +4114,8 @@ const G_CLOSERS = {
     lines: () => gFinalLines(), room: () => Math.max(G_TOKENS, Math.ceil(gSource().length / 2) + 2000) },
   // The judge reads the whole debate (`uncut`). `after` finds the winner in its first lines; when it
   // names none, the transcript says so instead of guessing.
-  verdict: { label: "Judge's verdict", doing: 'is weighing the debate…', tag: "JUDGE'S VERDICT", mark: "judge's verdict", uncut: true,
+  // `covers`: Gary is asked for his guess before it shows (v0.47.0).
+  verdict: { label: "Judge's verdict", covers: () => gs.guess === true, doing: 'is weighing the debate…', tag: "JUDGE'S VERDICT", mark: "judge's verdict", uncut: true,
     spoke: 'The judge read the whole debate and picked the winner', does: 'judges the debate now (1 call)',
     cannot: () => { const s = ['for', 'against'].find((x) => !gc.messages.some((m) => m.kind === 'ai' && m.job === x)); return s ? `the ${s.toUpperCase()} team has said nothing yet` : ''; },
     after: (m) => {
@@ -4129,7 +4180,7 @@ function gSanitize(s) {
     humanName: str(s.humanName, '', 20) || 'Host', members,
     mode, critic: typeof s.critic === 'string' && /^[\w-]{1,40}$/.test(s.critic) ? s.critic : 'round',
     criticText: (str(s.criticText, '', 1000) || G_CRITIC) === G_CRITIC_V17 ? G_CRITIC : str(s.criticText, '', 1000) || G_CRITIC,
-    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '', ...(s.turnRoles === true ? { turnRoles: true } : {}),
+    callCap: num(s.callCap, G_CAP, 1, 500), rewrite: typeof s.rewrite === 'string' && /^[\w-]{1,40}$/.test(s.rewrite) ? s.rewrite : '', ...(s.turnRoles === true ? { turnRoles: true } : {}), ...(s.short === true ? { short: true } : {}), ...(s.guess === true ? { guess: true } : {}),
     ...(['teams', 'ais'].includes(s.draw) ? { draw: s.draw } : {}), ...(by.length ? { roundsBy: Object.fromEntries(by) } : {}), ...(set.length ? { switches: Object.fromEntries(set) } : {}) };
 }
 let gs = gSanitize((() => { try { return JSON.parse(store.get('group')); } catch { return null; } })() || G_DEFAULT);
@@ -4288,7 +4339,7 @@ function gFinalLines() {
 // `unread` is what gUnread gave for this turn; `closer` is the closing call being made, if it is one.
 function gPrompt(member, rt, unread, closer = null) {
   const now = gSnapshot(member), pass = gMode().mayPass(member), fit = closer && closer.uncut ? (l) => l.map(gLine) : gCap, full = !closer && gMode().whole(member);
-  const own = !closer && gMode().ownLength() ? ' Keep to the length asked for above' : '';
+  const own = !closer && gMode().ownLength(member) ? ' Keep to the length asked for above' : '';
   if (!rt.started) {
     const history = fit(unread);
     return [
@@ -4353,12 +4404,12 @@ function gAttach(member, unread) {
   }
   return { parts, extra, vids };
 }
-function gClean(raw, member) {
+function gClean(raw, member, lines = false) {
   let t = String(raw || '').trim();
   if (!t) return { pass: true };
   const hadPass = /\[\s*pass\s*\]/i.test(t);
   t = t.replace(/\[\s*pass\s*\]/gi, '').trim();
-  t = t.replace(/\s*\n+\s*/g, ' ');
+  t = t.replace(/\s*\n+\s*/g, lines ? '\n' : ' ');
   t = t.replace(new RegExp('^(?:' + member.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\s*[：:]\\s*'), '');
   for (const [a, b] of [['「', '」'], ['“', '”'], ['"', '"'], ['『', '』']]) if (t.startsWith(a) && t.endsWith(b) && t.length > 2) t = t.slice(a.length, -b.length).trim();
   if (!t || (hadPass && /^[\s\p{P}]*$/u.test(t))) return { pass: true };
@@ -4472,7 +4523,7 @@ async function gSpeak(member, closer = null) {
   rt.history.push({ role: 'user', content: prompt, human: kept.some((m) => m.kind === 'human'), own: kept.reduce((n, m) => n + gLine(m).length, 0) }, { role: 'assistant', content: String(r.text).trim() || (n ? `[${n === 1 ? 'an image' : n + ' images'}]` : '[pass]') });
   gTrim(rt.history);
   rt.started = true; rt.lastSeen = seenUpTo; rt.known = known; rt.held = held; rt.met = rt.met || gMode().person;
-  let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member);
+  let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member, gMode().lines(member));
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
   const read = closer ? {} : gMode().read(member, String(r.text));
   return { ...c, read: { ...read, ...(whole && !closer ? { whole: true } : {}), ...(keeps ? {} : { loose: true }) }, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
@@ -4602,10 +4653,10 @@ async function gClose(key, m) {
     const imgs = [];
     const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
     for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); }
-    msg = { kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others] };
+    msg = { kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others], ...(d.covers && d.covers() ? { guess: 'ask' } : {}) };
     const say = d.after ? d.after(msg) : '';
     gAdd(msg);
-    if (say) gAdd({ kind: 'system', text: say });
+    if (say) gAdd({ kind: 'system', text: say, on: msg });
   }
   if (msg) { msg.round = endRound; gRender(); }
   if (r.usage) { loadMonth(); gSpend(m.model, r.usage); }
@@ -4820,9 +4871,15 @@ function gChecksEl(m) {
   const all = document.createElement('div'); all.className = 'gverify'; all.append(d, box);
   return all;
 }
-function gMsgEl(m) {
+function gMsgEl(m, inner = false) {
   if (m.tally) return gTallyEl(m.tally);
   if (m.checks && m.checks.claims.length) return gChecksEl(m);
+  if (gCovered(m)) return gGuessEl(m);
+  if (gGuessLine(m) && !inner) {
+    const box = document.createElement('div'); box.className = 'gsaid'; box.innerHTML = '<p class="gsaid-line"></p>';
+    box.firstChild.textContent = gGuessLine(m); box.appendChild(gMsgEl(m, true));
+    return box;
+  }
   const d = document.createElement('div');
   if (m.kind === 'round') { d.className = 'gdiv'; d.dataset.round = m.round; return d; }
   if (m.kind === 'human') {
@@ -4867,6 +4924,7 @@ function gMsgEl(m) {
       const ex = document.createElement('div'); ex.className = 'extras';
       d.querySelector('.body').appendChild(ex); renderExtras(ex, m, true);
     }
+    if (gs.short) gFold(m, d);
     return d;
   }
   d.className = 'gpill' + (m.kind === 'error' ? ' err' : m.kind === 'system' ? ' sys' : '');
@@ -4882,6 +4940,77 @@ function gMsgEl(m) {
   }
   return d;
 }
+// ---------- Short view (v0.47.0, Gary 26/12/26) ----------
+// A reading aid on the page only: each AI reply shows its first sentence, or its first line if that ends
+// sooner, and a tap or its More button opens the rest. gs.short is the setting (Full by default), m.open a
+// reply he has opened. No AI is told, and Copy and Download chat always hold the full text.
+const G_ABBR = /(?:^|[\s(["'“‘])(?:e\.g|i\.e|(?:[A-Za-z]\.)+[A-Za-z]|cf|vs|approx|ca|fig|figs|eq|ref|refs|vol|dr|mr|mrs|ms|prof|st|inc|ltd|co|jr|sr|dept|est|resp|incl|excl|min|max|temp|al|no|nos|pp?)\.$/i;
+// Of these, the ones that may also end a sentence: they do when a capital letter follows.
+const G_ABBR_END = /(?:^|[\s(])(?:[ap]\.m|co|inc|ltd|est|incl|excl|min|max|temp|al|no|ref|refs|fig|figs|jr|sr)\.$/i;
+function gFirst(text) {
+  const t = String(text), at = t.search(/\S/), from = at < 0 ? 0 : at, nl = t.indexOf('\n', from), end = nl < 0 ? t.length : nl, one = t.slice(0, end);
+  // A number or a letter that opens a list item ("1.", "B)") ends nothing.
+  const item = one.slice(from).match(/^[*_"“]*(?:\d{1,3}|[A-Za-z])[.)](?=\s)/), re = /(?:[.!?…]+["'”’)\]*_]*(?=\s|$)|[。！？]["'”’」』）]*)/g;
+  re.lastIndex = from + (item ? item[0].length : 0);
+  for (let x; (x = re.exec(one));) {
+    const stop = x.index + x[0].length, next = (one.slice(stop).match(/^\s*["'“‘(\[*_]*(.)/u) || [])[1] || '', head = one.slice(from, x.index + 1);
+    if (/[a-z]/.test(next)) continue; // the sentence goes on: "e.g. the basic plan", 'He asked "why?" and left'
+    if (next && x[0][0] === '.' && G_ABBR.test(head) && !(G_ABBR_END.test(head) && /\p{Lu}/u.test(next))) continue;
+    return t.slice(0, stop);
+  }
+  return one;
+}
+function gFold(m, d) {
+  const text = gShownText(m), first = gFirst(text), rest = text.slice(first.length), bub = d.querySelector('.gbub');
+  const more = [...d.querySelectorAll('.gsrc, .think')]; // its sources and reasoning wait with the rest; images and notices stay
+  if (!rest.trim() && !more.length) return;
+  d.classList.add('gfold');
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'link gmore';
+  btn.innerHTML = '<span class="w"></span><span class="sr"></span>'; btn.lastChild.textContent = ` of ${m.name}'s message`;
+  if (text.trim()) {
+    const tail = document.createElement('span'); tail.className = 'grest'; tail.textContent = rest;
+    bub.textContent = first; bub.append(tail, ' ', btn);
+  } else d.querySelector('.ghead').appendChild(btn);
+  gOpen(m, d, !!m.open);
+}
+function gOpen(m, d, open) {
+  m.open = open; d.classList.toggle('open', open);
+  const b = d.querySelector('.gmore'); b.setAttribute('aria-expanded', String(open)); b.firstChild.textContent = open ? 'Less' : 'More';
+}
+// The reply of a message as it stands in the chat: a verdict with a guess has a line above it.
+const gReplyEl = (m) => (m.kind === 'ai' && m.el ? (m.el.matches('.gmsg') ? m.el : m.el.querySelector('.gmsg')) : null);
+function gSetShort(on) {
+  const box = $('glog'), top = box.getBoundingClientRect().top, near = gNear();
+  if (on) gs.short = true; else delete gs.short;
+  gSave();
+  // The message at the top of the screen stays where it is, and a screen reader is not read the whole chat.
+  const hold = [...box.children].find((e) => e.getBoundingClientRect().bottom > top + 1), was = hold && hold.getBoundingClientRect().top;
+  box.setAttribute('aria-live', 'off');
+  for (const m of gc.messages) {
+    const d = gReplyEl(m); delete m.open;
+    if (!d) continue;
+    if (on) { gFold(m, d); continue; }
+    if (!d.classList.contains('gfold')) continue;
+    d.querySelector('.gmore').remove(); d.classList.remove('gfold', 'open'); d.querySelector('.gbub').textContent = gShownText(m);
+  }
+  setTimeout(() => box.setAttribute('aria-live', 'polite'), 300);
+  if (near) gToBottom(); else if (hold) box.scrollTop += hold.getBoundingClientRect().top - was;
+  gRenderView();
+}
+function gRenderView() {
+  const b = $('gview'), to = PHONE.matches ? $('gbar') : $('grow2');
+  if (b.parentNode !== to) to.insertBefore(b, PHONE.matches ? null : $('gsetup-btn')); // on a phone row 2 is full
+  b.lastChild.textContent = gs.short ? 'Short' : 'Full';
+}
+$('gview').addEventListener('click', () => gSetShort(!gs.short));
+PHONE.addEventListener('change', () => gRenderView());
+$('glog').addEventListener('click', (ev) => {
+  const d = ev.target.closest('.gmsg.gfold'), btn = ev.target.closest('.gmore');
+  if (!d || (!btn && (ev.target.closest('a, button, summary, .think, .gsrc, .extras') || String(getSelection())))) return; // selecting text opens nothing
+  const m = gc.messages.find((x) => gReplyEl(x) === d);
+  gOpen(m, d, !m.open);
+  if (!m.open && d.getBoundingClientRect().top < $('glog').getBoundingClientRect().top) d.scrollIntoView({ block: 'start' });
+});
 function gRoundText(n) {
   let tin = 0, tout = 0, cost = 0, priced = false;
   for (const m of gc.messages) {
@@ -4908,7 +5037,7 @@ function gRender() {
   // and then each goes in at its own place.
   const wait = gc.messages.filter(gHidden).length;
   gc.messages.forEach((m, i) => {
-    if (m.el || gHidden(m)) return;
+    if (m.el || gHidden(m) || gCovered(m.on)) return;
     m.el = gMsgEl(m);
     box.insertBefore(m.el, (gc.messages.slice(i + 1).find((x) => x.el) || {}).el || [gWaiting, gTyping].find((x) => x.isConnected) || null);
   });
@@ -4922,7 +5051,7 @@ function gRender() {
     box.appendChild(gTyping);
   } else if (gTyping.isConnected) gTyping.remove();
   if (stick) gToBottom();
-  gRenderBar(); gRenderRow2(); gRenderTab(); renderNoticeBtn();
+  gRenderBar(); gRenderRow2(); gRenderView(); gRenderTab(); renderNoticeBtn();
   if (stick) gToBottom(); // the bar may have grown a line and covered the newest message
   if (screen === 'group') { renderUsage(); renderAttachWarn(); }
   if (gsOpen) { gRenderMembersHead(); gRenderModebox(); }
@@ -5299,7 +5428,7 @@ function gRenderDebate() {
   const d = gc.debate, seats = gSeats(), how = d ? d.drawn : gs.draw || '', draw = how === 'ais', toss = how === 'teams' && !d;
   const name = { for: toss ? 'Team 1' : 'For', against: toss ? 'Team 2' : 'Against', judge: 'Judge', fact: 'Fact-checker' };
   $('g-topic').disabled = $('g-draw').disabled = !!d;
-  $('g-draw').value = how;
+  $('g-draw').value = how; $('g-guess').checked = gs.guess === true;
   const opens = gSwitch('opens');
   $('g-draw-note').textContent = d ? (d.tossed ? `The ${d.opens.toUpperCase()} team won the toss to open.` : `The ${d.opens.toUpperCase()} team opens, as set in Test switches.`) : { '': 'Seats says who argues for and who against.', teams: 'Pick Team 1 and Team 2 in Seats. At the start one coin toss gives each whole team its side.',
     ais: 'At the start the AIs are shuffled into two new teams. Only the judge and the Fact-checker keep their seats.' }[how] + (opens === 'Coin toss' ? ' A separate toss picks the side that opens.' : ` The ${opens} team opens, as set in Test switches.`);
@@ -5324,10 +5453,17 @@ function gRenderDebate() {
   $('g-debate-note').textContent = [gMode().ready(),
     a !== b && Math.min(a, b) >= G_TEAM_MIN ? `The teams are ${draw && !d ? 'uneven' : `${a} against ${b}`}, so the smaller team's AIs speak more often to keep the turns even: ${gMode().size()} calls a round${asks ? ' outside the cross-examination' : ''}.` : '',
     asks ? `Round 2 is a cross-examination: each team asks the other one question and the other team answers it, ${gMode().size(gCrossRound())} calls${gSeated('fact').length ? ' with the Fact-checker' : ''}${Math.max(a, b) > 2 ? ', and the other debaters sit it out' : ''}. If an AI drops out in it, a team mate takes that turn at once, which is one more call.` : cross ? 'Cross-examination needs 3 rounds or more, so this debate has none.' : '',
+    gSwitch('question') === 'Commit' ? (asks ? 'Each question asks the other team to commit: what it would do, choose or give up.' : 'Cross-examination question changes nothing in this debate, because it has no cross-examination.') : '',
+    gSwitch('shape') === 'Point first' ? 'Each debater gives its point in one line, then two or three short lines that back it up.' : '',
     gSwitch('scoring') === 'On' ? 'The debaters are told how the judge scores.' : '',
     !judge ? '' : own ? `${judge.name} judges, but ${own.name} on a team comes from the same maker. ${d ? '' : 'Add an AI from a maker nobody else here uses for a neutral judge.'}` : `${judge.name} judges, and its maker is on neither team.`,
     'The teams take strict turns, so the side that does not open has the last word. The judge reads the whole debate and speaks once, at the end. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.'].filter(Boolean).join(' ');
 }
+// Guess the winner: unticked, it uncovers a verdict that is waiting for a guess.
+$('g-guess').addEventListener('change', () => {
+  if ($('g-guess').checked) gs.guess = true; else { delete gs.guess; for (const m of gc.messages.filter(gCovered)) gGuess(m, 'none', false); }
+  gSave();
+});
 // Test switches: those of the mode picked, greyed out once its first run has started.
 function gRenderTests() {
   const list = gSwitches(), box = $('g-tests-rows'), set = !!gc.tests[gs.mode];
@@ -5408,6 +5544,7 @@ function gMarkdown(now = new Date()) {
     const t = hm(new Date(m.ts));
     const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
+    if (gGuessLine(m)) lines.push(`*${gGuessLine(m)}*`, '');
     if (m.kind === 'ai' && (m.final || m.whole)) lines.push(`**${t} ${m.name}${m.final ? ` (${gCloserDef(m).mark})` : gMark(m)}:**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
     else if (m.kind === 'ai') lines.push(`**${t} ${m.name}${gMark(m)}:** ${[gShownText(m).replace(/\n/g, '  \n'), extra ? `_(${extra})_` : ''].filter(Boolean).join(' ')}`, '');
     else if (m.kind === 'human') lines.push(`**${t} ${m.name}:** ${m.text}${m.atts && m.atts.length ? ` _(attached: ${m.atts.map((a) => a.name).join(', ')})_` : ''}${partsLine(m.videos) ? ` _(${partsLine(m.videos)})_` : ''}`, '');
@@ -5449,6 +5586,7 @@ function gPdf() {
     }
     const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', gSrcNote(m, (x) => `${x.title} (${x.url})`), otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
+      if (gGuessLine(m)) out.push(`<div class="pill">${escHtml(gGuessLine(m))}</div>`);
       out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${escHtml(gMark(m))}${m.final ? ` (${escHtml(gCloserDef(m).mark)})` : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +
         printThink(m) + (m.text ? `<div class="text gtext">${escHtml(gShownText(m))}</div>` : '') + printFigs(m.imgs) + (nt ? `<div class="note">${escHtml(nt)}</div>` : '') + '</div>');
       continue;
