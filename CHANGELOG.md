@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.48.0, 26/12/26 2325 hrs
+- Debate team, test switch Last round (In turn): with Closed, the round that ends the debate is blind between the teams (Gary, 26/12/26). A debater gets everything up to the end of the round before and what its own team says in this one, not what the other team says. It is told so, and so is the judge, who reads everything and is asked not to count what such a round left unanswered.
+- On the page the messages of that round show together once it is over, or if you stop the run. Until then a line says how many are in, and Download chat says what it leaves out. The order and the number of calls stay the same.
+- If more rounds are added, everyone gets what was held back, and the last of the added rounds is the closed one. A cross-examination is never closed.
+- With In turn, what the AIs are sent is as in v0.47.1. No other mode changed. No ac-chat change.
+- Checks: the Verify table check on a phone waits until the page has settled before it measures.
+
 ## v0.47.1, 26/12/26 1834 hrs
 - Debate team, test switch Reply shape on Point first: a normal turn no longer says "Then, if there is room, add an argument your team has not made", which clashed with "your one point" and "Nothing else". Instead the last sub-point may be a new argument (Gary, 26/12/26).
 - With Prose nothing changed, and neither did the questions, the answers, the judge's text or any other mode. No ac-chat change.
