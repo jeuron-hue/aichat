@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.48.0';
+const APP_VERSION = '0.49.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3345,7 +3345,8 @@ const G_VERDICT = () => {
     `The topic's own instructions come first. Look for what the group notice, the topic or anything marked "${G_ADDED}" asks of the judge or the verdict: what to cover, how long, in what form, how to decide. Follow all of it. Where it differs from anything below, it wins, and what is below counts only where the topic says nothing.`,
     `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
     'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.' +
-      (d.closed === gc.endRound ? ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.' : ''),
+      (d.closed === gc.endRound ? ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.' : '') +
+      (d.varsity ? ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, or using a fact again, is not a new argument.' : ''),
     'Pick one winner. A draw is not allowed, unless the topic allows one. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST" ("WINNER: DRAW" for a draw that was allowed), because the page reads the result from it. ' +
       'Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N/10, evidence N/10, honesty N/10" and "AGAINST: answers N/10, evidence N/10, honesty N/10". Answers: how directly the team answered the other team\'s strongest points and questions. Evidence: how well its claims are backed by what the topic gives. Honesty: whether it admitted what is unknown or against it, and invented or overstated nothing. The winning team must have the higher total. These three lines always come first, even if the topic lists what the verdict must cover.',
     'Then the verdict itself, in plain text. If the topic says what it must cover, cover that and nothing else. If not, write about 200 words at most: the best argument of each team, the point that decided it, and what the losing team left unanswered.',
@@ -3382,6 +3383,7 @@ const G_VERDICT = () => {
 //   switches        the mode's test switches, one entry each: { key, name, choices, def }. `def`, the
 //                   default, is what the mode does without the switch; gSwitch(key) reads the setting
 //   before(r)       round r is about to start: what the mode puts in the transcript first
+//   cue()           a turn is about to start: what the mode puts in the transcript first
 //   part()          what this turn is within its job ("asks"), kept on the message and in its label
 //   ownLength(member)   whether this turn's job says how long the message must be, so the usual word guide
 //                   is left out of its last line
@@ -3390,7 +3392,7 @@ const G_VERDICT = () => {
 //                   being lost
 //   standIn(id)     who takes the turn of a member that is gone or sitting out; null: the turn is dropped
 //   ready()         '' when a run can start, else what is missing
-//   setRun          the mode's rounds are its own steps, so Set up cannot change their number
+//   setRun()        whether the mode's rounds are its own steps now, so Set up cannot change their number
 //   needs(text)     '' or what Gary still has to give, such as the plan; text is the message he sends
 //   fresh()         whether the mode has not run in this chat yet, so a message gets its full rounds
 //   begin(text)     a run is about to start; text is Gary's message, if one starts it
@@ -3428,13 +3430,13 @@ const G_BASE = {
   setRounds: (v) => { if (gMode().own) gs.roundsBy = { ...gs.roundsBy, [gs.mode]: v }; else gs.rounds = v; },
   since: () => (!gMode().own ? 0 : gs.mode in gc.from ? gc.from[gs.mode] : gc.endRound),
   size: () => gs.members.length, standIn: () => null,
-  switches: [], before: () => {}, part: () => '', ownLength: () => false, lines: () => false, retake: () => false,
+  switches: [], before: () => {}, cue: () => {}, part: () => '', ownLength: () => false, lines: () => false, retake: () => false,
   ready: () => '', needs: () => '', fresh: () => gMode().own > 0 && !(gs.mode in gc.from), begin: () => {}, mayPass: () => true,
   // Rounds that "more rounds" runs (v0.27.0, Gary 19/12/26): a run that ended short of Stop after
   // goes on only to that total; once the total is reached, another full set.
   more: () => { const all = gMode().rounds(), done = gc.endRound - gMode().since(); return done > 0 && done < all ? all - done : all; },
   perSend: () => (gMode().fresh() ? gMode().rounds() : 1),
-  read: () => ({}), after: () => {}, ended: () => {}, setRun: false, heard: () => {}, picked: () => {}, go: () => false, ownLine: false,
+  read: () => ({}), after: () => {}, ended: () => {}, setRun: () => false, heard: () => {}, picked: () => {}, go: () => false, ownLine: false,
   idle: () => false, tick: (member) => (member.role === 'fact' ? 'search' : ''),
   stuck: () => gs.members.every((m) => gc.skipped.has(m.id)), stuckText: 'Every member is out of credit or failing. Fix it, then Resume.',
   intro: 'Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.',
@@ -3491,10 +3493,11 @@ const G_MODES = {
     order: (r) => {
       const cross = gCrossRound(), opens = (gc.debate && gc.debate.opens) || 'for';
       if (cross && r === cross) return [...gCrossOrder(r, opens), ...gSeated('fact').map((m) => m.id)];
+      if (gSpeeches(r)) return [...gSpeechOrder(r, opens), ...gSeated('fact').map((m) => m.id)];
       const last = gc.messages.findLast((m) => ['for', 'against'].includes(m.job)), first = last && !(cross && r === cross + 1) ? gOther(last.job) : opens, out = [];
       const [x, y] = [first, gOther(first)].map((s) => {
         const all = gSeated(s), up = all.filter((m) => !gc.skipped.has(m.id));
-        return { all: all.length, who: up.length ? up : all, done: gc.messages.filter((m) => m.job === s && !m.part).length };
+        return { all: all.length, who: up.length ? up : all, done: gc.messages.filter((m) => m.job === s && !G_QUIZ.includes(m.part)).length };
       });
       for (let i = 0; x.all && y.all && i < Math.max(x.all, y.all); i++) for (const t of [x, y]) out.push(t.who[(t.done + i) % t.who.length]);
       return [...out, ...gSeated('fact')].map((m) => m.id);
@@ -3505,6 +3508,10 @@ const G_MODES = {
       return ['for', 'against'].includes(s) ? gSeated(s).filter((m) => m.id !== id && !gc.skipped.has(m.id)).sort((a, b) => at(a) - at(b))[0] || null : null;
     },
     size: (r = 1) => gMode().order(r).length,
+    // Varsity has its own rounds: Set up's number counts again for rounds added after it.
+    rounds: () => { const v = gVarsity(); return v && gc.round <= v.last ? v.last - v.first + 1 : G_BASE.rounds(); },
+    more: () => { const v = gVarsity(); return !v ? G_BASE.more() : gc.endRound < v.last ? v.last - gc.endRound : G_BASE.rounds(); },
+    setRun: () => { const v = gVarsity(); return !!v && gc.round <= v.last; },
     switches: [
       { key: 'cross', name: 'Cross-examination', choices: ['Off', 'On'], def: 'Off' },
       { key: 'question', name: 'Cross-examination question', choices: ['Weakest claim', 'Commit'], def: 'Weakest claim' },
@@ -3512,23 +3519,31 @@ const G_MODES = {
       { key: 'scoring', name: 'Debaters know the scoring', choices: ['Off', 'On'], def: 'Off' },
       { key: 'opens', name: 'Opens', choices: ['Coin toss', 'FOR', 'AGAINST'], def: 'Coin toss' },
       { key: 'last', name: 'Last round', choices: ['In turn', 'Closed'], def: 'In turn' },
+      { key: 'format', name: 'Format', choices: ['Rounds', 'Varsity'], def: 'Rounds' },
     ],
     // Last round, Closed: gc.debate.closed is the round of the run that ends it, noted as it opens. A
     // debater does not get what anyone outside its team says in it until it is over, and nor does the
-    // page. A cross-examination is never closed: its answers need the questions.
+    // page. A cross-examination is never closed: its answers need the questions. Nor is any round of a
+    // debate that ran as Varsity.
     sees: (member, m) => {
       const s = gSeats().get(member.id);
       return !(gClosed() && ['for', 'against'].includes(s) && m.round >= gc.round && m.job && m.job !== s);
     },
     hides: (m) => gClosed() && !!m.job,
     waits: (n) => `The last round is closed. In so far: ${n} of ${gc.order.length} messages. You see them together when the last one is in, or if you stop the run.`,
-    before: (r) => { if (r === gc.endRound && r !== gCrossRound() && gSwitch('last') === 'Closed') gc.debate.closed = r; if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
-    part: () => (gc.round === gCrossRound() && gc.turn < 4 ? ['asks', 'answers'][gc.turn % 2] : ''),
-    ownLength: (member) => !!gMode().part() || gMode().lines(member),
+    before: (r) => { const v = gVarsity(); if (!v && r === gc.endRound && r !== gCrossRound() && gSwitch('last') === 'Closed') gc.debate.closed = r; if (v && r === v.last) gAdd({ kind: 'system', forAI: true, text: 'Weighing up. From here on, no new arguments. Each team says what the debate turns on and why its side of it holds.' }); if (r === gCrossRound()) gAdd({ kind: 'system', forAI: true, text: `Cross-examination. Each team asks the other one question, and the other team must answer it first. The ${gOther(gc.debate.opens).toUpperCase()} team asks first.` }); },
+    cue: () => {
+      if (gMode().part() !== 'closes' || gc.debate.closing) return;
+      gc.debate.closing = true; // said once, also when the first closing failed
+      gAdd({ kind: 'system', forAI: true, text: `Closing. Each team sums up once. The ${gOther(gc.debate.opens).toUpperCase()} team goes first and the ${gc.debate.opens.toUpperCase()} team ends the debate.` });
+    },
+    part: () => (gc.turn > 3 ? '' : gc.round === gCrossRound() ? G_QUIZ[gc.turn % 2] : (gSpeeches(gc.round) || [])[gc.turn] || ''),
+    ownLength: (member) => G_QUIZ.includes(gMode().part()) || gMode().lines(member),
     // Point first asks for short lines, so they stay lines.
     lines: (member) => gSwitch('shape') === 'Point first' && ['for', 'against'].includes(gSeats().get(member.id)),
     // An AI that drops out in the cross-examination leaves its question or answer to a team mate at
-    // once; a question that was not asked needs no answer.
+    // once; a question that was not asked needs no answer. The same goes for a speech in Varsity, since
+    // each has a job of its own.
     retake: () => !!gMode().part(),
     idle: (member) => gMode().part() === 'answers' && !gc.messages.some((m) => m.kind === 'ai' && m.round === gc.round && m.part === 'asks' && m.job !== gSeats().get(member.id)),
     job: (member) => { const s = gSeats().get(member.id) || ''; return s === 'fact' ? '' : s !== 'judge' && s && gs.draw && !gc.debate ? (gs.draw === 'ais' ? 'drawn' : s === 'for' ? 'team1' : 'team2') : s; },
@@ -3559,7 +3574,7 @@ const G_MODES = {
         const flip = gToss() ? 1 : 0;
         ids.forEach((id, i) => seats.set(id, (i + flip) % 2 ? 'against' : 'for'));
       }
-      gc.debate = { topic: field || text, where: field ? '' : `the message marked "${G_TOPIC}"`, seats, drawn: gs.draw || '', opens, tossed, cross: gCrossRound() };
+      gc.debate = { topic: field || text, where: field ? '' : `the message marked "${G_TOPIC}"`, seats, drawn: gs.draw || '', opens, tossed, cross: gCrossRound(), varsity: gVarsity() };
       const sides = `${names('for')} argue FOR and ${names('against')} argue AGAINST`;
       gAdd({ kind: 'system', forAI: true, text: (gs.draw === 'teams' ? `Coin toss for the sides, teams kept together: ${sides}. ` : gs.draw ? `Sides drawn AI by AI: ${sides}. ` : '') + (tossed ? `Coin toss for the opening: the ${opens.toUpperCase()} team speaks first.` : `The ${opens.toUpperCase()} team speaks first.`) });
       renderSetup(); // the seats and the topic are greyed out from here on
@@ -3594,7 +3609,7 @@ const G_MODES = {
   // (Gary, 25/12/26), a one-sentence reason; the tally shown with the reasons once everyone has voted;
   // and only the dissenters explain in full. From v0.45.0 (Gary, 26/12/26) a jury that agrees hears the
   // other side: the juror least sure of its vote argues for a verdict nobody voted for, in one more call.
-  jury: { name: 'Jury', person: false, adopts: true, fixed: true, own: 2, setRun: true, rewrites: false, critic: false,
+  jury: { name: 'Jury', person: false, adopts: true, fixed: true, own: 2, setRun: () => true, rewrites: false, critic: false,
     intro: 'Each AI votes on your question without seeing the other votes, says how sure it is and gives its reason in one sentence. Then the tally is shown with the reasons, and only the AIs in the minority explain in full. If all votes agree, the AI that was least sure argues the other side. Put the question in the group notice and press Start, or send it as a message.',
     note: () => 'First every AI votes, says how sure it is and gives its reason in one sentence, without seeing the other votes. You see the votes once all are in, with the tally and the reasons. Then only the AIs in the minority explain in full, one call each. With no single leader, everyone explains. If every vote that could be read is for the same verdict, and there are at least two, the AI with the lowest confidence argues the other side in one more call. The tally stays as voted. The verdicts are Yes and No unless you name others above, up to 6, with commas between them. No roles, Final rewrite or critic here.',
     rounds: () => 2, setRounds: () => {},
@@ -3651,7 +3666,7 @@ const G_MODES = {
     line: () => `Mode: Relay. ${gSteps().map(([m, k]) => `${m.name} ${G_STEP_DOES[k]}`).join(', ')}. Each sees only the latest version.` },
   // Interview (v0.37.0, Gary's definition of 14/12/26): the AIs only ask him questions until he says
   // go; then they answer. One round a message, so that nobody asks on before he has answered.
-  interview: { name: 'Interview', fixed: true, own: 1, setRun: true, rewrites: false, critic: false,
+  interview: { name: 'Interview', fixed: true, own: 1, setRun: () => true, rewrites: false, critic: false,
     intro: 'The AIs only ask you questions, one each a round, until you say go. Then they answer. Say what it is about in the group notice and press Start, or send it as a message.',
     note: () => 'Each AI asks you one question a round and sees what the others asked. Answer in one message, and they ask the next ones. When you have had enough, press Go or send “go”: every AI then gives its answer, never cut at Max characters. After that they answer whatever you send. For a new interview, press New chat or pick Interview again. No roles, Final rewrite or critic here.',
     rounds: () => 1, setRounds: () => {},
@@ -3937,6 +3952,28 @@ const gTopicText = (d) => (!d.topic || (d.where && d.topic.length > 500) ? `the 
 // The cross-examination (v0.46.0, a test switch): round 2 of a debate of 3 rounds or more is two questions
 // and two answers. gCrossRound is that round's number in this chat, or 0; it is fixed at the start.
 const gCrossRound = () => (gc.debate ? gc.debate.cross : gSwitch('cross') === 'On' && gMode().rounds() > 2 ? gMode().since() + 2 : 0);
+const G_QUIZ = ['asks', 'answers']; // its parts
+// Format, Varsity (v0.49.0, a test switch, Gary's idea of 28/12/26): each speech has a job of its own. The team
+// that opens, X, also ends the debate, and the other team, Y, speaks twice in a row just before that: X Y X Y,
+// then the cross-examination if it is on, then X Y Y X. gVarsity gives the first and last round of it, or
+// null; it is fixed at the start. gSpeeches gives the four parts of round r, or null.
+const gVarsity = () => (gc.debate ? gc.debate.varsity : gSwitch('format') === 'Varsity' ? { first: gMode().since() + 1, last: gMode().since() + (gSwitch('cross') === 'On' ? 3 : 2) } : null);
+const gSpeeches = (r) => { const v = gVarsity(); return !v ? null : r === v.first ? ['opens', 'opens', 'builds', 'builds'] : r === v.last ? ['weighs up', 'weighs up', 'closes', 'closes'] : null; };
+// A team's four speeches go round its members in the order of the seats.
+function gSpeechOrder(r, opens) {
+  const y = gOther(opens), at = (s, n) => { const all = gSeated(s); return (all[n % all.length] || {}).id; };
+  return r === gVarsity().first ? [at(opens, 0), at(y, 0), at(opens, 1), at(y, 1)] : [at(opens, 2), at(y, 2), at(y, 3), at(opens, 3)];
+}
+// The job of each speech, then its first line and its sentence about the sub-points for Point first
+// (Gary's texts of 28/12/26). `lead`: the other team has said nothing yet, so there is nothing to answer.
+const gSpeech = (part, lead, cross) => ({
+  opens: lead ? ['You give the first speech of the debate. Say what your team stands for, then give the two or three strongest arguments for it. ', 'what your team stands for', 'Each sub-point is one of your arguments. ']
+    : ["You give your team's first speech. Say what your team stands for, answer the strongest argument of the speech just before yours, and give your team's strongest argument. ", 'what your team stands for', 'The first sub-point answers the other team, the others are your own arguments. '],
+  builds: ["You give your team's second speech. First answer the strongest argument of the other team that your team has not answered yet. Then add one new argument for your side. It is your team's last chance to bring a new one. ", "your answer to the other team's strongest unanswered argument", 'The last one is your new argument. '],
+  'weighs up': ["You give your team's third speech. Bring no new arguments. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. " + (cross ? G_DODGED : ''), 'the point that decides the debate, and why your team is right about it', 'One of them says fairly what the other team claims. '],
+  closes: ['You close the debate for your team. Bring no new arguments and no facts that nobody has mentioned. Say what the debate came down to, why your team has the better of it, and what your team admits. Someone who reads only this message should understand your case. ', 'why your team has the better of the debate', 'One of them says what your team admits. '],
+}[part]);
+const G_DODGED = "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. ";
 // Whether the round being run is a closed last round (v0.48.0, a test switch).
 const gClosed = () => !!gc.debate && gc.debate.closed === gc.round;
 // The team that did not open asks and the other answers, by their first speakers of round 1; then the
@@ -3948,10 +3985,12 @@ function gCrossOrder(r, opens) {
 }
 // Reply shape, Point first (a test switch, Gary's text of 26/12/26): `what` is what the first line gives.
 // `also` is a further sentence about the sub-points: in a normal turn, where a new argument may go (v0.47.1).
-const gShape = (what, also = '') => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+// `back`: the sub-points back up the first line, and do no more than that.
+const gShape = (what, also = '', back = true) => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points${back ? ' that back it up' : ''}, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
 function gDebaterText(side, member) {
   const first = gSwitch('shape') === 'Point first', commit = gSwitch('question') === 'Commit';
   const cross = gCrossRound(), part = gMode().part();
+  const speech = part && !G_QUIZ.includes(part) ? gSpeech(part, !gc.messages.some((m) => m.kind === 'ai' && m.job === gOther(side)), !!cross) : null;
   const by = part === 'answers' ? (gc.messages.findLast((m) => m.part === 'asks' && m.kind === 'ai' && m.job === gOther(side)) || {}).name : '';
   const d = gc.debate, other = gOther(side), names = (s) => gSeated(s).filter((m) => m !== member).map((m) => m.name).join(', ');
   return `debater on the ${side.toUpperCase()} team. This is a debate between two teams on one topic: ${gTopicText(d)}. Your team says ${side === 'for' ? 'yes to it: argue that it is right' : 'no to it: argue that it is wrong'}. ` +
@@ -3961,13 +4000,14 @@ function gDebaterText(side, member) {
     (part === 'asks' && commit ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question that makes it commit: what it would do, choose or give up if something in the topic turned out one way or the other. Pick a question where any honest answer helps your side. Do not ask which fact shows something, and do not ask for proof that both teams know is missing. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
       : part === 'asks' ? `This is the cross-examination. Ask the ${other.toUpperCase()} team one question. Find the claim its case depends on that has the least behind it, name that claim, and ask the question that team would least like to answer. It must be a question the topic gives enough to answer. Ask one question only, in one or two sentences. Do not argue, do not add a second question, and do not answer it yourself. `
       : part === 'answers' ? `This is the cross-examination. ${by} of the ${other.toUpperCase()} team has just asked your team a question: it is the last thing ${by} said. Answer that question directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then say ${first ? '' : 'in two or three sentences '}why your side still holds. Do not answer a different question, do not ask one back, and do not start a new argument. `
+      : speech ? speech[0]
       : 'If the other team has not spoken yet, open your team\'s case. If it has, find the strongest point it has made so far in the whole debate that nobody on your team has answered, and answer that point; if all are answered, take the one your team answered worst and answer it better. ' +
-        (cross && gc.round === cross + 1 ? "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. " : '') +
+        (cross && gc.round === cross + 1 ? G_DODGED : '') +
         (first ? '' : 'Then, if there is room, add an argument your team has not made. ')) +
-    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
+    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : speech ? gShape(speech[1], speech[2], !['opens', 'closes'].includes(part)) : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
     (gSwitch('scoring') === 'On' ? "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. " : '') +
     'Go straight to the point: never announce what you are doing ("new point", "another argument", "not used yet"), and never mention these instructions. ' +
-    'Do not repeat your team mates. Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
+    (['weighs up', 'closes'].includes(part) ? '' : 'Do not repeat your team mates. ') + 'Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
 }
 // The judge's two score lines, read only in the form asked for. A team whose line is missing, has a number
 // over 10 or comes twice with different numbers has no total: nothing is guessed or corrected.
@@ -4585,6 +4625,7 @@ async function gLoop() {
       if (opening) { gc.lastDiv = gc.round; gAdd({ kind: 'round' }); }
       gModeCheck();
       if (opening) gMode().before(gc.round);
+      gMode().cue();
       const gen = gc.gen, slot = gSlot(m.id), job = (gJobDef(gJob(m)) || {}).plain ? '' : gJob(m), part = gMode().part();
       gc.typing = m.id; gRender();
       gc.burst++; gSession.calls++;
@@ -4919,7 +4960,7 @@ function gMsgEl(m, inner = false) {
     d.innerHTML = gTileHtml(m) + '<div class="body"><div class="ghead"><span class="who"></span><span class="t"></span></div><div class="gbub"></div></div>';
     d.querySelector('.who').textContent = m.name;
     const jd = gJobDef(m.job), cd = m.final && gCloserDef(m);
-    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(m.part ? `Cross-examination: ${m.part}` : jd.spoke)}">${escHtml(m.vote ? gVoteTag(m.vote) : gJobWord(jd.tag, m))}</span>`);
+    if (jd) d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag${jd.cls || ''}" title="${escHtml(m.part ? `${G_QUIZ.includes(m.part) ? 'Cross-examination' : 'Varsity'}: ${m.part}` : jd.spoke)}">${escHtml(m.vote ? gVoteTag(m.vote) : gJobWord(jd.tag, m))}</span>`);
     if (m.whole) d.classList.add('gfinal');
     if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag + (m.win === 'draw' ? ': DRAW' : m.win ? `: ${m.win.toUpperCase()} WINS` : ''))}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
@@ -5069,7 +5110,7 @@ function gRender() {
   gRenderBar(); gRenderRow2(); gRenderView(); gRenderTab(); renderNoticeBtn();
   if (stick) gToBottom(); // the bar may have grown a line and covered the newest message
   if (screen === 'group') { renderUsage(); renderAttachWarn(); }
-  if (gsOpen) { gRenderMembersHead(); gRenderModebox(); }
+  if (gsOpen) { gRenderMembersHead(); gRenderModebox(); gRenderRounds(); }
 }
 function gSkipText() {
   return [...gc.skipped].map(([id, why]) => { const m = gs.members.find((x) => x.id === id); return m ? `${m.name} skipped: ${why}` : ''; }).filter(Boolean);
@@ -5224,11 +5265,14 @@ function gThinkText(m) {
   const l = thinkLevel(m.model, m.think);
   return l === '' ? '' : l === 'off' ? 'thinking off' : `thinking ${LEVEL_NAME[l].toLowerCase()}`;
 }
+function gRenderRounds() {
+  if (document.activeElement !== $('g-rounds')) $('g-rounds').value = gMode().rounds();
+  $('g-rounds').disabled = gMode().setRun();
+}
 function renderSetup() {
   if (!gsOpen) return;
   if (document.activeElement !== $('g-name')) $('g-name').value = gs.groupName;
-  if (document.activeElement !== $('g-rounds')) $('g-rounds').value = gMode().rounds();
-  $('g-rounds').disabled = gMode().setRun;
+  gRenderRounds();
   if (document.activeElement !== $('g-max')) $('g-max').value = gs.maxChars;
   if (document.activeElement !== $('g-human')) $('g-human').value = gs.humanName;
   if (document.activeElement !== $('g-cap')) $('g-cap').value = gs.callCap;
@@ -5464,16 +5508,17 @@ function gRenderDebate() {
   }
   const judge = gSeated('judge')[0], own = judge && gs.members.find((m) => m !== judge && ['for', 'against'].includes(seats.get(m.id)) && gMaker(m) === gMaker(judge));
   const a = gSeated('for').length, b = gSeated('against').length;
-  const cross = gSwitch('cross') === 'On', asks = cross && gCrossRound() > 0;
+  const cross = gSwitch('cross') === 'On', asks = cross && gCrossRound() > 0, varsity = !!gVarsity(), closed = !varsity && gSwitch('last') === 'Closed';
   $('g-debate-note').textContent = [gMode().ready(),
-    a !== b && Math.min(a, b) >= G_TEAM_MIN ? `The teams are ${draw && !d ? 'uneven' : `${a} against ${b}`}, so the smaller team's AIs speak more often to keep the turns even: ${gMode().size()} calls a round${asks ? ' outside the cross-examination' : ''}.` : '',
+    varsity ? `Format is Varsity: each team gives four speeches (opens, builds, weighs up, closes), whatever its size, and its AIs take them in the order of the seats. After the second speeches no new arguments are allowed. The team that opens also ends the debate, and the other team speaks twice in a row just before that. If an AI drops out, a team mate takes its speech at once, which is one more call. The number of rounds does not count, and Last round (Closed) does nothing. Rounds you add later are normal rounds.` : '',
+    !varsity && a !== b && Math.min(a, b) >= G_TEAM_MIN ? `The teams are ${draw && !d ? 'uneven' : `${a} against ${b}`}, so the smaller team's AIs speak more often to keep the turns even: ${gMode().size()} calls a round${asks ? ' outside the cross-examination' : ''}.` : '',
     asks ? `Round 2 is a cross-examination: each team asks the other one question and the other team answers it, ${gMode().size(gCrossRound())} calls${gSeated('fact').length ? ' with the Fact-checker' : ''}${Math.max(a, b) > 2 ? ', and the other debaters sit it out' : ''}. If an AI drops out in it, a team mate takes that turn at once, which is one more call.` : cross ? 'Cross-examination needs 3 rounds or more, so this debate has none.' : '',
     gSwitch('question') === 'Commit' ? (asks ? 'Each question asks the other team to commit: what it would do, choose or give up.' : 'Cross-examination question changes nothing in this debate, because it has no cross-examination.') : '',
     gSwitch('shape') === 'Point first' ? 'Each debater gives its point in one line, then two or three short lines that back it up.' : '',
     gSwitch('scoring') === 'On' ? 'The debaters are told how the judge scores.' : '',
     !judge ? '' : own ? `${judge.name} judges, but ${own.name} on a team comes from the same maker. ${d ? '' : 'Add an AI from a maker nobody else here uses for a neutral judge.'}` : `${judge.name} judges, and its maker is on neither team.`,
-    gSwitch('last') === 'Closed' ? 'The last round is closed: neither team sees what the other says in it, and you see its messages together once it is over. If you add rounds, everyone reads them then, and the last of the added rounds is closed.' : '',
-    `The teams take strict turns${gSwitch('last') === 'Closed' ? '' : ', so the side that does not open has the last word'}. The judge reads the whole debate and speaks once, at the end. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.`].filter(Boolean).join(' ');
+    closed ? 'The last round is closed: neither team sees what the other says in it, and you see its messages together once it is over. If you add rounds, everyone reads them then, and the last of the added rounds is closed.' : '',
+    `${varsity ? '' : `The teams take strict turns${closed ? '' : ', so the side that does not open has the last word'}. `}The judge reads the whole debate and speaks once, at the end. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.`].filter(Boolean).join(' ');
 }
 // Guess the winner: unticked, it uncovers a verdict that is waiting for a guess.
 $('g-guess').addEventListener('change', () => {

@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.49.0, 28/12/26 2314 hrs
+- Debate team, test switch Format (Rounds): with Varsity each speech has a job of its own (Gary, 28/12/26). The team that opens and the other team take turns for two speeches each (opens, builds). Then comes the cross-examination, if that switch is on. Then each team weighs up, and each team closes. After the second speeches no new arguments are allowed, and the judge is told so.
+- The team that opens also speaks last, but the other team has two speeches in a row just before that. It is 13 calls with a cross-examination and 9 without, for teams of any size: a team's four speeches go round its AIs in the order of the seats. The number of rounds in Set up does not count, and Last round (Closed) does nothing.
+- Each message shows its part next to the team, on the page and in Download chat, and a line in the chat says when the weighing up and the closings begin.
+- If an AI drops out, a team mate takes its speech at once. Rounds added after a Varsity debate are normal rounds.
+- With Rounds, what the AIs are sent is as in v0.48.0. No other mode changed. No ac-chat change.
+
 ## v0.48.0, 26/12/26 2325 hrs
 - Debate team, test switch Last round (In turn): with Closed, the round that ends the debate is blind between the teams (Gary, 26/12/26). A debater gets everything up to the end of the round before and what its own team says in this one, not what the other team says. It is told so, and so is the judge, who reads everything and is asked not to count what such a round left unanswered.
 - On the page the messages of that round show together once it is over, or if you stop the run. Until then a line says how many are in, and Download chat says what it leaves out. The order and the number of calls stay the same.
