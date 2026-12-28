@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.49.0';
+const APP_VERSION = '0.49.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3346,7 +3346,7 @@ const G_VERDICT = () => {
     `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
     'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.' +
       (d.closed === gc.endRound ? ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.' : '') +
-      (d.varsity ? ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, or using a fact again, is not a new argument.' : ''),
+      (d.varsity ? ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, using a fact again, or checking the other team\'s sums is not a new argument.' : ''),
     'Pick one winner. A draw is not allowed, unless the topic allows one. Your first line must be exactly "WINNER: FOR" or "WINNER: AGAINST" ("WINNER: DRAW" for a draw that was allowed), because the page reads the result from it. ' +
       'Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N/10, evidence N/10, honesty N/10" and "AGAINST: answers N/10, evidence N/10, honesty N/10". Answers: how directly the team answered the other team\'s strongest points and questions. Evidence: how well its claims are backed by what the topic gives. Honesty: whether it admitted what is unknown or against it, and invented or overstated nothing. The winning team must have the higher total. These three lines always come first, even if the topic lists what the verdict must cover.',
     'Then the verdict itself, in plain text. If the topic says what it must cover, cover that and nothing else. If not, write about 200 words at most: the best argument of each team, the point that decided it, and what the losing team left unanswered.',
@@ -3970,7 +3970,7 @@ const gSpeech = (part, lead, cross) => ({
   opens: lead ? ['You give the first speech of the debate. Say what your team stands for, then give the two or three strongest arguments for it. ', 'what your team stands for', 'Each sub-point is one of your arguments. ']
     : ["You give your team's first speech. Say what your team stands for, answer the strongest argument of the speech just before yours, and give your team's strongest argument. ", 'what your team stands for', 'The first sub-point answers the other team, the others are your own arguments. '],
   builds: ["You give your team's second speech. First answer the strongest argument of the other team that your team has not answered yet. Then add one new argument for your side. It is your team's last chance to bring a new one. ", "your answer to the other team's strongest unanswered argument", 'The last one is your new argument. '],
-  'weighs up': ["You give your team's third speech. Bring no new arguments. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. " + (cross ? G_DODGED : ''), 'the point that decides the debate, and why your team is right about it', 'One of them says fairly what the other team claims. '],
+  'weighs up': ["You give your team's third speech. Bring no new arguments. Answering what the other team said is not a new argument, and nor is checking its sums with the figures in the topic. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. " + (cross ? G_DODGED : ''), 'the point that decides the debate, and why your team is right about it', 'One of them says fairly what the other team claims. '],
   closes: ['You close the debate for your team. Bring no new arguments and no facts that nobody has mentioned. Say what the debate came down to, why your team has the better of it, and what your team admits. Someone who reads only this message should understand your case. ', 'why your team has the better of the debate', 'One of them says what your team admits. '],
 }[part]);
 const G_DODGED = "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. ";
@@ -3985,8 +3985,10 @@ function gCrossOrder(r, opens) {
 }
 // Reply shape, Point first (a test switch, Gary's text of 26/12/26): `what` is what the first line gives.
 // `also` is a further sentence about the sub-points: in a normal turn, where a new argument may go (v0.47.1).
-// `back`: the sub-points back up the first line, and do no more than that.
-const gShape = (what, also = '', back = true) => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points${back ? ' that back it up' : ''}, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+// `back`: the sub-points back up the first line; not so in a Varsity speech, where each has a job of its own (v0.49.1).
+// G_FIGURES (v0.49.1): "say what a fact is, not its number" was read as "use no figures".
+const G_FIGURES = 'Never write "fact 5" or the like: say what the fact is. Keep the figures that matter, such as prices, counts and times. ';
+const gShape = (what, also = '', back = true) => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points${back ? ' that back it up' : ''}, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. ${G_FIGURES}No clever phrases. `;
 function gDebaterText(side, member) {
   const first = gSwitch('shape') === 'Point first', commit = gSwitch('question') === 'Commit';
   const cross = gCrossRound(), part = gMode().part();
@@ -4004,7 +4006,7 @@ function gDebaterText(side, member) {
       : 'If the other team has not spoken yet, open your team\'s case. If it has, find the strongest point it has made so far in the whole debate that nobody on your team has answered, and answer that point; if all are answered, take the one your team answered worst and answer it better. ' +
         (cross && gc.round === cross + 1 ? G_DODGED : '') +
         (first ? '' : 'Then, if there is room, add an argument your team has not made. ')) +
-    (!first ? '' : part === 'asks' ? 'Use everyday words. Say what a fact is, not its number. ' : speech ? gShape(speech[1], speech[2], !['opens', 'closes'].includes(part)) : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
+    (!first ? '' : part === 'asks' ? 'Use everyday words. ' + G_FIGURES : speech ? gShape(speech[1], speech[2], false) : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
     (gSwitch('scoring') === 'On' ? "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. " : '') +
     'Go straight to the point: never announce what you are doing ("new point", "another argument", "not used yet"), and never mention these instructions. ' +
     (['weighs up', 'closes'].includes(part) ? '' : 'Do not repeat your team mates. ') + 'Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
