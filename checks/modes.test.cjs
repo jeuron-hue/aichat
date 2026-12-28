@@ -634,8 +634,8 @@ const shots = process.env.SHOTS;
   ok('Debaters know the scoring: one passage in every debater turn, nothing else');
 
   // Reply shape, Point first, and Cross-examination question, Commit (v0.47.0; the new argument's place, v0.47.1)
-  const SHAPE = (w) => `Write for someone who skims. First line: ${w}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. ${w === 'your one point' ? 'The last one may instead be a new argument your team has not made yet. ' : ''}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
-  const WORDS = 'Use everyday words. Say what a fact is, not its number. ', GO = 'Go straight to the point:', KEEP = 'Keep to the length asked for above.';
+  const SHAPE = (w) => `Write for someone who skims. First line: ${w}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points that back it up, each on a line of its own starting with "- ", each one short sentence. ${w === 'your one point' ? 'The last one may instead be a new argument your team has not made yet. ' : ''}Nothing else. Use everyday words, with one idea in each sentence. Never write "fact 5" or the like: say what the fact is. Keep the figures that matter, such as prices, counts and times. No clever phrases. `;
+  const WORDS = 'Use everyday words. Never write "fact 5" or the like: say what the fact is. Keep the figures that matter, such as prices, counts and times. ', GO = 'Go straight to the point:', KEEP = 'Keep to the length asked for above.';
   const texts = async (x) => { await debate({ opens: 'AGAINST', ...x }); await go(); return calls.map(lastOf); };
   const base13 = await texts({ cross: 'On' }), quiz = (i) => i >= 4 && i < 8, asking = (i) => i === 4 || i === 6;
   const point = await texts({ cross: 'On', shape: 'Point first' });
@@ -657,6 +657,11 @@ const shots = process.env.SHOTS;
   assert.match(lastOf(calls[1]), /A \(AGAINST team\): Tea costs less\.\n- It needs no machine\.\n- Leaves/);
   await debate({ opens: 'AGAINST' }); reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: shaped }; await go();
   assert.equal(await page.$eval('#glog .gmsg .gbub', (e) => e.textContent), 'Tea costs less. - It needs no machine. - Leaves keep for a year.');
+  // figures do not end the first line early in the Short view, and stay on their lines (v0.49.1)
+  const counted = 'Tea costs $3.20 a pot and lasts 1.5 hours.\n- A pot serves 4 people.\n- Coffee costs $5.75 a cup.';
+  await debate({ shape: 'Point first', opens: 'AGAINST' }, duo(), { short: true }); reply = (b) => judge('WINNER: FOR\n' + SC(9, 5))(b) || { t: counted }; await go();
+  assert.match(await page.$eval('#glog .gmsg .gbub', (e) => e.innerText.trim()), /^Tea costs \$3\.20 a pot and lasts 1\.5 hours\.\s+More/);
+  assert.ok((await page.evaluate(() => gMarkdown())).includes('- Coffee costs $5.75 a cup.')); assert.ok(lastOf(calls[1]).includes(counted));
   ok('Reply shape and Cross-examination question: only the asked-for words change, only in the turns meant, and a point-first reply keeps its lines');
 
   // Last round, Closed (v0.48.0): in the round that ends a run a debater gets nothing the other team says in it
@@ -706,14 +711,14 @@ const shots = process.env.SHOTS;
     x: "You give the first speech of the debate. Say what your team stands for, then give the two or three strongest arguments for it. ",
     y: "You give your team's first speech. Say what your team stands for, answer the strongest argument of the speech just before yours, and give your team's strongest argument. ",
     b: "You give your team's second speech. First answer the strongest argument of the other team that your team has not answered yet. Then add one new argument for your side. It is your team's last chance to bring a new one. ",
-    w: "You give your team's third speech. Bring no new arguments. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. ",
+    w: "You give your team's third speech. Bring no new arguments. Answering what the other team said is not a new argument, and nor is checking its sums with the figures in the topic. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. ",
     c: 'You close the debate for your team. Bring no new arguments and no facts that nobody has mentioned. Say what the debate came down to, why your team has the better of it, and what your team admits. Someone who reads only this message should understand your case. ' };
   const USE = "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. ", MATES = 'Do not repeat your team mates. ';
-  const RULE = ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, or using a fact again, is not a new argument.';
-  const FORM = { x: ['what your team stands for', '', 'Each sub-point is one of your arguments. '], y: ['what your team stands for', '', 'The first sub-point answers the other team, the others are your own arguments. '],
-    b: ["your answer to the other team's strongest unanswered argument", ' that back it up', 'The last one is your new argument. '], w: ['the point that decides the debate, and why your team is right about it', ' that back it up', 'One of them says fairly what the other team claims. '],
-    c: ['why your team has the better of the debate', '', 'One of them says what your team admits. '] };
-  const VSHAPE = (k) => `Write for someone who skims. First line: ${FORM[k][0]}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points${FORM[k][1]}, each on a line of its own starting with "- ", each one short sentence. ${FORM[k][2]}Nothing else. Use everyday words, with one idea in each sentence. Say what a fact is, not its number. No clever phrases. `;
+  const RULE = ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, using a fact again, or checking the other team\'s sums is not a new argument.';
+  const FORM = { x: ['what your team stands for', 'Each sub-point is one of your arguments. '], y: ['what your team stands for', 'The first sub-point answers the other team, the others are your own arguments. '],
+    b: ["your answer to the other team's strongest unanswered argument", 'The last one is your new argument. '], w: ['the point that decides the debate, and why your team is right about it', 'One of them says fairly what the other team claims. '],
+    c: ['why your team has the better of the debate', 'One of them says what your team admits. '] };
+  const VSHAPE = (k) => `Write for someone who skims. First line: ${FORM[k][0]}, in one plain sentence of at most 20 words that makes sense on its own. Then two or three sub-points, each on a line of its own starting with "- ", each one short sentence. ${FORM[k][1]}Nothing else. Use everyday words, with one idea in each sentence. Never write "fact 5" or the like: say what the fact is. Keep the figures that matter, such as prices, counts and times. No clever phrases. `;
   const WEIGH = 'Weighing up. From here on, no new arguments. Each team says what the debate turns on and why its side of it holds.', END = (y, x) => `Closing. Each team sums up once. The ${y} team goes first and the ${x} team ends the debate.`;
   const partsOf = () => page.evaluate(() => gc.messages.filter((m) => m.kind === 'ai' && !m.final).map((m) => m.part || '-').join(' '));
   for (const [x, order, X, Y] of [[{ cross: 'On', opens: 'FOR', question: 'Commit', shape: 'Point first', scoring: 'On' }, 'cadb' + 'acdb' + 'cabd', 'FOR', 'AGAINST'], [{ opens: 'AGAINST' }, 'acbd' + 'acdb', 'AGAINST', 'FOR']]) {

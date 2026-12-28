@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.49.1, 29/12/26 0720 hrs
+- Debate team, test switch Reply shape on Point first: the debaters are now told to keep the figures that matter, such as prices, counts and times, and never to write "fact 5" or the like (Gary, 29/12/26). The old words, "Say what a fact is, not its number", were read as "use no figures".
+- Debate team, test switch Format on Varsity: in the third speech (weighs up) the debaters are told that answering the other team, or checking its sums with the figures in the topic, is not a new argument. The judge is told the same about sums.
+- Varsity with Point first: the second and third speeches no longer ask for sub-points "that back it up", because there each sub-point has a job of its own.
+- With Rounds and Prose, what the AIs are sent is as in v0.49.0. No other mode changed. No ac-chat change.
+
 ## v0.49.0, 28/12/26 2314 hrs
 - Debate team, test switch Format (Rounds): with Varsity each speech has a job of its own (Gary, 28/12/26). The team that opens and the other team take turns for two speeches each (opens, builds). Then comes the cross-examination, if that switch is on. Then each team weighs up, and each team closes. After the second speeches no new arguments are allowed, and the judge is told so.
 - The team that opens also speaks last, but the other team has two speeches in a row just before that. It is 13 calls with a cross-examination and 9 without, for teams of any size: a team's four speeches go round its AIs in the order of the seats. The number of rounds in Set up does not count, and Last round (Closed) does nothing.
