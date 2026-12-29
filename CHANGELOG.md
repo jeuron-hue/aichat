@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.51.0, 29/12/26 2201 hrs
+- Debate team, test switch Ending (Speeches), for Format Varsity (Gary, 29/12/26): what comes after the first four speeches and the cross-examination. Speeches is as before: each team weighs up and closes.
+- With Judge's questions the judge asks each team one question, both in one message, about a point the team has not answered yet. The team that did not open replies first, then the team that opened, then the judge gives its verdict and weighs the replies. It is 12 calls with a cross-examination and 8 without.
+- The questions are no verdict: the page reads no winner or scores from them and does not cover them with Guess the winner. If they fail or come back empty, nobody replies, the chat says so, and the verdict follows.
+- With None the verdict comes straight away: 9 calls, or 5 without a cross-examination.
+- With Rounds the switch does nothing, and Set up says so. Set up's note on Point first now says "then a few short lines".
+- With Speeches, what the AIs are sent is as in v0.49.1. No other mode changed. No ac-chat change.
+
 ## v0.50.0, 29/12/26 2148 hrs
 - Unrestricted (unrestricted.gg) is a new AI, in AI chat and Group chat (Gary, 29/12/26): models `unrestricted` and `unrestricted-fast`, letter U in lime. Text only: its docs name no photos, PDFs or Thinking levels.
 - It runs only with a key marked incognito. Its terms let the company keep, train on and sell what goes through an ordinary key, and leave incognito keys out. Before every reply ac-chat asks the service whether the key is incognito, and sends nothing of the chat unless the answer says so. A refusal says what to do.
