@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.52.1';
+const APP_VERSION = '0.53.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1262,6 +1262,17 @@ const roomFor = (lvl, base, model) => Math.max(base, (lvl === '' && thinkOpts(mo
 // tab stops asking (page memory only), and each ChatGPT reply names the reasoning it hid.
 let oaiNoSummary = false;
 const CLIENT_TIMEOUT_MS = 150_000; // ac-chat ends at 140 s; this catches a call that never answers
+// A ChatGPT reply longer than one call (v0.53.0, Gary 30/12/26): ac-chat hands it over before its own
+// time is up ({ carry }) and the page calls again for the rest of the same reply, paid for once. It
+// needs OpenAI to hold the reply for about 10 minutes, so it is asked for only where the reply has
+// room to run that long. Above 15 minutes in all, aichat stops it.
+const CARRY_MAX_MS = 900_000;
+const CARRY_ROOM = 4000;
+const carries = (prov, room) => prov === 'openai' && room > CARRY_ROOM;
+const carryOn = (body, carry) => ({ provider: body.provider, model: body.model, carry, ...(body.search ? { search: true } : {}) });
+// Stop a reply at OpenAI, so that nothing more is written or billed. ac-chat does it too when it sees
+// the page go; a second time does no harm.
+const carryStop = (prov, model, id) => { callFn({ provider: prov, model, carry: { id }, cancel: true }).catch(() => {}); };
 const VIDEO_TIMEOUT_MS = 900_000; // a Gemini Omni video job (v0.23.0): give up and cancel after 15 minutes
 
 // Turn a failure kind from ac-chat into a plain sentence naming the AI (Gary, 03/12/26:
@@ -1300,6 +1311,8 @@ function explain(kind, prov, model) {
     case 'network': return `The chat server could not reach ${n}.`;
     case 'timeout': return `${n} took longer than 140 s, so the reply was cut off.`;
     case 'client_timeout': return `No answer from ${n} after 150 s.`;
+    case 'carry_timeout': return `${n} was still writing after ${CARRY_MAX_MS / 60000} minutes, so aichat stopped it. What had arrived is kept.`;
+    case 'carry_lost': return `${n} no longer had the rest of this reply, so it ends here. OpenAI keeps a running reply for about 10 minutes.`;
     case 'offline': return 'Could not reach the chat server. Check the internet connection, then press Retry.';
     case 'server': return 'The chat server failed. Press Retry; if it keeps failing, tell Claude the details below.';
     case 'signin': return 'Your sign-in has run out. Sign in again.';
@@ -2490,8 +2503,9 @@ function paint(e) {
   const st = e.el.querySelector('.status');
   st.className = 'status';
   st.textContent = e.state === 'waiting' ? 'Waiting' : e.state === 'stopped' ? 'Stopped' : e.state === 'error' ? 'Failed'
-    : e.state === 'streaming' && e.job ? `Making the video${e.wait ? ', ' + e.wait + ' s' : ''}` : '';
-  if (e.state === 'waiting' || e.state === 'stopped' || (e.state === 'streaming' && e.job)) st.classList.add('watch');
+    : e.state === 'streaming' && e.job ? `Making the video${e.wait ? ', ' + e.wait + ' s' : ''}`
+    : e.state === 'streaming' && e.wait != null ? 'Still writing' : '';
+  if (e.state === 'waiting' || e.state === 'stopped' || (e.state === 'streaming' && (e.job || e.wait != null))) st.classList.add('watch');
   if (e.state === 'error') st.classList.add('fail');
   const eb = e.el.querySelector('.errbox');
   eb.hidden = !e.error;
@@ -2529,9 +2543,9 @@ function toBottom() { const l = $('log'); l.scrollTop = l.scrollHeight; }
 // way a call can end shows on the card: the answer, Stopped, or Failed with a plain reason.
 async function runReply(e, upto, who) {
   const ctl = new AbortController();
-  let timedOut = false;
+  let timedOut = false, atOpenAI = null; // atOpenAI: the reply's id at OpenAI while it is being written
   const omni = isOmni(e.prov, e.model);
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, omni ? VIDEO_TIMEOUT_MS : CLIENT_TIMEOUT_MS);
+  let timer = setTimeout(() => { timedOut = true; ctl.abort(); }, omni ? VIDEO_TIMEOUT_MS : CLIENT_TIMEOUT_MS);
   revokeImgs(e);
   if (e.el && e.el.querySelector('.extras')) e.el.querySelector('.extras').innerHTML = '';
   Object.assign(e, { ctl, upto, who, text: '', imgs: [], vids: [], think: '', others: [], error: '', detail: '', note: '', usage: null, ms: null, job: null, wait: null, waitBase: 0, iid: null });
@@ -2557,6 +2571,7 @@ async function runReply(e, upto, who) {
     const body = { provider: e.prov, model: e.model, messages: msgs, max_tokens: roomFor(e.lvl, MAX_TOKENS, e.model) };
     if (e.lvl) body.thinking = e.lvl;
     if (e.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
+    if (carries(e.prov, body.max_tokens)) body.carry = true;
     if (hasVid(msgs)) { body.video_detail = videoDetail; e.video = videoDetail; } else e.video = null;
     const io = takesImgOpts(e.prov, e.model) ? imgBody() : null;
     if (io) body.image = io;
@@ -2570,7 +2585,8 @@ async function runReply(e, upto, who) {
       const prev = log.slice(0, upto).reverse().find((x) => x.kind === 'ai' && x.slot === e.slot && x.iid && x.state === 'done' && isOmni(x.prov, x.model));
       if (prev) body.prev = prev.iid;
     }
-    // A video job that outlives one call comes back as { job, hand }: call again to keep waiting.
+    // A video job that outlives one call comes back as { job, hand }: call again to keep waiting. A
+    // long ChatGPT reply comes back as { carry }: call again for the rest of it.
     for (let req = body; req;) {
     const res = await callFn(req, ctl.signal);
     req = null;
@@ -2593,6 +2609,12 @@ async function runReply(e, upto, who) {
         let m;
         try { m = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
         if (m.t) { e.text += m.t; repaint(); }
+        else if (m.started) atOpenAI = m.started;
+        else if (m.carry) {
+          if (performance.now() - t0 > CARRY_MAX_MS) throw new CallError('carry_timeout');
+          req = carryOn(body, m.carry);
+          clearTimeout(timer); timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
+        }
         else if (m.job) { e.job = m.job; if (m.hand) req = { provider: e.prov, model: e.model, job: m.job, vid: body.vid }; repaint(); }
         else if (m.wait != null) { e.wait = m.wait + (e.waitBase || 0); repaint(); }
         else if (m.vid) {
@@ -2608,7 +2630,7 @@ async function runReply(e, upto, who) {
         else if (typeof m.think === 'string') { e.think += m.think; repaint(); }
         else if (m.other) { if (!e.others.includes(m.other)) e.others.push(m.other); repaint(); }
         else if (m.done) {
-          e.usage = m.usage; e.state = 'done'; e.job = null;
+          e.usage = m.usage; e.state = 'done'; e.job = null; atOpenAI = null;
           if (m.iid) e.iid = m.iid;
           if (m.usage && m.usage.est) e.note = 'Google gave no token count for this video, so its cost is estimated from its length and resolution.';
           const got = e.text || e.imgs.length || e.vids.length || e.others.length;
@@ -2629,6 +2651,7 @@ async function runReply(e, upto, who) {
   } catch (err) {
     // A video job still running at Google when the reply stops or fails is cancelled there.
     if (e.job) { const job = e.job; e.job = null; callFn({ provider: e.prov, model: e.model, job, vid: vgenOpts, cancel: true }).catch(() => {}); }
+    if (atOpenAI) carryStop(e.prov, e.model, atOpenAI);
     if (ctl.signal.aborted && !timedOut) e.state = 'stopped';
     else {
       let kind = timedOut ? 'client_timeout' : (err.kind || 'offline');
@@ -4544,8 +4567,9 @@ const gBadVid = new Set();
 async function gCall(member, messages, room = G_TOKENS, search = false) {
   const ctl = new AbortController();
   gc.ctl = ctl;
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
+  let timedOut = false, atOpenAI = null, next = null; // see runReply: a long ChatGPT reply takes several calls
+  const t0 = performance.now();
+  let timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
   let text = '', done = null, think = '';
   const imgs = [], others = [], srcs = [], queries = [];
   try {
@@ -4553,34 +4577,43 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
     const body = { provider: member.prov, model: member.model, system: gMode().person || gMode().mayPass(member) ? G_SYSTEM : G_SYSTEM.replace(' (or [pass])', ''), max_tokens: roomFor(lvl, room, member.model), messages };
     if (lvl) body.thinking = lvl;
     if (member.prov === 'openai' && oaiNoSummary) body.reasoning_summary = false;
+    if (carries(member.prov, body.max_tokens)) body.carry = true;
     if (hasVid(messages)) body.video_detail = videoDetail;
     const io = takesImgOpts(member.prov, member.model) ? imgBody() : null;
     if (io) body.image = io;
     if (search) body.search = true;
-    const res = await callFn(body, ctl.signal);
-    if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
-    const reader = res.body.getReader(), dec = new TextDecoder();
-    let buf = '';
     const take = (line) => {
       if (!line.trim()) return;
       let j; try { j = JSON.parse(line); } catch { throw new CallError('server', 'unreadable line: ' + line.slice(0, 120)); }
       if (typeof j.t === 'string') text += j.t;
-      else if (j.src) srcs.push(j.src);
+      else if (j.src) { if (!srcs.some((x) => x.url === j.src.url)) srcs.push(j.src); }
       else if (typeof j.query === 'string') queries.push(j.query);
       else if (j.img) imgs.push(j.img);
       else if (typeof j.think === 'string') think += j.think;
       else if (j.other) { if (!others.includes(j.other)) others.push(j.other); }
       else if (j.error) throw new CallError(j.error, j.message);
-      else if (j.done) done = j;
+      else if (j.started) atOpenAI = j.started;
+      else if (j.carry) next = carryOn(body, j.carry);
+      else if (j.done) { done = j; atOpenAI = null; }
     };
-    for (;;) {
-      const { value, done: end } = await reader.read();
-      if (end) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    for (let req = body; req; req = next) {
+      next = null;
+      const res = await callFn(req, ctl.signal);
+      if (!res.ok) { const j = await readJson(res); throw new CallError(j.error, j.message); }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done: end } = await reader.read();
+        if (end) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      }
+      take(buf);
+      if (!next) break;
+      if (performance.now() - t0 > CARRY_MAX_MS) throw new CallError('carry_timeout');
+      clearTimeout(timer); timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CLIENT_TIMEOUT_MS);
     }
-    take(buf);
     if (!done) throw new CallError('server', 'the reply ended early, with no end marker');
     const got = text.trim() || imgs.length || others.length;
     if (!got && done.stop === 'length') throw new CallError('length');
@@ -4590,8 +4623,12 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
     if (search) text = text.replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, title, url) => { if (!srcs.some((x) => x.url === url)) srcs.push({ url, title }); return title; });
     return { text, usage: done.usage || null, imgs, think, others, srcs, queries };
   } catch (err) {
-    if (ctl.signal.aborted) throw new CallError(timedOut ? 'client_timeout' : 'aborted');
-    throw err instanceof CallError ? err : new CallError('offline', err && err.message);
+    if (atOpenAI) carryStop(member.prov, member.model, atOpenAI);
+    if (ctl.signal.aborted && !timedOut) throw new CallError('aborted');
+    const e = timedOut ? new CallError('client_timeout') : err instanceof CallError ? err : new CallError('offline', err && err.message);
+    // What had arrived was paid for: the failure's line in the chat shows it (v0.53.0).
+    if (text.trim()) e.got = ` What had arrived: ${text.trim()}`;
+    throw e;
   } finally {
     clearTimeout(timer);
     if (gc.ctl === ctl) gc.ctl = null;
@@ -4694,7 +4731,7 @@ async function gLoop() {
         let kind = r.kind;
         if (kind === 'free_quota' && /\blimit: 0\b/.test(r.err.message || '')) kind = 'not_free';
         const detail = r.err.message && r.err.message !== kind ? r.err.message : '';
-        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model) + (r.err.partHint || ''), detail });
+        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail });
         if (kind === 'no_credit') broke.add(m.prov);
         if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
         if (kind === 'model_not_found' || (kind === 'not_free' && !viaVercel(m.prov)) || kind === 'no_access') unavailable.add(m.prov + ':' + m.model);
@@ -4755,7 +4792,7 @@ async function gClose(key, m) {
   let msg, note = '';
   if (r.kind === 'aborted') note = `${d.label} stopped. Press ${d.label} to make it again.`;
   else if (r.err) {
-    msg = gAdd({ kind: 'error', ...base, text: `${what} failed. ` + explain(r.kind, m.prov, m.model) + (r.err.partHint || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
+    msg = gAdd({ kind: 'error', ...base, text: `${what} failed. ` + explain(r.kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
     note = `${d.label} failed. Press ${d.label} to try again.`;
   } else if (r.pass) {
     msg = gAdd({ kind: 'error', ...base, text: `the ${what} came back empty.`, usage: r.usage });

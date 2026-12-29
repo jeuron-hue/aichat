@@ -228,6 +228,15 @@ The page never drops anything the model was paid for. Reasoning a model returns 
 
 Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat calls the Responses API (v0.13.0) but without the image tool, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
 
+## Long replies (v0.53.0)
+
+Supabase's free plan stops a call after 150 s, so ac-chat ends every call at 140 s. A ChatGPT reply that needs longer now goes on: OpenAI writes it on its own side (background mode), and the page calls ac-chat again for the rest. It is one reply, paid for once.
+
+- There is nothing to switch on. Keep the page open and on screen: closing the tab stops the reply, at OpenAI too.
+- "Still writing" on the card means that the live text could not be followed any more. The rest comes in one piece when it is finished.
+- OpenAI holds the reply for about 10 minutes, then deletes it. aichat stops a reply after 15 minutes and keeps what had arrived.
+- Claude, Gemini, DeepSeek, Qwen, Ergo and Grok still have the 140 s limit. What had arrived is kept.
+
 ## Thinking (v0.13.0)
 
 Each AI's picker (click its chip) has a **Thinking** list, and so does each member in Group chat's Set up. It lists only the levels that model takes, starting on the provider's own default, marked "(default)". The chip and each reply's footer show the level used. The level lasts for the tab, like the AI picks.
@@ -243,7 +252,7 @@ Each AI's picker (click its chip) has a **Thinking** list, and so does each memb
 | Ergo | Low, Medium, High, Extra high, Max | No | A summary |
 
 - Thinking is billed as output, whether or not you see it. A higher level usually costs more and takes longer. Seeing the summary costs nothing extra.
-- The reply room grows with the level (up to 32,000 tokens at Max), because thinking counts against it. A very long think can still hit the chat server's 140 s limit.
+- The reply room grows with the level (up to 32,000 tokens at Max), because thinking counts against it. A very long think can still hit the chat server's 140 s limit, except with ChatGPT (see Long replies).
 - OpenAI gives reasoning summaries only to verified organisations (platform.openai.com, Settings, Organization, Verify). Until then the first ChatGPT reply in a tab says so, Retry goes on without summaries, and each reply names how many reasoning tokens it used.
 - A model with no known levels (under More models, or Other model id) shows no list and runs at its own default.
 - If a model refuses a level, the reply says so: pick another level and press Retry.
