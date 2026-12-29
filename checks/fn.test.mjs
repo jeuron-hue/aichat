@@ -40,14 +40,13 @@ const FAILS = {
   'e-scp': { status: 401, body: '{"Message":"User: arn:aws:iam::123456789012:user/MantleApiKey-x is not authorized to perform: bedrock:CallWithBearerToken on resource: * with an explicit deny in a service control policy: arn:aws:organizations::111122223333:policy/o-abc/service_control_policy/p-xyz"}', want: 'no_access' },
   'e-sig': { status: 403, body: '{"message":"The request signature we calculated does not match the signature you provided. Check your AWS Secret Access Key and signing method."}', want: 'key_rejected' },
   'e-notallowed': { status: 400, body: '{"message":"Operation not allowed"}', want: 'account_blocked' },
-  'k-402': { status: 402, body: '{"error":{"message":"Insufficient credits","type":"insufficient_funds"}}', want: 'no_credit' },
-  'k-budget': { status: 402, body: '{"error":{"message":"Budget exceeded for this API key","type":"quota_for_entity_exceeded"}}', want: 'budget' },
-  'k-free': { status: 403, body: '{"error":{"message":"This model is not available on the free tier. Purchase credits to use it.","type":"forbidden"}}', want: 'not_free' },
-  'k-verify': { status: 403, body: '{"error":{"message":"Add a payment method to use AI Gateway","type":"customer_verification_required"}}', want: 'no_credit' },
-  'k-rule': { status: 403, body: '{"error":{"message":"Model blocked by your team restrictions","type":"forbidden"}}', want: 'no_access' },
-  'k-key': { status: 401, body: '{"error":{"message":"Invalid API key","type":"authentication_error"}}', want: 'key_rejected' },
-  'k-effort': { status: 400, body: '{"error":{"message":"reasoning_effort max is not supported by this model"}}', want: 'bad_level' },
-  'v-402': { status: 402, body: '{"error":{"message":"Payment Required: No positive credit balance","type":"payment_required"}}', want: 'no_credit' },
+  'spacexai/grok-402': { status: 402, body: '{"error":{"message":"Insufficient credits","type":"insufficient_funds"}}', want: 'no_credit' },
+  'spacexai/grok-budget': { status: 402, body: '{"error":{"message":"Budget exceeded for this API key","type":"quota_for_entity_exceeded"}}', want: 'budget' },
+  'spacexai/grok-free': { status: 403, body: '{"error":{"message":"This model is not available on the free tier. Purchase credits to use it.","type":"forbidden"}}', want: 'not_free' },
+  'spacexai/grok-verify': { status: 403, body: '{"error":{"message":"Add a payment method to use AI Gateway","type":"customer_verification_required"}}', want: 'no_credit' },
+  'spacexai/grok-rule': { status: 403, body: '{"error":{"message":"Model blocked by your team restrictions","type":"forbidden"}}', want: 'no_access' },
+  'spacexai/grok-key': { status: 401, body: '{"error":{"message":"Invalid API key","type":"authentication_error"}}', want: 'key_rejected' },
+  'spacexai/grok-effort': { status: 400, body: '{"error":{"message":"reasoning_effort max is not supported by this model"}}', want: 'bad_level' },
   'e-badid': { status: 400, body: '{"message":"The provided model identifier is invalid."}', want: 'model_not_found' },
   'o-verify': { status: 400, body: '{"error":{"message":"Your organization must be verified to generate reasoning summaries. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.","type":"invalid_request_error","param":"reasoning.summary","code":"unsupported_value"}}', want: 'needs_verification' },
   'o-effort': { status: 400, body: '{"error":{"message":"Unsupported value: \'reasoning.effort\' does not support \'xhigh\' with this model. Supported values are: \'low\', \'medium\', and \'high\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}}', want: 'bad_level' },
@@ -177,9 +176,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (mdl === 'a-two-think') return sse([{ type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'One' } }, { type: 'content_block_stop' }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Two' } }, { type: 'content_block_stop' }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }]);
   if (mdl === 'd-think') return sse([{ choices: [{ delta: { content: 'A' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 500, completion_tokens_details: { reasoning_tokens: 400 } } }, '[DONE]']);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
-  if (mdl === 'k-cached') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1350, completion_tokens_details: { reasoning_tokens: 300 }, prompt_tokens_details: { cached_tokens: 800 } } }, '[DONE]']);
-  if (mdl === 'v-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
-  if (mdl === 'v-meta') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan', reasoning_details: [{ type: 'reasoning.text', text: 'Plan' }], phase: 'final', provider_metadata: { gateway: { routing: {} } } } }] }, { choices: [{ delta: { weird_part: 'x' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
+  if (mdl === 'spacexai/grok-cached') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1350, completion_tokens_details: { reasoning_tokens: 300 }, prompt_tokens_details: { cached_tokens: 800 } } }, '[DONE]']);
+  if (mdl === 'spacexai/grok-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
+  if (mdl === 'spacexai/grok-meta') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan', reasoning_details: [{ type: 'reasoning.text', text: 'Plan' }], phase: 'final', provider_metadata: { gateway: { routing: {} } } } }] }, { choices: [{ delta: { weird_part: 'x' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
   if (mdl === 'a-think') return sse([{ type: 'message_start', message: { usage: { input_tokens: 2 } } }, { type: 'content_block_start', content_block: { type: 'thinking' } }, { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Let me see' } }, { type: 'content_block_start', content_block: { type: 'redacted_thinking' } }, { type: 'content_block_start', content_block: { type: 'text' } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Yes' } }, { type: 'content_block_start', content_block: { type: 'server_tool_use' } }, { type: 'message_delta', usage: { output_tokens: 50 } }]);
   if (url.includes('anthropic.com')) {
@@ -397,38 +396,6 @@ assert.equal((await sent({ provider: 'amazon', model: 'global.amazon.ergo-1.0', 
 assert.equal((await post({ provider: 'openai', model: 'gpt-6.2-sol', messages: msgs, thinking: 'ultra' })).status, 400);
 ok('thinking: Claude effort and summaries, Gemini levels and thoughts, ChatGPT reasoning, DeepSeek and Qwen switches, Ergo effort; bad level refused');
 
-// Ergo via Vercel AI Gateway (v0.14.0, 05/12/26): the same model, one key, OpenAI-style chat
-calls.length = 0;
-out = await lines(await post({ provider: 'vercel', model: 'amazon/ergo-1.0', system: 'S', messages: msgs, thinking: 'medium' }));
-assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
-assert.equal(calls[0].url, 'https://ai-gateway.vercel.sh/v1/chat/completions');
-assert.equal(calls[0].init.headers.authorization, 'Bearer k-v');
-assert.equal(calls[0].body.model, 'amazon/ergo-1.0');
-assert.equal(calls[0].body.reasoning_effort, 'medium', 'Thinking level sent as reasoning_effort');
-assert.equal(calls[0].body.max_completion_tokens, 16384, 'Ergo gets room to reason');
-assert.equal(calls[0].body.max_tokens, undefined);
-assert.equal(calls[0].body.stream_options, undefined, 'no stream_options sent to Vercel');
-assert.deepEqual(usageRows().at(-1).body, { p_provider: 'vercel', p_model: 'amazon/ergo-1.0', p_in: 7, p_out: 1, p_estimated: false });
-calls.length = 0;
-await lines(await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs, thinking: 'off' }));
-assert.equal(calls[0].body.reasoning_effort, undefined, 'Off sends nothing');
-out = await lines(await post({ provider: 'vercel', model: 'v-think', messages: msgs, thinking: 'high' }));
-assert.deepEqual(out, [{ think: 'Plan' }, { t: 'Done' }, { done: true, usage: {} }]);
-assert.equal(usageRows().at(-1).body.p_estimated, true, 'no usage object from Vercel: counted as an estimate');
-// v0.14.1: Vercel's routine fields on every reply are not named; an unknown field still is.
-out = await lines(await post({ provider: 'vercel', model: 'v-meta', messages: msgs, thinking: 'medium' }));
-assert.deepEqual(out, [{ think: 'Plan' }, { other: 'weird part' }, { t: 'Done' }, { done: true, usage: {} }]);
-let noVk = (delete env.AC_VERCEL_API_KEY, await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs }));
-assert.equal(noVk.status, 500); assert.match((await noVk.json()).message, /AC_VERCEL_API_KEY/);
-env.AC_VERCEL_API_KEY = 'k-v';
-let vImg = await post({ provider: 'vercel', model: 'amazon/ergo-1.0', messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'QUJD' }] }] });
-assert.equal(vImg.status, 400); assert.match((await vImg.json()).message, /vercel does not take images/);
-calls.length = 0;
-const mlV = await (await post({ action: 'models', provider: 'vercel' })).json();
-assert.deepEqual(mlV.models.map((m) => m.id), ['amazon/ergo-1.0']);
-assert.equal(calls[0].init.headers.authorization, 'Bearer k-v');
-ok('Ergo via Vercel: Chat Completions with the Vercel key, Thinking sent as reasoning_effort, no stream_options, estimate when no usage, missing key named, images refused, out of credit, model list kept to Ergo');
-
 // Grok 4.7 via Vercel AI Gateway (v0.30.0, 24/12/26): same endpoint and key, usage filed under 'vercel'
 calls.length = 0;
 out = await lines(await post({ provider: 'grok', model: 'spacexai/grok-4.7', system: 'S', thinking: 'xhigh', messages: [{ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image', mime: 'image/png', data: 'QUJD' }] }] }));
@@ -439,13 +406,29 @@ assert.deepEqual([calls[0].body.model, calls[0].body.reasoning_effort, calls[0].
 assert.deepEqual(calls[0].body.messages[1].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }, 'photos reach Grok');
 assert.deepEqual(usageRows().at(-1).body, { p_provider: 'vercel', p_model: 'spacexai/grok-4.7', p_in: 7, p_out: 1, p_estimated: false }, 'filed under vercel, so no migration');
 calls.length = 0;
-out = await lines(await post({ provider: 'grok', model: 'k-cached', messages: msgs }));
+out = await lines(await post({ provider: 'grok', model: 'spacexai/grok-cached', messages: msgs }));
 assert.deepEqual(out.at(-1), { done: true, usage: { in: 1000, out: 350, cread: 800 } }, 'reasoning left out of completion_tokens is counted');
-assert.deepEqual(usageRows().map((r) => [r.body.p_model, r.body.p_in, r.body.p_out]).sort(), [['k-cached', 200, 350], ['k-cached:cache-read', 800, 0]]);
+assert.deepEqual(usageRows().map((r) => [r.body.p_model, r.body.p_in, r.body.p_out]).sort(), [['spacexai/grok-cached', 200, 350], ['spacexai/grok-cached:cache-read', 800, 0]]);
 const gPdf = await post({ provider: 'grok', model: 'spacexai/grok-4.7', messages: [{ role: 'user', content: [{ type: 'pdf', name: 'a.pdf', data: 'QUJD' }] }] });
 assert.equal(gPdf.status, 400); assert.match((await gPdf.json()).message, /grok does not take PDFs/);
 const mlK = await (await post({ action: 'models', provider: 'grok' })).json();
 assert.deepEqual(mlK.models.map((m) => m.id), ['spacexai/grok-4.7']);
+out = await lines(await post({ provider: 'grok', model: 'spacexai/grok-think', messages: msgs, thinking: 'high' }));
+assert.deepEqual(out, [{ think: 'Plan' }, { t: 'Done' }, { done: true, usage: {} }]);
+assert.equal(usageRows().at(-1).body.p_estimated, true, 'no usage object from Vercel: counted as an estimate');
+// v0.14.1: Vercel's routine fields on every reply are not named; an unknown field still is.
+out = await lines(await post({ provider: 'grok', model: 'spacexai/grok-meta', messages: msgs, thinking: 'medium' }));
+assert.deepEqual(out, [{ think: 'Plan' }, { other: 'weird part' }, { t: 'Done' }, { done: true, usage: {} }]);
+const noVk = (delete env.AC_VERCEL_API_KEY, await post({ provider: 'grok', model: 'spacexai/grok-4.7', messages: msgs }));
+assert.equal(noVk.status, 500); assert.match((await noVk.json()).message, /AC_VERCEL_API_KEY/);
+env.AC_VERCEL_API_KEY = 'k-v';
+// v0.55.0 (Gary, 30/12/26): Ergo via Vercel is gone, and the key lets nothing but Grok through
+calls.length = 0;
+for (const [body, re] of [[{ provider: 'vercel', model: 'amazon/ergo-1.0', messages: msgs }, /taken out of aichat/], [{ provider: 'grok', model: 'amazon/ergo-1.0', messages: msgs }, /only Grok models/], [{ action: 'models', provider: 'vercel' }, /unknown provider/]]) {
+  const r = await post(body); assert.equal(r.status, 400); assert.match((await r.json()).message, re);
+}
+assert.ok(!calls.some((c) => String(c.url).includes('vercel')), 'nothing reached Vercel');
+ok('Ergo via Vercel is refused before anything is sent, under its own name and as a Grok model id');
 ok('Grok via Vercel: Vercel key and endpoint, Thinking level, photos, cached input apart, PDFs refused, model list kept to Grok chat models');
 
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
@@ -646,7 +629,7 @@ assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: mo
 
 // every failure gets a kind and a message naming the provider and status
 for (const [model, f] of Object.entries(FAILS)) {
-  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai', v: 'vercel', k: 'grok' }[model[0]];
+  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai', s: 'grok' }[model[0]];
   const r = await post({ provider: p, model, messages: msgs });
   assert.equal(r.status, 502, model);
   const j = await r.json();
@@ -746,7 +729,7 @@ ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.ok(ml.models.some((m) => m.id === 'gemini-omni-1.2-flash')); ok('Omni stays in the Gemini model list');
 // v0.29.3: a long Group chat paste is passed on whole, whoever answers
 const LONG = 'LONG-START ' + 'lorem ipsum '.repeat(8000) + 'LONG-END'; // about 96,000 characters
-for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-4-hydrogen'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['amazon', 'global.amazon.ergo-1.0'], ['vercel', 'amazon/ergo-1.0'], ['grok', 'spacexai/grok-4.7']]) {
+for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-4-hydrogen'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['amazon', 'global.amazon.ergo-1.0'], ['grok', 'spacexai/grok-4.7']]) {
   calls.length = 0;
   await (await post({ provider, model, messages: [{ role: 'user', content: LONG }] })).text();
   assert.ok(calls.some((c) => c.init?.method === 'POST' && typeof c.init.body !== 'undefined' && String(c.init.body).includes(LONG)), provider);
@@ -801,7 +784,7 @@ for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', '
   const sent = calls.find((c) => !c.url.includes('/rpc/')).body;
   assert.ok(!('tools' in sent) && !('max_tool_calls' in sent), provider);
 }
-for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude, ChatGPT and Gemini Helium only/);
+for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'grok']) assert.match((await (await post({ provider, model: provider === 'grok' ? 'spacexai/grok-4.7' : 'm', search: true, messages: msgs })).json()).message, /Claude, ChatGPT and Gemini Helium only/);
 assert.equal((await post({ provider: 'openai', model: 'm', search: 'yes', messages: msgs })).status, 400);
 ok('nothing searches the web without search: true, and the other AIs are refused it');
 

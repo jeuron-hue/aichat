@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.55.0, 30/12/26 0720 hrs
+- DeepSeek shows a warning wherever you pick it, as AI 1, AI 2 or a group member (Gary, 30/12/26): it stores what you send in China, sets no time limit on keeping it, and may train its AI on it. No other AI shows one.
+- Ergo via Vercel is taken out (Gary, 30/12/26). Vercel could pass the text to hosts that promise nothing on keeping it or training on it. Ergo itself stays, straight from Amazon, whose page for the model says zero data retention and no training (read again on 30/12/26). A tab that still has the Vercel one picked gets Ergo instead.
+- Grok still runs through Vercel, on the same key, and nothing else can use that key now. The 5 replies Ergo gave through Vercel in December keep their name and cost in Usage.
+- The line on the empty chat no longer names Ergo via Vercel, so the recording that holds Open and Critic still was made again for that one value. The table in the README says more on Ergo at Amazon.
+- Comments in ac-chat that said "nothing kept" at Google or OpenAI now say whose copy is meant. ac-chat deployed as Supabase version 43.
+
 ## v0.54.0, 30/12/26 0705 hrs
 - Your own messages have a Copy button (Gary, 30/12/26), in AI chat and in Group chat, on the topic and task cards too. It copies the text of the message as sent, without the attachments. A message with no text has none.
 - When the browser blocks a copy, the button says "Not copied" and a red line says that nothing is on the clipboard. Before, every Copy button (replies, file cards, Group chat) stayed silent.

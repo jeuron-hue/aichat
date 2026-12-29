@@ -8,7 +8,7 @@
 // reasoning_summary? } (thinking: the level picked in the page, see Thinking below) with the
 // message content either text or a list of parts: { type: "text", text }, { type: "image",
 // mime, data } or { type: "pdf", name, data } (data base64). Attachments pass straight to the
-// provider in its own format and are not kept (Gary, 03/12/26). Gemini also takes
+// provider in its own format and are not kept here (Gary, 03/12/26). Gemini also takes
 // { type: "video", url } with a public YouTube link (v0.11.0): Gemini fetches and watches the
 // video itself, nothing is downloaded here; video_detail "auto" (the default; Helium skims),
 // "standard" (every frame), "light" (low resolution, one frame every 5 s) or "high" sets how
@@ -16,7 +16,8 @@
 // part watched. search: true (v0.32.0) lets Claude, ChatGPT or Gemini Helium search the web in this
 // call, at most 3 times (Gemini takes no limit); nothing searches without it. Then the
 // signed-in user's JWT (verify_jwt on). Only aichat's two sign-ins (ALLOWED_USERS) are allowed. The function calls
-// the provider with the key from its AC_* secret, streams the reply back and keeps nothing.
+// the provider with the key from its AC_* secret, streams the reply back and keeps nothing itself. What the
+// provider keeps is its own matter: README, "Privacy: who keeps what".
 //
 // Gemini Omni (v0.23.0) makes videos: POST { provider: "gemini", model: "gemini-omni-...",
 // messages, vid: { secs, res, aspect }, prev? } starts a job, { ..., job } goes on waiting for
@@ -133,7 +134,8 @@ const hasVideo = (msgs: Msg[]) => msgs.some((m) => typeof m.content !== 'string'
 // 88% fewer tokens). Only the Interactions API takes "processing": "auto" on a video part; the
 // generateContent call used for every other Gemini reply stays static. So a Helium turn that
 // carries a YouTube link at Auto detail (v0.27.1; Standard before that) goes to POST
-// /v1beta/interactions, streamed, with store: false (nothing kept at Google). A call with no
+// /v1beta/interactions, streamed, with store: false (Google stores no copy to fetch later;
+// its 55-day misuse logs still apply). A call with no
 // video_detail counts as auto. Standard (every frame, Gary 19/12/26), Light and High keep the
 // static generateContent route, since auto takes no frame rate or resolution of its own.
 const AUTO_VIDEO = /^gemini-helium/;
@@ -162,19 +164,20 @@ const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 //   (docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html, 03/12/26).
 // - a Bedrock API key: Chat Completions on bedrock-runtime/openai/v1 with it as bearer token,
 //   for an account whose rules allow API keys.
-// Ergo via Vercel AI Gateway (v0.14.0, Gary 05/12/26, after the Bedrock hold): provider 'vercel',
-// model amazon/ergo-1.0, OpenAI-style Chat Completions at ai-gateway.vercel.sh/v1 with the AI
-// Gateway key in AC_VERCEL_API_KEY (Bearer). Vercel's page for the model (read 05/12/26): text in
-// and out, $0.9 in and $2.7 out per million tokens, no markup, reasoning effort low to max. The
-// reasoning text streams as delta.reasoning. stream_options is not sent: Vercel's streaming page
-// does not say it is accepted, so a reply without a usage object is counted as an estimate.
-// Grok via Vercel AI Gateway (v0.30.0, Gary 24/12/26): provider 'grok', model spacexai/grok-4.7, the
-// same endpoint and key as Ergo via Vercel. Read 24/12/26: vercel.com/ai-gateway/models/grok-4.7
+// Grok via Vercel AI Gateway (v0.30.0, Gary 24/12/26): provider 'grok', model spacexai/grok-4.7,
+// OpenAI-style Chat Completions at ai-gateway.vercel.sh/v1 with the AI Gateway key in
+// AC_VERCEL_API_KEY (Bearer). The reasoning text streams as delta.reasoning. stream_options is not
+// sent: Vercel's streaming page does not say it is accepted, so a reply without a usage object is
+// counted as an estimate. Read 24/12/26: vercel.com/ai-gateway/models/grok-4.7
 // (US$2 in, 6 out, 0.50 cached in per million tokens; text and images in; bought credit only, not
 // Vercel's free tier) and docs.grok.com/developers/models/grok-4.7 (reasoning effort low, medium,
 // high, xhigh, default high; no way to turn it off given). Usage is recorded as provider 'vercel',
-// which the ac tables already admit; the page tells the two apart by the model id.
-const viaVercel = (p?: Provider) => p === 'vercel' || p === 'grok';
+// which the ac tables already admit. Ergo via Vercel (provider 'vercel', v0.14.0) was taken out on
+// 30/12/26 (v0.55.0, Gary): two of its hosts promise nothing on keeping or training on the text, and
+// Amazon's own route does. Its usage rows stay. The key reaches every model Vercel sells, so only
+// Grok's ids are let through (GROK_ID).
+const viaVercel = (p?: Provider) => p === 'grok';
+const GROK_ID = /^(spacexai|xai)\/grok/i;
 const DB_PROVIDER: Partial<Record<Provider, string>> = { grok: 'vercel' };
 const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
@@ -232,12 +235,11 @@ const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   deepseek: { image: false, pdf: false },
   qwen: { image: true, pdf: false },
   amazon: { image: false, pdf: false },
-  vercel: { image: false, pdf: false },
   grok: { image: true, pdf: false },
 };
 const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
-type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel' | 'grok';
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'grok';
 
 const SECRET: Record<Provider, string> = {
   anthropic: 'AC_ANTHROPIC_API_KEY',
@@ -246,7 +248,6 @@ const SECRET: Record<Provider, string> = {
   deepseek: 'AC_DEEPSEEK_API_KEY',
   qwen: 'AC_QWEN_API_KEY',
   amazon: 'AC_BEDROCK_API_KEY',
-  vercel: 'AC_VERCEL_API_KEY',
   grok: 'AC_VERCEL_API_KEY',
 };
 const OPENAI_STYLE: Partial<Record<Provider, string>> = {
@@ -254,7 +255,6 @@ const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   deepseek: 'https://api.deepseek.com/chat/completions',
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
   amazon: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`,
-  vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
   grok: 'https://ai-gateway.vercel.sh/v1/chat/completions',
 };
 
@@ -266,8 +266,7 @@ const MODEL_LISTS: Record<Provider, string> = {
   qwen: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models',
   // Bedrock's model ids for Ergo are inference profiles; list the ones this Region can call.
   amazon: `https://bedrock.${BEDROCK_REGION}.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000`,
-  // Public, no key needed; with the key Vercel adds availability. Filtered to Ergo or Grok below.
-  vercel: 'https://ai-gateway.vercel.sh/v1/models',
+  // Public, no key needed; with the key Vercel adds availability. Filtered to Grok below.
   grok: 'https://ai-gateway.vercel.sh/v1/models',
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
@@ -386,8 +385,7 @@ async function listModels(p: Provider, key: string): Promise<{ id: string; name?
   }
   if (p === 'openai') list = list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id));
   if (p === 'qwen') list = list.filter((m) => /^(qwen|qwq)/i.test(m.id));
-  if (p === 'vercel') list = list.filter((m) => /^amazon\/ergo/i.test(m.id));
-  if (p === 'grok') list = list.filter((m) => /^(spacexai|xai)\/grok/i.test(m.id) && !/imagine|video|voice/i.test(m.id));
+  if (p === 'grok') list = list.filter((m) => GROK_ID.test(m.id) && !/imagine|video|voice/i.test(m.id));
   return list.filter((m) => (!NOT_CHAT.test(m.id) || (p === 'gemini' && OMNI.test(m.id))) && (p === 'gemini' || !IMAGE_MODEL.test(m.id)));
 }
 
@@ -433,8 +431,10 @@ function tidy(messages: Msg[]): Msg[] {
 
 function validate(b: any): string | null {
   if (!b || typeof b !== 'object') return 'body must be JSON';
+  if (b.provider === 'vercel') return 'Ergo via Vercel was taken out of aichat on 30/12/26. Reload the page and pick Ergo. Nothing was sent.';
   if (!(b.provider in SECRET)) return 'unknown provider';
   if (typeof b.model !== 'string' || !/^[A-Za-z0-9._:\-\/]{1,100}$/.test(b.model)) return 'bad model id';
+  if (b.provider === 'grok' && !GROK_ID.test(b.model)) return 'only Grok models (spacexai/grok-...) go through Vercel here. Nothing was sent.';
   if (b.system != null && (typeof b.system !== 'string' || b.system.length > 200_000)) return 'bad system text';
   if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 400) return 'messages must be a list of 1 to 400';
   let total = 0, data = 0, videos = 0;
@@ -672,7 +672,8 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
   }
   if (p === 'openai') {
     // ChatGPT on the Responses API (v0.13.0): the only OpenAI API that returns reasoning
-    // summaries. store: false keeps nothing at OpenAI (Gary's rule 1). summary is left out
+    // summaries. store: false: OpenAI stores no reply to fetch later, though its misuse logs may
+    // hold the text for up to 30 days. summary is left out
     // when the page says this OpenAI organisation may not have summaries (needs_verification).
     // With background (carry) OpenAI holds the reply for about 10 minutes, then deletes it.
     const reasons = OAI_REASONS.test(b.model);

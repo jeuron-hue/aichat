@@ -160,6 +160,8 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .picker{position:absolute;top:calc(100% + 6px);left:20px;z-index:25;width:min(380px,calc(100vw - 20px));padding:var(--space-3);background:var(--panel);border:1px solid var(--chip-line);border-radius:var(--r-card);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:var(--space-2)}
 .picker label{font-size:12px;font-weight:600;color:var(--ink-muted)}
 .picker select,.picker input{width:100%}
+.privwarn{font-size:12.5px;line-height:1.45;color:var(--watch)}
+.privwarn a{color:var(--accent)}
 .picker .row{display:flex;justify-content:space-between;align-items:center;gap:var(--space-2)}
 .picker-head{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
 .picker-note{font-size:13px;line-height:18px;color:var(--fail)}
@@ -752,6 +754,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <div class="picker-head"><span class="tile sm slot">1</span>AI 1</div>
       <label for="prov1">Provider</label>
       <select id="prov1"></select>
+      <div class="privwarn" id="privwarn1" role="status" hidden></div>
       <label for="model1">Model</label>
       <select id="model1"></select>
       <select id="more1" class="mono" aria-label="AI 1: more models" hidden></select>
@@ -766,6 +769,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <div class="picker-head"><span class="tile sm slot">2</span>AI 2</div>
       <label for="prov2">Provider</label>
       <select id="prov2"></select>
+      <div class="privwarn" id="privwarn2" role="status" hidden></div>
       <label for="model2">Model</label>
       <select id="model2"></select>
       <select id="more2" class="mono" aria-label="AI 2: more models" hidden></select>
@@ -835,7 +839,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
       <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>,
       <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>,
-      <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Ergo via Vercel and Grok</a>.
+      <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Grok (Vercel)</a>.
       aichat keeps only these token counts, never what you or the AIs wrote. The AI companies have <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">their own rules</a>.</p>
     <div class="prices" id="prices">
       <div class="prices-head">
@@ -982,8 +986,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <p class="gs-note">When a run ends, this AI makes one extra call: the full rewrite of the text in your first message, with the fixes the group agreed on, no longer than the original. Where the AIs still disagreed, it keeps your wording. For Open and Critic only. The extra call counts against the call cap, and if the cap stops it, the bar says so and Final rewrite makes it later.</p>
     <p class="gs-note">Changes apply from the next speaker. Each AI is told what changed.</p>
   </aside>
-  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. Some hosts behind Ergo via Vercel promise nothing on either. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
-  <template id="empty-tpl"><div class="empty-tiles" aria-hidden="true"></div><p class="lead">Start a chat</p><p class="sub"></p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. Some hosts behind Ergo via Vercel promise nothing on either. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
+  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
+  <template id="empty-tpl"><div class="empty-tiles" aria-hidden="true"></div><p class="lead">Start a chat</p><p class="sub"></p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
 </main>
 
 <dialog id="pw" aria-labelledby="pw-title">
@@ -1014,7 +1018,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.54.0';
+const APP_VERSION = '0.55.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1034,11 +1038,27 @@ const PROVIDERS = {
   deepseek: { name: 'DeepSeek', tile: 'D', models: ['deepseek-flash', 'deepseek-v4-pro'], group: 'deepseek-flash' },
   qwen: { name: 'Qwen', tile: 'Q', models: ['qwen3.8-flash', 'qwen4-max', 'qwen4-35b-a3b'], group: 'qwen3.8-flash' },
   amazon: { name: 'Ergo', tile: 'E', models: ['global.amazon.ergo-1.0'], group: 'global.amazon.ergo-1.0' },
-  // Ergo through Vercel AI Gateway (v0.14.0, 05/12/26): the same model, no AWS account needed.
-  vercel: { name: 'Ergo via Vercel', tile: 'E', models: ['amazon/ergo-1.0'], group: 'amazon/ergo-1.0' },
-  // Grok (v0.30.0, Gary 24/12/26) also runs through Vercel AI Gateway, on the same key and credit.
+  // Grok (v0.30.0, Gary 24/12/26) runs through Vercel AI Gateway.
   grok: { name: 'Grok', tile: 'X', models: ['spacexai/grok-4.7'], group: 'spacexai/grok-4.7' },
 };
+// Ergo via Vercel (v0.14.0 to v0.54.0), taken out by Gary on 30/12/26: two of the hosts Vercel could
+// pass the text to promise nothing on keeping it or training on it, while Amazon promises both. Its
+// name and price stay for the usage it already has; a tab that still has it picked gets Ergo instead.
+const GONE = { vercel: { name: 'Ergo via Vercel', now: 'amazon' } };
+const nowProv = (prov) => (GONE[prov] ? GONE[prov].now : prov);
+const provName = (prov) => (PROVIDERS[prov] || GONE[prov] || { name: prov }).name;
+// Shown under the AI wherever one is picked: AI 1, AI 2 and a group member (Gary, 30/12/26: "place a
+// warning when it is selected"). DeepSeek's privacy policy and terms 4.3, read 30/12/26. Its account
+// switch for training is not named here: the terms do not say that it covers API calls.
+const PRIVACY_WARN = { deepseek: 'DeepSeek stores what you send in China, sets no time limit on keeping it, and may train its AI on it. That can include the chat so far, not only your next message. Leave out anything private.' };
+function showWarn(el, prov) {
+  const t = PRIVACY_WARN[prov];
+  el.hidden = !t; el.textContent = t ? t + ' ' : '';
+  if (!t) return;
+  const a = document.createElement('a');
+  a.href = 'https://github.com/jeuron-hue/aichat#privacy-who-keeps-what'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Who keeps what';
+  el.append(a, '.');
+}
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
 // non-thinking, first tier; OpenAI terra and luna: the higher of two published figures).
@@ -1065,7 +1085,8 @@ const PRICES = {
   // kept 30 minutes). ac-chat records it under '<model>:cache-read' and '<model>:cache-write'.
   'global.amazon.ergo-1.0:cache-read': [0.03, 0, '2026-12-24'], 'global.amazon.ergo-1.0:cache-write': [1.25, 0, '2026-12-24'],
   'us.amazon.ergo-1.0:cache-read': [0.033, 0, '2026-12-24'], 'us.amazon.ergo-1.0:cache-write': [1.375, 0, '2026-12-24'],
-  // Ergo via Vercel AI Gateway (vercel.com/ai-gateway/models/amazon/ergo-1.0, read 05/12/26): no markup.
+  // Ergo via Vercel AI Gateway (vercel.com/ai-gateway/models/amazon/ergo-1.0, read 05/12/26): no
+  // markup. Taken out on 30/12/26; the price stays for the replies of December 2026.
   'amazon/ergo-1.0': [0.9, 2.7, '2026-12-05'],
   // Grok 4.7 via Vercel AI Gateway (vercel.com/ai-gateway/models/grok-4.7, read 24/12/26). xAI charges
   // double for a prompt of 200,000 tokens or more; ac-chat's 800,000-character cap keeps nearly every
@@ -1114,7 +1135,6 @@ const PRICE_PAGES = {
   deepseek: 'https://api-docs.deepseek.com/quick_start/pricing/',
   qwen: 'https://www.alibabacloud.com/help/en/model-studio/model-pricing',
   amazon: 'https://aws.amazon.com/products/ergo/pricing/',
-  vercel: 'https://vercel.com/ai-gateway/models/amazon/ergo-1.0',
   grok: 'https://vercel.com/ai-gateway/models/grok-4.7',
 };
 // A web search has a fee of its own (v0.32.0, Gary 25/12/26): US$ per 1,000 searches, from each
@@ -1164,9 +1184,9 @@ function provOfId(model) {
   if (/^(spacexai|xai)\/grok/.test(m)) return 'grok';
   return null;
 }
-// Grok and Ergo via Vercel share one key, and the ac tables know both as 'vercel' (v0.30.0, so no
-// migration). The page tells them apart by the model id when it reads a row, and turns it back on saving.
-const viaVercel = (prov) => prov === 'vercel' || prov === 'grok';
+// The ac tables know Grok as 'vercel' (v0.30.0, so no migration), as they knew Ergo via Vercel. The page
+// tells them apart by the model id when it reads a row, and turns Grok back on saving.
+const viaVercel = (prov) => prov === 'grok';
 const fromDb = (prov, model) => (prov === 'vercel' && provOfId(model) === 'grok' ? 'grok' : prov);
 const toDb = (prov) => (prov === 'grok' ? 'vercel' : prov);
 function costOf(model, tin, tout) {
@@ -1209,7 +1229,6 @@ const PROVIDER_COLOURS = {
   deepseek: { dark: ['#E58FB8', '#3A0F24'], light: ['#B84D80', '#FFFFFF'] },
   qwen: { dark: ['#D4B44E', '#2A2205'], light: ['#8A7414', '#FFFFFF'] },
   amazon: { dark: ['#7CC48A', '#0D2A14'], light: ['#2F7A3E', '#FFFFFF'] },
-  vercel: { dark: ['#5CC9C2', '#062421'], light: ['#17756E', '#FFFFFF'] },
   grok: { dark: ['#B4BCCB', '#161A22'], light: ['#4B5468', '#FFFFFF'] },
 };
 (function providerCss() {
@@ -1224,7 +1243,7 @@ const pv = (prov) => (PROVIDER_COLOURS[prov] ? 'pv-' + prov : '');
 // from the same provider (G1, G2).
 const sameProv = () => two && $('prov1').value === $('prov2').value;
 const slotTile = (prov, n, same) => tileOf(prov) + (same ? String(n) : '');
-const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY', vercel: 'AC_VERCEL_API_KEY', grok: 'AC_VERCEL_API_KEY' };
+const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY', grok: 'AC_VERCEL_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
 // Thinking (v0.13.0, Gary 03/12/26): the levels each model takes, from each provider's docs of
@@ -1290,16 +1309,16 @@ function explain(kind, prov, model) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
     case 'key_format': return `The Supabase secret ${sec} is not in a form aichat can use. For Ergo it should hold the IAM user's Access key ID, a colon, then the Secret access key, as one line (README.md, Ergo). The details below say what it holds, without showing the key.`;
     case 'key_rejected':
-      if (viaVercel(prov)) return `Vercel did not accept the key in the Supabase secret ${sec}. Make a new AI Gateway API key (Vercel dashboard, AI Gateway, API Keys), copy it straight away, and save it as that secret (README.md, Ergo via Vercel). The details below give Vercel's reason.`;
+      if (viaVercel(prov)) return `Vercel did not accept the key in the Supabase secret ${sec}. Make a new AI Gateway API key (Vercel dashboard, AI Gateway, API Keys), copy it straight away, and save it as that secret (README.md, Grok). The details below give Vercel's reason.`;
       if (prov === 'amazon') return `AWS did not accept the key in the Supabase secret ${sec}. It should be the IAM user's Access key ID, a colon, then its Secret access key, both still active (IAM, Users, aichat-ergo, Security credentials). A key from Bedrock's own API keys page does not work on the AWS free plan.`;
       return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
     case 'account_blocked': return `AWS accepted the key but would not run ${model || 'Ergo'}. The AWS account needs "Activate advanced features" (AWS console, Settings, Projects) for Bedrock cross-Region models such as Ergo, which runs only through a global. or us. inference profile. The Free plan does not allow these at all. Activating cannot be undone and removes the project spend limit, so check with AWS first. Nothing was charged.`;
     case 'no_access':
       if (viaVercel(prov)) return `Vercel would not let this account use ${model || 'this model'}. A model restriction is set on the Vercel team (Vercel dashboard, AI Gateway, Settings, Restrictions). The details below give Vercel's reason.`;
       return `AWS would not let this account use ${model || 'this model'} on Amazon Bedrock. Either an AWS account rule blocks this kind of call (the free plan blocks Bedrock API keys: use an IAM access key instead, steps in the README), or the key's IAM user lacks permission for the model. The details below give AWS's reason.`;
-    case 'budget': return `The spending budget set in Vercel is used up, so Vercel stopped ${n}. Raise the budget in the Vercel dashboard (AI Gateway), or wait until it resets. Grok and Ergo via Vercel share one key and its budget.`;
+    case 'budget': return `The spending budget set in Vercel is used up, so Vercel stopped ${n}. Raise the budget in the Vercel dashboard (AI Gateway), or wait until it resets.`;
     case 'no_credit':
-      if (viaVercel(prov)) return `Vercel says there is no credit left for ${n}. Buy credit in the Vercel dashboard: AI Gateway, then the balance at the top right. Grok and Ergo via Vercel share that credit. The details below give Vercel's reason.`;
+      if (viaVercel(prov)) return `Vercel says there is no credit left for ${n}. Buy credit in the Vercel dashboard: AI Gateway, then the balance at the top right. The details below give Vercel's reason.`;
       return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
     case 'free_quota':
       if (prov === 'gemini') return `Gemini's free quota for ${model || 'this model'} is used up for today. It resets at midnight US Pacific time: 1600 hrs Singapore time (1500 hrs from mid March to early November). Pick another Gemini model, or wait.`;
@@ -1554,6 +1573,7 @@ function fillModels(n) {
   more.hidden = sel.value !== MORE;
   $('custom' + n).hidden = sel.value !== OTHER;
   $('note' + n).textContent = listFail[prov] || '';
+  showWarn($('privwarn' + n), prov);
   markUnlisted(n);
   fillThink(n);
   if (chipsReady) renderChips();
@@ -1623,7 +1643,7 @@ function fillThink(n) {
   $('thinknote' + n).textContent = thinkNote(model);
 }
 function setupSlot(n, defProv) {
-  fillProviders($('prov' + n), store.get('prov' + n) || defProv);
+  fillProviders($('prov' + n), nowProv(store.get('prov' + n)) || defProv);
   fillModels(n);
   $('prov' + n).addEventListener('change', () => { store.set('prov' + n, $('prov' + n).value); fillModels(n); refreshModels(n); renderAttachWarn(); renderChips(); });
   $('model' + n).addEventListener('change', () => {
@@ -1735,7 +1755,7 @@ const hasChat = () => log.length > 0;
 // guides/vision, read 03/12/26), no PDFs. Text files go to every AI as text.
 const TAKES = {
   anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
-  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false }, vercel: { image: false, pdf: false },
+  deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false },
   grok: { image: true, pdf: false },
 };
 const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false }
@@ -2767,7 +2787,7 @@ function renderUsage() {
     if (cc != null) cTot += cc; if (mc != null) mTot += mc;
     if (priceOf(r.model) == null) unpriced++;
     const tr = tb.insertRow();
-    cell(tr, PROVIDERS[r.prov] ? PROVIDERS[r.prov].name : r.prov);
+    cell(tr, provName(r.prov));
     const fee = isSearchRow(r.model), inText = (n) => (fee ? (n ? searchText(n) : '') : n.toLocaleString('en-GB'));
     cell(tr, fee ? r.model.replace(/:search$/, '') + ', web search fee' : r.model);
     cell(tr, (r.cest ? '~' : '') + inText(r.cin), true);
@@ -3984,7 +4004,7 @@ const gAgain = (job) => gc.messages.some((m) => m.kind === 'ai' && m.job === job
 // A seat is '' (automatic) or one Gary picked (`side` on the member); a Fact-checker with no side picked
 // takes the neutral seat. Once the debate has started, gc.debate holds the seats until New chat, and
 // an AI added later fills a gap.
-const gMaker = (m) => (m.prov === 'vercel' ? 'amazon' : m.prov); // Ergo is one maker's on both routes
+const gMaker = (m) => m.prov;
 function gSeats() {
   const ms = gs.members, fixed = gc.debate && gc.debate.seats, seat = new Map();
   const count = (s) => [...seat.values()].filter((x) => x === s).length;
@@ -4318,6 +4338,7 @@ function gSanitize(s) {
     let id = typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : 'm' + Math.random().toString(36).slice(2, 8);
     if (seen.has(id)) id = 'm' + Math.random().toString(36).slice(2, 8);
     seen.add(id);
+    if (GONE[m.prov]) m = { ...m, name: m.name === GONE[m.prov].name ? '' : m.name, prov: nowProv(m.prov), model: '' };
     const prov = PROVIDERS[m.prov] ? m.prov : 'anthropic';
     const role = typeof m.role === 'string' && Object.hasOwn(G_ROLES, m.role) && !G_ROLES[m.role].of && !(m.role === 'sum' && summed) ? m.role : '';
     if (role === 'sum') summed = true;
@@ -5412,6 +5433,7 @@ function renderSetup() {
     d.innerHTML = `<div class="top">${gTileHtml(m)}<span class="nm"></span>${gChipWarn(m)}<span class="md">AI ${slot}</span></div>` +
       '<label class="gs-field">Name<input type="text" class="f-name" maxlength="20"></label>' +
       '<div class="gs-grid"><label class="gs-field">Provider<select class="f-prov"></select></label><label class="gs-field">Model<select class="f-model mono"></select></label></div>' +
+      '<div class="privwarn" role="status" hidden></div>' +
       '<select class="f-more mono" aria-label="More models" hidden></select>' +
       '<input type="text" class="f-custom mono" placeholder="Model id" aria-label="Model id" hidden>' +
       '<label class="gs-field f-thinkwrap">Thinking<select class="f-think"></select></label><div class="small gs-thinknote"></div>' +
@@ -5424,6 +5446,7 @@ function renderSetup() {
     const fName = d.querySelector('.f-name'), fProv = d.querySelector('.f-prov'), fModel = d.querySelector('.f-model'), fMore = d.querySelector('.f-more'), fCustom = d.querySelector('.f-custom'), fPersona = d.querySelector('.f-persona');
     fName.value = m.name; fPersona.value = m.persona;
     fillProviders(fProv, m.prov);
+    showWarn(d.querySelector('.privwarn'), m.prov);
     fModel.innerHTML = gModelOptions(m.prov);
     const rest = moreModels(m.prov);
     fMore.innerHTML = optHtml(rest);

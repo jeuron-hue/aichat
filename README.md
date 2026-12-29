@@ -22,13 +22,14 @@ To change your password, press Password (on a phone, ⋯ then Change password), 
 | Gemini Omni (videos) | The same, plus a stored copy of the request and the video, 55 days on the paid tier. Google makes videos only for calls it stores ([Google](https://ai.google.dev/gemini-api/docs/interactions-overview)) | The same |
 | Qwen | Messages and replies, up to 30 days; up to 2 years if its content check blocked them ([Alibaba Cloud](https://www.alibabacloud.com/help/en/model-studio/data-retention-policy)) | No ([Alibaba Cloud](https://help.aliyun.com/en/model-studio/privacy-notice)) |
 | **DeepSeek** | **No time limit**: what you send is kept for as long as the account exists, in China ([DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html)) | **It may be**, with names and the like removed, unless "Improve the model for everyone" is off in the DeepSeek account ([terms, 4.3](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html)). They do not say how that switch works for API calls |
-| Ergo (Amazon Bedrock) | Amazon names the models whose text it keeps, and Ergo is not one of them ([AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)) | No ([AWS](https://aws.amazon.com/bedrock/faqs/)) |
-| **Ergo via Vercel** | Vercel keeps no text ([Vercel](https://vercel.com/docs/ai-gateway/security-and-compliance/zdr)) and passes it to one of 5 hosts. **Two of them, Inference.net and Boundless, have made no promise to Vercel** about keeping it ([list](https://vercel.com/ai-gateway/models/amazon/ergo-1.0)) | **No promise** from those two; the other three do not |
+| Ergo (Amazon Bedrock) | Nothing: Amazon's page for Ergo says it runs "with Zero Data Retention (ZDR)" ([AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)), and its list of models whose text it keeps does not name Ergo ([AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)). Its prompt cache reuses the input for up to 30 minutes. aichat uses the global route, so an Amazon data centre in any country may handle a message | No ([AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)) |
 | Grok (through Vercel) | Vercel keeps no text. SpaceXAI, the usual host, keeps messages and replies for 30 days ([SpaceXAI](https://docs.x.ai/developers/faq/security)). Google or Amazon can also be the host | No |
 
 - Any of them may keep something longer when the law asks for it or when it is flagged as misuse.
 - These are the companies' own words. aichat cannot check them.
 - ChatGPT's opt-in and DeepSeek's switch are settings in Gary's accounts there; they were not checked.
+- DeepSeek shows a warning wherever you pick it: AI 1, AI 2 or a group member.
+- Ergo via Vercel was taken out on 30/12/26 (v0.55.0). Vercel could pass the text to 5 hosts, and two of them, Inference.net and Boundless, had made no promise about keeping it or training on it ([list](https://vercel.com/ai-gateway/models/amazon/ergo-1.0)). What was sent that way before (5 replies, the last on 08/12/26) falls under the rules of the host that took it, and aichat does not know which one that was.
 - The rules change. When you add an AI or a route, or a company changes its rules, update this table, its date and the line on the empty chat.
 
 ## Usage and cost
@@ -86,37 +87,15 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 | DeepSeek | `AC_DEEPSEEK_API_KEY` |
 | Qwen | `AC_QWEN_API_KEY` |
 | Ergo (on AWS Bedrock) | `AC_BEDROCK_API_KEY` |
-| Ergo via Vercel, and Grok | `AC_VERCEL_API_KEY` |
+| Grok (through Vercel) | `AC_VERCEL_API_KEY` |
 
 5. Reload the chat page. The model list for that provider now comes from the provider itself.
 
 To change or revoke a key, edit or delete the secret, and revoke the old key on the provider's site.
 
-### Ergo via Vercel (v0.14.0)
-
-Ergo also runs through Vercel AI Gateway, which needs no AWS account. Its page: https://vercel.com/ai-gateway/models/amazon/ergo-1.0 ($0.9 in and $2.7 out per million tokens, no markup).
-
-1. Run the SQL below once in the Supabase SQL editor (https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/sql/new), before the first Ergo-via-Vercel reply. It only widens two check constraints, so the usage meter can record the new route:
-
-   ```sql
-   begin;
-   alter table ac.usage drop constraint usage_provider_check;
-   alter table ac.usage add constraint usage_provider_check
-     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel'));
-   alter table ac.prices drop constraint prices_provider_check;
-   alter table ac.prices add constraint prices_provider_check
-     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel'));
-   commit;
-   ```
-   The same statements are in `supabase/migrations/0005_ac_vercel.sql`.
-2. In the Vercel dashboard, open AI Gateway, then API Keys, and create a key. Set a monthly budget on it (Vercel stops requests with HTTP 402 once the budget is reached; the budget is a soft limit, so the request that crosses it still completes). Add credits or a payment method to the account, because Vercel refuses calls with no positive balance.
-3. Copy the key straight away: Vercel shows it once. Do not paste it into any chat.
-4. Add a Supabase secret named `AC_VERCEL_API_KEY` with the key as its value (step 3 of the table above).
-5. Reload the chat page and pick "Ergo via Vercel". Its Thinking levels are the same as Ergo on Bedrock.
-
 ### Grok (v0.30.0)
 
-Grok 4.7 (`spacexai/grok-4.7`) runs through the same Vercel AI Gateway key, `AC_VERCEL_API_KEY`, so it needs no new key and no SQL. Its page: https://vercel.com/ai-gateway/models/grok-4.7 (US$2 in, US$6 out and US$0.50 cached input per million tokens; xAI charges double for a prompt of 200,000 tokens or more). It runs only on bought Vercel credit, not on the free monthly credit: in the Vercel dashboard open AI Gateway and click the balance at the top right to add some. Ergo via Vercel uses the same credit and the same key budget.
+Grok 4.7 (`spacexai/grok-4.7`) runs through Vercel AI Gateway, with the key in `AC_VERCEL_API_KEY`: in the Vercel dashboard open AI Gateway, then API Keys, create a key with a monthly budget, copy it straight away (Vercel shows it once, and it goes in no chat), and save it as that Supabase secret. Vercel stops requests with HTTP 402 once the budget is reached; the request that crosses it still completes. Its page: https://vercel.com/ai-gateway/models/grok-4.7 (US$2 in, US$6 out and US$0.50 cached input per million tokens; xAI charges double for a prompt of 200,000 tokens or more). It runs only on bought Vercel credit, not on the free monthly credit: in the Vercel dashboard open AI Gateway and click the balance at the top right to add some.
 
 
 ## Files, photos and camera
