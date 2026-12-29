@@ -1007,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.51.1';
+const APP_VERSION = '0.52.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3345,6 +3345,7 @@ const G_VERDICT = () => {
     `The topic's own instructions come first. Look for what the group notice, the topic or anything marked "${G_ADDED}" asks of the judge or the verdict: what to cover, how long, in what form, how to decide. Follow all of it. Where it differs from anything below, it wins, and what is below counts only where the topic says nothing.`,
     `Topic: ${gTopicText(d)}. The FOR team said yes to it: ${names('for')}. The AGAINST team said no to it: ${names('against')}.`,
     'Decide which team argued better in this debate. Go by the arguments made and by how well each team answered the other. Leave out your own view of the topic, the style and length of the messages, and which AI wrote them. Add no arguments of your own. Count a claim that was shown to be wrong, or that was never backed up when challenged, against the team that made it. Count a dodged question against the team that dodged it, more than an honest admission.' +
+      (gSwitch('repeats') === 'Count once' ? ' Count each point once, the first time a team makes it. A team gains nothing by giving the same point, fact or figure again, unless it uses it to answer something new. Give the most to points that the topic backs and that the other team could not answer. A fact that has nothing to do with the point at hand counts for nothing.' : '') +
       (d.closed === gc.endRound ? ' In the last round neither team could see what the other said there. Do not count it against a team that it left something from that round unanswered.' : '') +
       (gEnding() === G_ASKING ? (gAsked() ? ' Before this verdict you asked each team one question. Weigh the replies as you weigh the answers to the other team\'s questions. A reply may use facts from the topic that nobody used before.' : '')
         : gEnding() === 'Speeches' ? ' The third speeches and the closings may not bring new arguments. Ignore any that do, and count it against the team that brought them. Answering a point, using a fact again, or checking the other team\'s sums is not a new argument.' : ''),
@@ -3525,6 +3526,7 @@ const G_MODES = {
       { key: 'last', name: 'Last round', choices: ['In turn', 'Closed'], def: 'In turn' },
       { key: 'format', name: 'Format', choices: ['Rounds', 'Varsity'], def: 'Rounds' },
       { key: 'ending', name: 'Ending', choices: ['Speeches', G_ASKING, 'None'], def: 'Speeches' },
+      { key: 'repeats', name: 'Repeats', choices: ['Free', 'Count once'], def: 'Free' },
     ],
     // Last round, Closed: gc.debate.closed is the round of the run that ends it, noted as it opens. A
     // debater does not get what anyone outside its team says in it until it is over, and nor does the
@@ -3598,7 +3600,7 @@ const G_MODES = {
     key: () => 'debate:' + gs.members.map((m) => `${m.name}=${gSeats().get(m.id) || ''}`).join(';'),
     line: () => {
       const names = (s) => gSeated(s).map((m) => m.name).join(', ') || 'nobody';
-      return `Mode: Debate team. Topic: ${gTopicText(gc.debate)}. For: ${names('for')}. Against: ${names('against')}. Judge: ${names('judge')}, who speaks once, when the rounds are over.`;
+      return `Mode: Debate team. Topic: ${gTopicText(gc.debate)}. For: ${names('for')}. Against: ${names('against')}. Judge: ${names('judge')}, who ${gEnding() === G_ASKING ? 'asks each team one question near the end and then gives the verdict' : 'speaks once, when the rounds are over'}.`;
     },
     text: () => 'Debate team',
     about: () => (gc.debate ? [['Debate topic', gc.debate.topic.replace(/\s*\n\s*/g, ' ')], ...['for', 'against', 'judge'].map((s) => [G_JOBS[s].name, gSeated(s).map((m) => m.name).join(', ') || '(none)']), ['Sides', G_DRAWN[gc.debate.drawn]], ['Opened by', `the ${gc.debate.opens.toUpperCase()} team, ${gc.debate.tossed ? 'by coin toss' : 'as set in Test switches'}`]] : []) },
@@ -4010,11 +4012,11 @@ function gSpeechOrder(r, opens) {
 const gSpeech = (part, side, lead, cross) => ({
   opens: lead ? ['You give the first speech of the debate. Say what your team stands for, then give the two or three strongest arguments for it. ', 'what your team stands for', 'Each sub-point is one of your arguments. ']
     : ["You give your team's first speech. Say what your team stands for, answer the strongest argument of the speech just before yours, and give your team's strongest argument. ", 'what your team stands for', 'The first sub-point answers the other team, the others are your own arguments. '],
-  builds: ["You give your team's second speech. First answer the strongest argument of the other team that your team has not answered yet. Then add one new argument for your side. It is your team's last chance to bring a new one. ", "your answer to the other team's strongest unanswered argument", 'The last one is your new argument. '],
+  builds: ["You give your team's second speech. First answer the strongest argument of the other team that your team has not answered yet. Then add one new argument for your side. " + (gEnding() === G_ASKING ? 'After this your team only answers questions, so make it your best one. ' : "It is your team's last chance to bring a new one. "), "your answer to the other team's strongest unanswered argument", 'The last one is your new argument. '],
   'weighs up': ["You give your team's third speech. Bring no new arguments. Answering what the other team said is not a new argument, and nor is checking its sums with the figures in the topic. Pick the one or two points on which the two teams really disagree and which decide the debate. For each, say fairly what the other team claims, and why your team's side of it holds up better, going by what has been said. " + (cross ? G_DODGED : ''), 'the point that decides the debate, and why your team is right about it', 'One of them says fairly what the other team claims. '],
   closes: ['You close the debate for your team. Bring no new arguments and no facts that nobody has mentioned. Say what the debate came down to, why your team has the better of it, and what your team admits. Someone who reads only this message should understand your case. ', 'why your team has the better of the debate', 'One of them says what your team admits. '],
-  // Ending, Judge's questions (Gary's text of 29/12/26). The last entry is how many sub-points.
-  replies: [`The judge has just asked each team one question. Answer the one to your team: it is the line that starts with "${side.toUpperCase()}: ". Answer it directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then give the best reason why your side still holds. Use something from the topic that your team has not used yet, if it helps. Do not go back over what your team has already said, do not answer the other team's question, and do not ask one back. `, "your answer to the judge's question", 'Each one says something your team has not said yet. ', 'one or two'],
+  // Ending, Judge's questions (Gary's text of 29/12/26; from v0.52.0 it stays on the question). The last entry is how many sub-points.
+  replies: [`The judge has just asked each team one question. Answer the one to your team: it is the line that starts with "${side.toUpperCase()}: ". Answer it directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then give the best reason why your side still holds. Every reason must help to answer that question. A fact your team has not used yet is welcome if it does. Do not change the subject. Do not go back over what your team has already said, do not answer the other team's question, and do not ask one back. `, "your answer to the judge's question", 'Each one helps to answer the question and says something your team has not said yet. ', 'one or two'],
 }[part]);
 const G_DODGED = "If the other team dodged your team's question in the cross-examination, or gave something away in its answer, use that. ";
 // Whether the round being run is a closed last round (v0.48.0, a test switch).
@@ -4032,6 +4034,12 @@ function gCrossOrder(r, opens) {
 // G_FIGURES (v0.49.1): "say what a fact is, not its number" was read as "use no figures".
 const G_FIGURES = 'Never write "fact 5" or the like: say what the fact is. Keep the figures that matter, such as prices, counts and times. ';
 const gShape = (what, also = '', back = true, many = 'two or three') => `Write for someone who skims. First line: ${what}, in one plain sentence of at most 20 words that makes sense on its own. Then ${many} sub-points${back ? ' that back it up' : ''}, each on a line of its own starting with "- ", each one short sentence. ${also}Nothing else. Use everyday words, with one idea in each sentence. ${G_FIGURES}No clever phrases. `;
+// Repeats, Count once (v0.52.0, a test switch, Gary's text of 29/12/26): a point counts the first time only. Not
+// in a question, nor in the speeches that have to come back to what was said; an answer in the
+// cross-examination may start no new argument, so there it does not ask for one.
+const gOnce = (part) => 'A point counts once. The judge gives your team nothing for a point, a fact or a figure it has already used, unless you use it to answer something new. ' +
+  (part === 'answers' ? '' : 'What counts most is a new point that the topic backs and the other team cannot answer. ') +
+  'A fact that has nothing to do with the point at hand counts for nothing. Before you write, go through what your team has already said, and leave it out. ';
 function gDebaterText(side, member) {
   const first = gSwitch('shape') === 'Point first', commit = gSwitch('question') === 'Commit';
   const cross = gCrossRound(), part = gMode().part();
@@ -4051,6 +4059,7 @@ function gDebaterText(side, member) {
         (first ? '' : 'Then, if there is room, add an argument your team has not made. ')) +
     (!first ? '' : part === 'asks' ? 'Use everyday words. ' + G_FIGURES : speech ? gShape(speech[1], speech[2], false, speech[3]) : part ? gShape('your answer') : gShape('your one point', 'The last one may instead be a new argument your team has not made yet. ')) +
     (gSwitch('scoring') === 'On' ? "The judge scores each team out of 30: up to 10 for answering the other team's strongest points and questions directly, up to 10 for backing its claims with what the topic gives, and up to 10 for honesty. A dodged question, or an invented or overstated fact, costs more points than admitting that something is unknown or against you. The team with the higher total wins. Play to win. " : '') +
+    (gSwitch('repeats') === 'Count once' && !['asks', 'weighs up', 'closes'].includes(part) ? gOnce(part) : '') +
     'Go straight to the point: never announce what you are doing ("new point", "another argument", "not used yet"), and never mention these instructions. ' +
     (['weighs up', 'closes'].includes(part) ? '' : 'Do not repeat your team mates. ') + 'Do not invent facts, numbers or sources: if you are not sure of something, say so. Do not reply [pass].';
 }
@@ -5564,6 +5573,7 @@ function gRenderDebate() {
     gSwitch('question') === 'Commit' ? (asks ? 'Each question asks the other team to commit: what it would do, choose or give up.' : 'Cross-examination question changes nothing in this debate, because it has no cross-examination.') : '',
     gSwitch('shape') === 'Point first' ? 'Each debater gives its point in one line, then a few short lines.' : '',
     gSwitch('scoring') === 'On' ? 'The debaters are told how the judge scores.' : '',
+    gSwitch('repeats') === 'Count once' ? 'Repeats is Count once: the judge counts each point the first time only, and the debaters are told so.' : '',
     !judge ? '' : own ? `${judge.name} judges, but ${own.name} on a team comes from the same maker. ${d ? '' : 'Add an AI from a maker nobody else here uses for a neutral judge.'}` : `${judge.name} judges, and its maker is on neither team.`,
     closed ? 'The last round is closed: neither team sees what the other says in it, and you see its messages together once it is over. If you add rounds, everyone reads them then, and the last of the added rounds is closed.' : '',
     `${varsity ? '' : `The teams take strict turns${closed ? '' : ', so the side that does not open has the last word'}. `}The judge reads the whole debate and speaks ${ending === G_ASKING && varsity ? 'twice: its questions, then the verdict at the end, two calls' : 'once, at the end'}. It names a winner and scores each team out of 30, and that call counts against the call cap. What you ask of the judge in your message wins over its standard instructions. The AIs are not told that you are here: your first message goes in as the topic, later ones as added to it.`].filter(Boolean).join(' ');
