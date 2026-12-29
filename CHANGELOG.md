@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.52.0, 29/12/26 2306 hrs
+- Debate team, new test switch Repeats (Free), for Format Rounds and Varsity (Gary, 29/12/26). Free is as before. With Count once the judge counts each point, fact or figure the first time only, unless it answers something new, and the debaters are told so.
+- The debaters are not told it in a question of the cross-examination, nor in Varsity's third speeches and closings, which have to come back to what was said. In an answer of the cross-examination the sentence that asks for new points is left out.
+- Ending on Judge's questions: a reply has to stay on the question, and a fact the team has not used yet is welcome only if it helps to answer it. Before, some replies went off to a new fact that had nothing to do with the question.
+- Ending on Judge's questions: the AIs are told from the start that the judge asks each team one question before the verdict, and the second speeches no longer say that they are the last chance for a new argument.
+- With every other setting, what the AIs are sent is as in v0.51.1. No other mode changed. No ac-chat change.
+
 ## v0.51.1, 29/12/26 2230 hrs
 - Unrestricted (added in v0.50.0) is taken out again (Gary, 29/12/26): by default its company keeps what is sent and may train on it and sell it. The usage meter holds no reply from it.
 - It is gone from the page, ac-chat, the prices, the price run, README and the checks. Everything else, v0.51.0's Ending switch included, is as it was.

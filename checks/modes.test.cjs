@@ -527,17 +527,17 @@ const shots = process.env.SHOTS;
   await debate(null); await toss(false); await go();
   const plain = calls.map((c) => JSON.stringify(c.messages)), plainTexts = calls.map(roleText);
   assert.equal(who(), 'acbd'.repeat(3) + 'j');
-  assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch|last round|weighing up|third speech|judge's question/i.test(x)), 'nothing of the switches reaches an AI while they are off');
+  assert.ok(plain.every((x) => !/ross-examination|judge scores each team|Test switch|last round|weighing up|third speech|judge's question|counts? each point once|point counts once/i.test(x)), 'nothing of the switches reaches an AI while they are off');
   assert.match(lastOf(calls.at(-1)), /against the team that made it\. Count a dodged question against the team that dodged it, more than an honest admission\./);
   assert.match(lastOf(calls.at(-1)), /the page reads the result from it\. Your second and third lines must be the scores, in exactly this form with your own numbers: "FOR: answers N\/10, evidence N\/10, honesty N\/10" and "AGAINST: [^"]*"\. [\s\S]*The winning team must have the higher total\. These three lines always come first, even if the topic lists what the verdict must cover\.\nThen the verdict itself/);
   assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18 ·/);
-  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Cross-examination question:\*\* Weakest claim\n- \*\*Test switch, Reply shape:\*\* Prose\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n- \*\*Test switch, Last round:\*\* In turn\n- \*\*Test switch, Format:\*\* Rounds\n- \*\*Test switch, Ending:\*\* Speeches\n/);
+  assert.match(await page.evaluate(() => gMarkdown()), /- \*\*Test switch, Cross-examination:\*\* Off\n- \*\*Test switch, Cross-examination question:\*\* Weakest claim\n- \*\*Test switch, Reply shape:\*\* Prose\n- \*\*Test switch, Debaters know the scoring:\*\* Off\n- \*\*Test switch, Opens:\*\* Coin toss\n- \*\*Test switch, Last round:\*\* In turn\n- \*\*Test switch, Format:\*\* Rounds\n- \*\*Test switch, Ending:\*\* Speeches\n- \*\*Test switch, Repeats:\*\* Free\n/);
   // Set up: folded, this mode's switches only, fixed from the start until New chat
   await debate(null); await page.click('#gsetup-btn');
   assert.equal(await page.isVisible('#g-tests summary'), true); assert.equal(await page.$eval('#g-tests', (e) => e.open), false);
   await page.click('#g-tests summary');
   assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.parentNode.firstChild.textContent, [...x.options].map((o) => o.textContent).join('/'), x.value])),
-    [['Cross-examination', 'Off/On', 'Off'], ['Cross-examination question', 'Weakest claim/Commit', 'Weakest claim'], ['Reply shape', 'Prose/Point first', 'Prose'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss'], ['Last round', 'In turn/Closed', 'In turn'], ['Format', 'Rounds/Varsity', 'Rounds'], ['Ending', "Speeches/Judge's questions/None", 'Speeches']]);
+    [['Cross-examination', 'Off/On', 'Off'], ['Cross-examination question', 'Weakest claim/Commit', 'Weakest claim'], ['Reply shape', 'Prose/Point first', 'Prose'], ['Debaters know the scoring', 'Off/On', 'Off'], ['Opens', 'Coin toss/FOR/AGAINST', 'Coin toss'], ['Last round', 'In turn/Closed', 'In turn'], ['Format', 'Rounds/Varsity', 'Rounds'], ['Ending', "Speeches/Judge's questions/None", 'Speeches'], ['Repeats', 'Free/Count once', 'Free']]);
   const sw = (k, v) => page.selectOption(`#g-tests-rows select[data-key="${k}"]`, v);
   await sw('cross', 'On'); await sw('opens', 'AGAINST');
   assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('ac-group')).switches), { debate: { cross: 'On', opens: 'AGAINST' } });
@@ -551,11 +551,11 @@ const shots = process.env.SHOTS;
   assert.doesNotMatch(await page.evaluate(() => gMarkdown()), /Test switch/);
   await page.selectOption('#gmode', 'debate'); assert.equal(await page.isVisible('#g-tests'), true);
   await page.evaluate(() => { $('g-topic').value = 'Tea beats coffee'; }); reply = judge('WINNER: AGAINST\n' + SC(6, 8)); await go();
-  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), Array(8).fill(true));
+  assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => x.disabled)), Array(9).fill(true));
   assert.equal(who(), 'acbd' + 'cabd' + 'acbd' + 'j');
   await page.evaluate(() => { delete gs.switches; gSave(); });
   assert.match(await page.evaluate(() => gMarkdown()), /Cross-examination:\*\* On/, 'fixed until New chat, whatever Set up says');
-  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Weakest claim'], [false, 'Prose'], [false, 'Off'], [false, 'Coin toss'], [false, 'In turn'], [false, 'Rounds'], [false, 'Speeches']]);
+  await page.click('#newchat'); assert.deepEqual(await page.$$eval('#g-tests-rows select', (l) => l.map((x) => [x.disabled, x.value])), [[false, 'Off'], [false, 'Weakest claim'], [false, 'Prose'], [false, 'Off'], [false, 'Coin toss'], [false, 'In turn'], [false, 'Rounds'], [false, 'Speeches'], [false, 'Free']]);
   // a setting that is not on the list is dropped
   await open({ mode: 'debate', members: duo(), switches: { debate: { cross: 'Maybe', opens: 'FOR', nope: 'On' }, open: { cross: 'On' } } });
   assert.deepEqual(await page.evaluate(() => gs.switches), { debate: { opens: 'FOR' } });
@@ -766,10 +766,13 @@ const shots = process.env.SHOTS;
   const ASKED = 'FOR: How much does a pot cost you?\nAGAINST: Who cleans the machine?', ASKS = "Judge's questions", JUDGED = 'WINNER: AGAINST\n' + SC(6, 8);
   const isAsk = (b) => /You are the judge of this debate\. This is not the verdict yet/.test(lastOf(b)), asker = (say = { t: ASKED }) => (b, t, i) => (isAsk(b) ? say : judge(JUDGED)(b, t, i));
   const askText = (sides) => `You are the judge of this debate. This is not the verdict yet: do not name a winner, give no scores, and do not say which team is ahead. The usual chat rules do not apply to this turn: no word limit from the group, and do not reply [pass]. Topic: "Tea beats coffee". The FOR team said yes to it: ${sides[0]}. The AGAINST team said no to it: ${sides[1]}.\nRead the whole debate. For each team, find the strongest point against it that it has not answered, or has only brushed aside. Then ask each team one question about that point. Pick points that the facts in the topic can help to answer. Do not pick a point that hangs only on something both teams have already called unknown, and do not ask a team what it has already answered. Take a different point for each team.\nWrite exactly two lines and nothing else. The first line starts with "FOR: " and holds your question to the FOR team. The second line starts with "AGAINST: " and holds your question to the AGAINST team. Each question is one sentence of at most 35 words that makes sense on its own. Use everyday words. Never write "fact 5" or the like: say what the fact is. Add no argument of your own.`;
-  const ANSWER = (s) => `The judge has just asked each team one question. Answer the one to your team: it is the line that starts with "${s}: ". Answer it directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then give the best reason why your side still holds. Use something from the topic that your team has not used yet, if it helps. Do not go back over what your team has already said, do not answer the other team's question, and do not ask one back. `;
-  const ONEORTWO = `Write for someone who skims. First line: your answer to the judge's question, in one plain sentence of at most 20 words that makes sense on its own. Then one or two sub-points, each on a line of its own starting with "- ", each one short sentence. Each one says something your team has not said yet. Nothing else. Use everyday words, with one idea in each sentence. ${WORDS.replace('Use everyday words. ', '')}No clever phrases. `;
+  const ANSWER = (s) => `The judge has just asked each team one question. Answer the one to your team: it is the line that starts with "${s}: ". Answer it directly in your first sentence. If the honest answer is no, or unknown, or hurts your side, say so. Then give the best reason why your side still holds. Every reason must help to answer that question. A fact your team has not used yet is welcome if it does. Do not change the subject. Do not go back over what your team has already said, do not answer the other team's question, and do not ask one back. `;
+  const ONEORTWO = `Write for someone who skims. First line: your answer to the judge's question, in one plain sentence of at most 20 words that makes sense on its own. Then one or two sub-points, each on a line of its own starting with "- ", each one short sentence. Each one helps to answer the question and says something your team has not said yet. Nothing else. Use everyday words, with one idea in each sentence. ${WORDS.replace('Use everyday words. ', '')}No clever phrases. `;
   const WEIGHT = " Before this verdict you asked each team one question. Weigh the replies as you weigh the answers to the other team's questions. A reply may use facts from the topic that nobody used before.";
   const ASKLINE = (y, x) => `The judge's questions. The judge asks each team one question, about a point it has not answered yet. The ${y} team replies first and the ${x} team ends the debate.`;
+  // what Judge's questions changes before the ending (v0.52.0): the judge's part in the first line, and the second speeches
+  const LAST = "It is your team's last chance to bring a new one. ", BEST = 'After this your team only answers questions, so make it your best one. ', ONCE = 'J, who speaks once, when the rounds are over.', TWICE = 'J, who asks each team one question near the end and then gives the verdict.';
+  const asAsked = (t) => t.replaceAll(LAST, BEST).replaceAll(ONCE, TWICE);
   const verdictOf = (c) => lastOf(c).slice(lastOf(c).indexOf('Verdict. The debate'));
   for (const [x, before, end, X, Y] of [[{ cross: 'On', opens: 'AGAINST', question: 'Commit', shape: 'Point first', scoring: 'On' }, 'acbd' + 'cabd', 'jca', 'AGAINST', 'FOR'], [{ opens: 'FOR' }, 'cadb', 'jac', 'FOR', 'AGAINST']]) {
     const k = before.length, all = async (e) => { await debate({ ...x, format: 'Varsity', ...(e ? { ending: e } : {}) }); reply = asker(); await go(); return calls.map((c) => JSON.stringify(c.messages)); };
@@ -779,7 +782,8 @@ const shots = process.env.SHOTS;
     assert.equal((await lines()).some((l) => /^(Weighing up|Closing|The judge's questions)\./.test(l)), false); assert.match(await text('#gbar'), /Verdict: the AGAINST team wins, 24 to 18/);
     // Judge's questions
     await debate({ ...x, format: 'Varsity', ending: ASKS }, duo(), { guess: true }); assert.match(await text('#gbar'), x.cross ? /3 rounds · up to 12 calls/ : /2 rounds · up to 8 calls/); reply = asker(); await go();
-    assert.equal(who(), before + end + 'j'); assert.deepEqual(calls.slice(0, k).map((c) => JSON.stringify(c.messages)), speeches.slice(0, k), 'nothing changes before the ending');
+    assert.equal(who(), before + end + 'j'); assert.deepEqual(calls.slice(0, k).map((c) => JSON.stringify(c.messages)), speeches.slice(0, k).map(asAsked), 'only those two texts change before the ending');
+    assert.deepEqual(calls.slice(0, k).map((c) => [roleText(c).includes(BEST), lastOf(c).includes(TWICE)]), calls.slice(0, k).map((_, i) => [i === 2 || i === 3, i < 4])); assert.ok(speeches.every((t) => !t.includes(BEST) && !t.includes(TWICE)) && none.every((t) => !t.includes(BEST) && !t.includes(TWICE)));
     assert.equal((await partsOf()).split(' ').slice(-3).join(' '), 'questions replies replies');
     const [ask, r1, r2, verdict] = calls.slice(k);
     assert.ok(lastOf(ask).endsWith('\n\n' + askText(['C, D', 'A, B'])), lastOf(ask).slice(-600)); assert.match(lastOf(ask), /- Output only the message itself: /); assert.doesNotMatch(lastOf(ask), /Post one message per turn|only the verdict|\[pass\] \(seen/);
@@ -824,6 +828,28 @@ const shots = process.env.SHOTS;
   const qn = await noteOf({ format: 'Varsity', ending: ASKS, shape: 'Point first' }); assert.match(qn, /Ending is Judge's questions: [\s\S]*speaks twice: /); assert.match(qn, /Each debater gives its point in one line, then a few short lines\./); assert.doesNotMatch(qn, IDLE); assert.doesNotMatch(qn, /weighs up|back it up/);
   assert.match(await noteOf({ format: 'Varsity', ending: 'None', cross: 'On' }), /Ending is None: nothing comes between them and the verdict but the cross-examination\. [\s\S]*speaks once, at the end/);
   ok("Ending: Judge's questions is a round of its own with its own texts, no verdict and no replies when it fails; None goes straight to the verdict; with Speeches, or with Rounds, nothing changes");
+
+  // ---------- Repeats (v0.52.0): Count once ----------
+  const NEWEST = 'What counts most is a new point that the topic backs and the other team cannot answer. ';
+  const COUNT = 'A point counts once. The judge gives your team nothing for a point, a fact or a figure it has already used, unless you use it to answer something new. ' + NEWEST + 'A fact that has nothing to do with the point at hand counts for nothing. Before you write, go through what your team has already said, and leave it out. ';
+  const TALLY = ' Count each point once, the first time a team makes it. A team gains nothing by giving the same point, fact or figure again, unless it uses it to answer something new. Give the most to points that the topic backs and that the other team could not answer. A fact that has nothing to do with the point at hand counts for nothing.';
+  // which: per turn, n the whole passage, a without the sentence on new points, . nothing; the last call is the verdict
+  for (const [x, which] of [[{ cross: 'On' }, 'nnnn' + '.a.a' + 'nnnn'], [{ last: 'Closed', scoring: 'On', shape: 'Point first' }, 'n'.repeat(12)],
+    [{ format: 'Varsity', cross: 'On', shape: 'Point first' }, 'nnnn' + '.a.a' + '....'], [{ format: 'Varsity', cross: 'On', ending: ASKS, scoring: 'On' }, 'nnnn' + '.a.a' + '.nn'], [{ format: 'Varsity', ending: 'None' }, 'nnnn']]) {
+    const run = async (y) => { await debate({ opens: 'AGAINST', ...x, ...y }); reply = asker(); await go(); return calls.map((c) => [c.model, lastOf(c)]); };
+    const free = await run({}), once = await run({ repeats: 'Count once' }); assert.equal(once.length, which.length + 1);
+    once.forEach(([m, t], i) => {
+      const add = { n: COUNT, a: COUNT.replace(NEWEST, ''), '.': '' }[which[i]];
+      const want = i === which.length ? free[i][1].replace('more than an honest admission.', (z) => z + TALLY) : free[i][1].replace(GO, add + GO);
+      assert.equal(m, free[i][0]); assert.equal(t, want, `${JSON.stringify(x)}, call ${i + 1}`);
+    });
+    assert.deepEqual(await run({ repeats: 'Free' }), free);
+  }
+  // rounds added after a Varsity debate are normal ones, so every turn has it
+  await debate({ format: 'Varsity', opens: 'AGAINST', repeats: 'Count once' }, duo(), { callCap: 60 }); await go(); await go(); assert.equal(calls.length, 9 + 13); assert.ok(calls.slice(9, 21).every((c) => roleText(c).includes(COUNT)));
+  assert.match(await page.evaluate(() => gMarkdown()), /Test switch, Repeats:\*\* Count once/);
+  assert.match(await noteOf({ repeats: 'Count once' }), /Repeats is Count once: the judge counts each point the first time only/); assert.doesNotMatch(await noteOf(null), /Repeats/);
+  ok('Repeats, Count once: one passage for the debaters where it belongs and one for the judge, in Rounds and in Varsity; Free changes nothing');
 
   // ---------- Guess the winner (v0.47.0) ----------
   const LOW = 'WINNER: FOR\n' + SC(5, 9), leak = () => page.evaluate(() => /WINNER|WINS|team wins|lower total|answered every point|Hm, tea/i.test($('glog').textContent + $('gbar').textContent + $('gbar-what').title));
