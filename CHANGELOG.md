@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.50.0, 29/12/26 2148 hrs
+- Unrestricted (unrestricted.gg) is a new AI, in AI chat and Group chat (Gary, 29/12/26): models `unrestricted` and `unrestricted-fast`, letter U in lime. Text only: its docs name no photos, PDFs or Thinking levels.
+- It runs only with a key marked incognito. Its terms let the company keep, train on and sell what goes through an ordinary key, and leave incognito keys out. Before every reply ac-chat asks the service whether the key is incognito, and sends nothing of the chat unless the answer says so. A refusal says what to do.
+- A missing key, an account key in place of a caller key, a spent budget and a model the key may not use each have their own message.
+- Prices built in from its price page of 29/12/26, cached input included. When it gives no token count, the cost is an estimate from the length of the text.
+- Migration 0006 lets the usage meter and the Prices editor store the new provider: Gary runs the SQL in README. New secret: `AC_UNRESTRICTED_API_KEY`.
+- The fortnightly price run checks its prices too.
+
 ## v0.49.1, 29/12/26 0720 hrs
 - Debate team, test switch Reply shape on Point first: the debaters are now told to keep the figures that matter, such as prices, counts and times, and never to write "fact 5" or the like (Gary, 29/12/26). The old words, "Say what a fact is, not its number", were read as "use no figures".
 - Debate team, test switch Format on Varsity: in the third speech (weighs up) the debaters are told that answering the other team, or checking its sums with the figures in the topic, is not a new argument. The judge is told the same about sums.

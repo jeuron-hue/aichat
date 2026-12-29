@@ -41,6 +41,10 @@ function mockFn(body, res) {
     'spacexai/nocredit': [502, { error: 'no_credit', status: 402, message: 'grok answered 402: Insufficient credits' }],
     'spacexai/free': [502, { error: 'not_free', status: 403, message: 'grok answered 403: not available on the free tier' }],
     'spacexai/budget': [502, { error: 'budget', status: 402, message: 'grok answered 402: Budget exceeded' }],
+    'u-open': [502, { error: 'not_incognito', message: 'unrestricted says this key is not incognito. Nothing was sent.' }],
+    'u-spent': [502, { error: 'no_credit', status: 402, message: 'unrestricted answered 402: Budget spent' }],
+    'u-model': [502, { error: 'no_access', status: 403, message: 'unrestricted answered 403: Model not allowed for this key' }],
+    'u-acct': [502, { error: 'key_format', message: 'AC_UNRESTRICTED_API_KEY holds an account key (sbk_).' }],
     noaccess: [502, { error: 'no_access', status: 403, message: "amazon answered 403: You don't have access to the model with the specified model ID." }],
   };
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
@@ -547,6 +551,23 @@ const server = http.createServer((req, res) => {
   });
   assert.deepEqual(split, { rows: [['Grok', 'spacexai/grok-4.7', '8.00'], ['Grok', 'spacexai/grok-4.7:cache-read', '0.5000'], ['Ergo via Vercel', 'amazon/ergo-1.0', '0.9000']], db: ['vercel', 'vercel', 'gemini'] });
   ok('Grok is in the AI list with its Thinking levels; no credit, free tier and budget say what to do at Vercel; its usage shows apart from Ergo via Vercel');
+
+  // Unrestricted (v0.50.0): an AI of its own, text only, no Thinking picker, incognito key only
+  await page.selectOption('#prov1', 'unrestricted'); await page.waitForTimeout(200);
+  assert.deepEqual(await page.$$eval('#model1 option', (os) => os.map((o) => o.value).filter((v) => !/^__/.test(v))), ['unrestricted', 'unrestricted-fast']);
+  assert.equal(await page.isVisible('#think1'), false);
+  assert.deepEqual(await page.evaluate(() => takes('unrestricted', 'unrestricted')), { image: false, pdf: false });
+  await say('hello Unrestricted');
+  r = await lastReplies(1); assert.equal(r[0].err || '', '');
+  const ub = seen.filter((b) => b.model === 'unrestricted').at(-1); assert.deepEqual([ub.provider, ub.thinking], ['unrestricted', undefined]);
+  for (const [id, re] of [['u-open', /^Nothing was sent\. aichat uses Unrestricted only with a key marked incognito.*AC_UNRESTRICTED_API_KEY/s], ['u-spent', /budget is spent.*monthly cap.*out of credits/s], ['u-model', /key may not use u-model/], ['u-acct', /caller key, which starts with sbc_/]]) {
+    await page.selectOption('#model1', '__other__'); await page.fill('#custom1', id);
+    await say('hello ' + id);
+    r = await lastReplies(1); assert.match(r[0].err, re);
+  }
+  await page.selectOption('#model1', 'unrestricted');
+  assert.deepEqual(await page.evaluate(() => [provOfId('unrestricted'), provOfId('unrestricted-fast:cache-read'), provOfId('deepseek-flash-v1214-unrestricted'), provOfId('deepseek-flash'), moreModels('deepseek').some((m) => /unrestricted/.test(m)), toDb('unrestricted'), costU('unrestricted', { in: 1e6, out: 1e6, cread: 1e6 }), G_SKIP.not_incognito]), ['unrestricted', 'unrestricted', 'unrestricted', 'deepseek', false, 'unrestricted', 1.005, 'key is not incognito']);
+  ok('Unrestricted is in the AI list, text only and with no Thinking picker; a key that is not incognito, a spent budget, a model not allowed and an account key say what to do');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');

@@ -44,14 +44,15 @@
 //                                         looked into a video, v0.26.1; usage.cread and
 //                                         usage.cwrite: input tokens Bedrock read from and
 //                                         wrote to its prompt cache, part of in, v0.29.1;
-//                                         cread also for Grok, v0.30.0; usage.search: web
+//                                         cread also for Grok, v0.30.0, and Unrestricted,
+//                                         v0.50.0; usage.search: web
 //                                         searches made, each with a fee, and usage.pages:
 //                                         the input tokens they brought in, part of in and
 //                                         an estimate for ChatGPT, v0.32.0)
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, no_search, bad_level, bad_image, needs_verification,
+// error is one kind: no_key, key_format, not_incognito, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, no_search, bad_level, bad_image, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -136,6 +137,19 @@ const IA_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 // high, xhigh, default high; no way to turn it off given). Usage is recorded as provider 'vercel',
 // which the ac tables already admit; the page tells the two apart by the model id.
 const viaVercel = (p?: Provider) => p === 'vercel' || p === 'grok';
+// Unrestricted (v0.50.0, Gary 29/12/26): provider 'unrestricted', the chat models of unrestricted.gg
+// (EZO Labs Inc., US). Its docs, terms, privacy policy and price page, read 29/12/26:
+// - POST /v1/chat/completions, OpenAI style, "stream": true ends with [DONE]; Authorization: Bearer
+//   with a caller key (sbc_...). An account key (sbk_...) gets 401 there. GET /v1/models needs a key.
+// - Not in the docs: photo or PDF input, a reasoning setting, stream_options, a usage object in a
+//   stream. So text only, no Thinking level, no stream_options, and a reply with no usage object is
+//   counted as an estimate. Reasoning is billed as output, so it gets Ergo's reply room.
+// - Terms, section 14, and the privacy policy: requests and replies made with an ordinary key are
+//   kept with no automatic deletion, train its models and may be sold on. Requests made with a key
+//   marked incognito are left out. So nothing of the chat is sent until GET /v1/keys/whoami ("Get
+//   the calling key") has said, on this call, that the key is incognito (incognitoProblem below).
+//   The docs do not give that reply's fields: anything short of a plain incognito: true is a refusal.
+const UNRESTRICTED = 'https://unrestricted.gg/v1';
 const DB_PROVIDER: Partial<Record<Provider, string>> = { grok: 'vercel' };
 const BEDROCK_REGION = 'us-east-1';
 const ERGO_MIN_OUT = 16_384;
@@ -155,6 +169,33 @@ function bedrockKeyProblem(key: string): string | null {
   const k = key.trim();
   const has = /A[KS]IA[A-Z0-9]{16}/.test(k) ? 'an access key ID but no 40-character secret access key after it' : 'no access key ID (AKIA followed by 16 capitals or digits)';
   return `AC_BEDROCK_API_KEY has ${has}. It holds ${k.length} characters, starting "${k.slice(0, 4)}". Put the Access key ID, a colon, then the Secret access key.`;
+}
+
+// Unrestricted: null when the key's own record says it is incognito, else why the call is refused.
+// Only field names are ever reported, never a value and never the key. Nothing here is chat text.
+async function incognitoProblem(key: string, signal: AbortSignal): Promise<{ error: string; status?: number; message: string } | null> {
+  if (/^sbk_/.test(key)) return { error: 'key_format', message: 'AC_UNRESTRICTED_API_KEY holds an account key (sbk_). The chat needs a caller key, which starts with sbc_.' };
+  let status = 0, text = '';
+  try {
+    const r = await fetch(`${UNRESTRICTED}/keys/whoami`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
+    status = r.status; text = await r.text();
+  } catch (e) {
+    return { error: 'network', message: `Could not check with unrestricted that the key is incognito, so nothing was sent: ${(e as Error).message}` };
+  }
+  if (status < 200 || status > 299) return { error: failKind(status, text, false, 'unrestricted'), status, message: `unrestricted answered ${status} to the incognito check, so nothing was sent: ${providerMessage(text)}` };
+  const names = new Set<string>(), said: unknown[] = [];
+  const walk = (o: unknown, depth: number) => {
+    if (!o || typeof o !== 'object' || depth > 3) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (!Array.isArray(o) && /^[A-Za-z_]\w{0,40}$/.test(k)) names.add(k);
+      if (/^(is_?)?incognito$/i.test(k)) said.push(v);
+      walk(v, depth + 1);
+    }
+  };
+  try { walk(JSON.parse(text), 0); } catch { /* not JSON: no field found */ }
+  if (said.length && said.every((v) => v === true)) return null;
+  return { error: 'not_incognito', message: said.length ? 'unrestricted says this key is not incognito. Nothing was sent.'
+    : `unrestricted did not say whether this key is incognito, so nothing was sent. Its answer had these fields: ${[...names].slice(0, 40).join(', ') || 'none'}.` };
 }
 
 // AWS Signature Version 4 (docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html),
@@ -195,10 +236,11 @@ const TAKES: Record<Provider, { image: boolean; pdf: boolean }> = {
   amazon: { image: false, pdf: false },
   vercel: { image: false, pdf: false },
   grok: { image: true, pdf: false },
+  unrestricted: { image: false, pdf: false },
 };
 const parts = (c: string | Part[]): Part[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 const textOf = (c: string | Part[]) => parts(c).map((x) => (x.type === 'text' ? x.text : '')).join('');
-type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel' | 'grok';
+type Provider = 'anthropic' | 'openai' | 'gemini' | 'deepseek' | 'qwen' | 'amazon' | 'vercel' | 'grok' | 'unrestricted';
 
 const SECRET: Record<Provider, string> = {
   anthropic: 'AC_ANTHROPIC_API_KEY',
@@ -209,6 +251,7 @@ const SECRET: Record<Provider, string> = {
   amazon: 'AC_BEDROCK_API_KEY',
   vercel: 'AC_VERCEL_API_KEY',
   grok: 'AC_VERCEL_API_KEY',
+  unrestricted: 'AC_UNRESTRICTED_API_KEY',
 };
 const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   openai: 'https://api.openai.com/v1/chat/completions',
@@ -217,6 +260,7 @@ const OPENAI_STYLE: Partial<Record<Provider, string>> = {
   amazon: `https://bedrock-runtime.${BEDROCK_REGION}.amazonaws.com/openai/v1/chat/completions`,
   vercel: 'https://ai-gateway.vercel.sh/v1/chat/completions',
   grok: 'https://ai-gateway.vercel.sh/v1/chat/completions',
+  unrestricted: `${UNRESTRICTED}/chat/completions`,
 };
 
 const MODEL_LISTS: Record<Provider, string> = {
@@ -230,6 +274,7 @@ const MODEL_LISTS: Record<Provider, string> = {
   // Public, no key needed; with the key Vercel adds availability. Filtered to Ergo or Grok below.
   vercel: 'https://ai-gateway.vercel.sh/v1/models',
   grok: 'https://ai-gateway.vercel.sh/v1/models',
+  unrestricted: `${UNRESTRICTED}/models`,
 };
 // Ids that are not text chat models (images, speech, embeddings and so on).
 // Vision chat models (qwen-vl and the like) stay in: they read photos.
@@ -483,6 +528,14 @@ function failKind(status: number, text: string, video = false, p?: Provider, sea
     if (status === 403 && /free.?tier/.test(t)) return 'not_free';
     if (status === 403 && /restrict|allow.?list/.test(t)) return 'no_access';
   }
+  // Unrestricted's error table (docs, 29/12/26): 402 budget spent, 403 a revoked key or a model the
+  // key may not use, 429 over the key's own request limit. "Budget" may be the key's cap or the
+  // account's credits; the page names both.
+  if (p === 'unrestricted') {
+    if (status === 402) return 'no_credit';
+    if (status === 403 && /model/.test(t) && !/revoked/.test(t)) return 'no_access';
+    if (status === 429) return 'rate_limit';
+  }
   // Free tiers (Gemini, Qwen): a used-up daily or one-off free allowance is free_quota; a
   // per-minute free limit is only rate_limit. Gemini names the limit in quotaId, e.g.
   // "GenerateRequestsPerDayPerProjectPerModel-FreeTier"; Qwen says "free tier ... exhausted".
@@ -654,10 +707,10 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
   }
   const conv = msgs.map((m) => ({ role: m.role, content: openaiContent(m.content) }));
   const all = b.system ? [{ role: 'system', content: b.system }, ...conv] : conv;
-  // stream_options is not sent to Vercel (v0.14.0): its docs do not say it is accepted.
-  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, ...(viaVercel(p) ? {} : { stream_options: { include_usage: true } }), ...chatThinking(p, b.thinking) };
+  // stream_options is not sent to Vercel (v0.14.0) or Unrestricted (v0.50.0): their docs do not say it is accepted.
+  const body: Record<string, unknown> = { model: b.model, messages: all, stream: true, ...(viaVercel(p) || p === 'unrestricted' ? {} : { stream_options: { include_usage: true } }), ...chatThinking(p, b.thinking) };
   if (p === 'amazon' || viaVercel(p)) body.max_completion_tokens = Math.max(maxTokens, ERGO_MIN_OUT);
-  else body.max_tokens = maxTokens;
+  else body.max_tokens = p === 'unrestricted' ? Math.max(maxTokens, ERGO_MIN_OUT) : maxTokens;
   return {
     url: OPENAI_STYLE[p]!,
     init: { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) },
@@ -910,8 +963,9 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       if (Array.isArray(d.tool_calls) && d.tool_calls.length) out.other('tool call');
       for (const [k, v] of Object.entries(d)) if (!QUIET_KEYS.has(k) && v != null && v !== '' && !(Array.isArray(v) && !v.length)) out.other(k.replace(/_/g, ' '));
       if (j.usage) { usage.in = j.usage.prompt_tokens; usage.out = j.usage.completion_tokens; hiddenTokens = j.usage.completion_tokens_details?.reasoning_tokens ?? 0;
-        // Grok's cached input costs a quarter of the normal rate (v0.30.0); it is part of prompt_tokens.
-        const cr = p === 'grok' ? Math.min(Number(j.usage.prompt_tokens_details?.cached_tokens) || 0, usage.in ?? 0) : 0;
+        // Grok's cached input costs a quarter of the normal rate (v0.30.0), Unrestricted's a fiftieth
+        // (v0.50.0); it is part of prompt_tokens.
+        const cr = p === 'grok' || p === 'unrestricted' ? Math.min(Number(j.usage.prompt_tokens_details?.cached_tokens) || 0, usage.in ?? 0) : 0;
         if (cr) usage.cread = cr;
         // xAI counts reasoning apart from completion_tokens; the total says whether it was left out.
         const rest = p === 'grok' ? Number(j.usage.total_tokens) - (usage.in ?? 0) : 0;
@@ -1161,6 +1215,11 @@ Deno.serve(async (req) => {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), WALL_MS);
   req.signal.addEventListener('abort', () => ctl.abort()); // Stop pressed in the page
+
+  if (p === 'unrestricted') {
+    const no = await incognitoProblem(key, ctl.signal);
+    if (no) { clearTimeout(timer); return json(502, no); }
+  }
 
   const { url, init, aws, ia } = await request(p, key, b);
   let res: Response;
