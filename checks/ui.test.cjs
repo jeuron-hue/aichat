@@ -584,6 +584,30 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.locator('.turn-user').last().locator('img').count(), 1);
   assert.match(await page.locator('.turn-user').last().textContent(), /spec\.pdf.*notes\.txt.*what is in these/);
   ok('Claude gets the photo and PDF as parts and the text file inline; the message shows them');
+  // v0.54.0: Copy on what you sent takes your text alone; a refused copy says so, on every Copy button
+  await page.evaluate(() => { window.__copied = null; window.__real = navigator.clipboard.writeText; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  const mine = page.locator('.turn-user').last();
+  await mine.locator('.ucopy').click();
+  assert.equal(await page.evaluate(() => window.__copied), 'what is in these?');
+  assert.equal(await mine.locator('.ucopy').textContent(), 'Copied');
+  const twoLines = '  **Bold** <b>tag</b>\n\n- line *two*  ';
+  await say(twoLines); await page.locator('.turn-user').last().locator('.ucopy').click();
+  assert.equal(await page.evaluate(() => window.__copied), twoLines.trim());
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+  for (const [box, btn] of [['.turn-user', '.ucopy'], ['.reply', '.copy']]) {
+    const b = page.locator(box).last();
+    await b.locator(btn).click(); await b.locator(btn).click();
+    assert.equal(await b.locator(btn).textContent(), 'Not copied');
+    assert.equal(await b.locator('.copy-note').count(), 1);
+    assert.match(await b.locator('.copy-note').textContent(), /blocked the copy/);
+  }
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => {}; });
+  for (const [box, btn] of [['.turn-user', '.ucopy'], ['.reply', '.copy']]) await page.locator(box).last().locator(btn).click();
+  assert.equal(await page.locator('.copy-note').count(), 0);
+  await page.waitForFunction(() => [...document.querySelectorAll('.ucopy, .copy')].every((b) => b.textContent === 'Copy'));
+  assert.equal(await page.evaluate(() => { addUserBubble('', [{ name: 'alone.pdf' }], Date.now()); const d = $('log').lastChild; d.remove(); return d.querySelectorAll('button').length; }), 0);
+  await page.evaluate(() => { navigator.clipboard.writeText = window.__real; });
+  ok('Copy on your own message takes its exact text; a blocked copy says so; a message with only a file has no Copy');
   await pk(1); await page.selectOption('#prov1', 'deepseek'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', 'deepseek-v4-pro');
   await page.setInputFiles('#pick-photo', { name: 'dot2.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
   await page.waitForFunction(() => /DeepSeek cannot see dot2\.png; it will get your text only/.test(document.getElementById('attach-note').textContent));
@@ -1150,7 +1174,9 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent) && document.querySelectorAll('#glog .gdiv').length === 3);
   const lastClaude = seen.filter((b) => b.system && /group chat/.test(b.system) && b.model === 'claude-haiku-5-5').at(-1);
   assert.match(lastClaude.messages.at(-1).content, /\[System\] There is also a real person in the group, "Host"[\s\S]*Host: Use sieves, not sodium\./);
-  assert.match(await page.textContent('#glog .gme'), /\d{4} hrsHostUse sieves, not sodium\./);
+  assert.match(await page.textContent('#glog .gme'), /^Copy\d{4} hrsHostUse sieves, not sodium\./);
+  await page.click('#glog .gme .gcopy'); assert.equal(await page.evaluate(() => window.__copied), 'Use sieves, not sodium.');
+  assert.equal(await page.textContent('#glog .gme .gcopy'), 'Copied');
   assert.match(await page.textContent('.hint'), /The AIs now know you are in the group\./);
   ok('Gary jumps in: his message goes in before the next speaker and the AIs are told he joined');
   // both chats stay alive; the toggle shows a background run

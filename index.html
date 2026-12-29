@@ -245,6 +245,9 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .turn-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .turn-head .you{font-size:13px;font-weight:700}
 .turn-head .t{font:400 11px/1 var(--font-mono);color:var(--ink-muted)}
+.turn-head .ucopy{min-height:26px;height:26px;margin:-4px -6px -4px auto;padding:0 6px}
+.turn-head,.file-head{flex-wrap:wrap}
+.copy-note{flex:1 1 100%;font:400 13px/18px var(--font-sans);color:var(--fail);white-space:normal}
 .turn-text{white-space:pre-wrap;font-size:15px;line-height:1.55}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
 .tabs{display:none}
@@ -421,6 +424,7 @@ body:not(.in) .modes{display:none}
 .gme{display:flex;flex-direction:column;align-items:flex-end}
 .gmsg[class*="pv-"] .gbub{background:color-mix(in srgb,var(--pc) var(--wash-bub),var(--bubble))}
 .gme .gbub{max-width:min(560px,100%);background:var(--user);border-color:var(--user-line);color:var(--ink)}
+.gme .ghead{justify-content:flex-end}.gme:not(.gtopic) .copy-note{text-align:right}
 .gtopic{align-items:stretch;margin:6px 0 14px;padding:12px 14px;background:var(--bg);border:1px solid var(--line-strong);border-radius:10px}
 .gtopic .ghead{flex-direction:row-reverse;justify-content:flex-end}
 .gtopic .who{font:600 11.5px/1.4 var(--font-mono);color:var(--ink-2);text-transform:uppercase}
@@ -588,6 +592,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
   .grow2 .gname{flex:1;min-width:0;max-width:none}
   #glog{padding:10px 10px 0;gap:11px}
   .gmsg .tile{width:30px;height:30px}
+  /* Copy keeps its small look and takes a finger's worth of room (v0.54.0) */
+  .gcopy,.ucopy{position:relative} .gcopy::after,.ucopy::after{content:'';position:absolute;inset:-10px -6px -6px}
   .gsetup{top:0;left:0;width:auto;border-left:0;z-index:60}
   body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:0}
   /* two lines, so the calls and the session spend show on a phone too (v0.32.0) */
@@ -1008,7 +1014,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.53.1';
+const APP_VERSION = '0.54.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -2426,14 +2432,33 @@ function renderExtras(box, x, note) {
     if (nb) { nb.textContent = t; nb.hidden = !t; }
   }
 }
-const flash = (btn, said, back) => { btn.textContent = said; setTimeout(() => (btn.textContent = back), 1500); };
-$('log').addEventListener('click', async (ev) => {
+// Every Copy button goes through here (v0.54.0): it says Copied, or says that the browser refused.
+async function copyText(btn, text) {
+  const row = btn.parentElement, old = row.querySelector('.copy-note');
+  if (old) old.remove();
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); } catch { ok = false; }
+  btn.textContent = ok ? 'Copied' : 'Not copied';
+  clearTimeout(btn.copyTimer); btn.copyTimer = setTimeout(() => (btn.textContent = 'Copy'), ok ? 1500 : 6000);
+  if (ok || row.querySelector('.copy-note')) return;
+  const n = document.createElement('span'); n.className = 'copy-note'; n.setAttribute('role', 'alert');
+  n.textContent = 'The browser blocked the copy, so nothing is on the clipboard. Select the text and copy it by hand.';
+  row.appendChild(n);
+}
+// The Copy button on what you sent (Gary, 30/12/26), on both screens: exactly the text of the message.
+function copySent(cls, text) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'quiet ' + cls; b.textContent = 'Copy';
+  b.title = 'Copy your message';
+  b.addEventListener('click', () => copyText(b, text));
+  return b;
+}
+$('log').addEventListener('click', (ev) => {
   const btn = ev.target.closest('.file-copy, .file-dl');
   if (!btn) return;
   const card = btn.closest('.filecard');
   const text = card.querySelector('code').textContent;
   if (btn.classList.contains('file-dl')) { downloadText(card.dataset.file, text.endsWith('\n') ? text : text + '\n'); return; }
-  try { await navigator.clipboard.writeText(text); flash(btn, 'Copied', 'Copy'); } catch { /* blocked */ }
+  copyText(btn, text);
 });
 
 function addUserBubble(text, atts, at, vids) {
@@ -2443,6 +2468,7 @@ function addUserBubble(text, atts, at, vids) {
   const hd = document.createElement('div'); hd.className = 'turn-head';
   hd.innerHTML = '<span class="you">You</span><span class="t"></span>';
   hd.querySelector('.t').textContent = hhmm(at || Date.now());
+  if (text) hd.appendChild(copySent('ucopy', text));
   d.appendChild(hd);
   if (atts && atts.length) {
     const row = document.createElement('div'); row.className = 'atts';
@@ -2471,9 +2497,7 @@ function replyCard(e) {
   c.querySelector('.who').textContent = e.name;
   const tl = c.querySelector('.tile'); if (pv(e.prov)) tl.classList.add(pv(e.prov)); tl.textContent = slotTile(e.prov, e.slot, / \(\d\)$/.test(e.name)); tl.setAttribute('aria-hidden', 'true');
   c.querySelector('.model').textContent = e.model;
-  c.querySelector('.copy').addEventListener('click', async (ev) => {
-    try { await navigator.clipboard.writeText(e.text); ev.target.textContent = 'Copied'; setTimeout(() => (ev.target.textContent = 'Copy'), 1500); } catch { /* blocked */ }
-  });
+  c.querySelector('.copy').addEventListener('click', (ev) => copyText(ev.currentTarget, e.text));
   c.querySelector('.savemd').addEventListener('click', () => {
     const d = e.at ? new Date(e.at) : new Date();
     const slug = e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reply';
@@ -5035,6 +5059,7 @@ function gMsgEl(m, inner = false) {
     d.className = 'gme' + (m.card ? ' gtopic' : '');
     d.innerHTML = '<div class="ghead"><span class="t"></span><span class="who"></span></div><div class="gbub"></div>';
     d.querySelector('.t').textContent = hhmm(m.ts); d.querySelector('.who').textContent = m.name;
+    if (m.text) d.querySelector('.ghead').prepend(copySent('gcopy', m.text));
     const b = d.querySelector('.gbub');
     if (m.atts && m.atts.length) {
       const box = document.createElement('div'); box.className = 'atts';
@@ -5064,7 +5089,7 @@ function gMsgEl(m, inner = false) {
       const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'quiet gcopy'; cp.textContent = 'Copy';
       cp.title = 'Copy the whole reply'; cp.setAttribute('aria-label', 'Copy ' + m.name + "'s whole reply");
       const whole = gShownText(m) + (m.srcs ? '\n\nSources:\n' + m.srcs.map((x) => `${x.title}: ${x.url}`).join('\n') : '');
-      cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(whole); flash(cp, 'Copied', 'Copy'); } catch { /* blocked */ } });
+      cp.addEventListener('click', () => copyText(cp, whole));
       d.querySelector('.ghead').appendChild(cp);
     }
     const src = gSrcEl(m);
