@@ -2,11 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
-## v0.51.1, 29/12/26 2223 hrs
+## v0.51.1, 29/12/26 2230 hrs
 - Unrestricted (added in v0.50.0) is taken out again (Gary, 29/12/26): by default its company keeps what is sent and may train on it and sell it. The usage meter holds no reply from it.
 - It is gone from the page, ac-chat, the prices, the price run, README and the checks. Everything else, v0.51.0's Ending switch included, is as it was.
 - Migration 0006 is deleted. Gary runs SQL that puts the two provider checks back as migration 0005 left them; no rows are involved. The number 0006 is free again.
-- ac-chat is the code from before v0.50.0 again.
+- ac-chat is the code from before v0.50.0 again, deployed as Supabase version 41.
 
 ## v0.51.0, 29/12/26 2201 hrs
 - Debate team, test switch Ending (Speeches), for Format Varsity (Gary, 29/12/26): what comes after the first four speeches and the cross-examination. Speeches is as before: each team weighs up and closes.
