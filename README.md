@@ -62,6 +62,7 @@ Your ChatGPT and Google AI Plus subscriptions do not cover API use. Each provide
 | Qwen | `AC_QWEN_API_KEY` |
 | Ergo (on AWS Bedrock) | `AC_BEDROCK_API_KEY` |
 | Ergo via Vercel, and Grok | `AC_VERCEL_API_KEY` |
+| Unrestricted | `AC_UNRESTRICTED_API_KEY` (a key marked incognito) |
 
 5. Reload the chat page. The model list for that provider now comes from the provider itself.
 
@@ -94,6 +95,32 @@ Ergo also runs through Vercel AI Gateway, which needs no AWS account. Its page: 
 Grok 4.7 (`spacexai/grok-4.7`) runs through the same Vercel AI Gateway key, `AC_VERCEL_API_KEY`, so it needs no new key and no SQL. Its page: https://vercel.com/ai-gateway/models/grok-4.7 (US$2 in, US$6 out and US$0.50 cached input per million tokens; xAI charges double for a prompt of 200,000 tokens or more). It runs only on bought Vercel credit, not on the free monthly credit: in the Vercel dashboard open AI Gateway and click the balance at the top right to add some. Ergo via Vercel uses the same credit and the same key budget.
 
 
+### Unrestricted (v0.50.0)
+
+Unrestricted is the chat model of https://unrestricted.gg (EZO Labs Inc., US). Prices read on 29/12/26 at https://unrestricted.gg/pricing: `unrestricted` US$0.25 in and US$1.00 out per million tokens, `unrestricted-fast` US$0.75 and US$3.00. It takes text only.
+
+**Privacy.** Its terms (https://unrestricted.gg/legal/terms, section 14) let it keep what goes through an ordinary key with no automatic deletion, train its models on it and sell it on. Requests made with a key marked **incognito** are left out of that. So `ac-chat` asks the service about the key before every reply, and sends nothing of the chat unless the answer says plainly that the key is incognito. Its privacy policy also names gateway logs that hold prompts for about 15 days, up to 45, and does not say whether incognito keys are left out of those: do not send it anything confidential. In Group chat, and with two AIs in relay, it also receives what the other AIs wrote.
+
+1. Run the SQL below once in the Supabase SQL editor (https://supabase.com/dashboard/project/nnnnonspfljdkrxstslw/sql/new), before the first reply. It only widens two check constraints, so the usage meter can record the new AI:
+
+   ```sql
+   begin;
+   alter table ac.usage drop constraint usage_provider_check;
+   alter table ac.usage add constraint usage_provider_check
+     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'unrestricted'));
+   alter table ac.prices drop constraint prices_provider_check;
+   alter table ac.prices add constraint prices_provider_check
+     check (provider in ('anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'unrestricted'));
+   commit;
+   ```
+
+   The same statements are in `supabase/migrations/0006_ac_unrestricted.sql`.
+2. At https://unrestricted.gg/account/api#keys create a caller key (it starts with `sbc_`), mark it **incognito**, and give it a daily or monthly cap.
+3. Do not paste the key into any chat. Save it as the Supabase secret `AC_UNRESTRICTED_API_KEY` (step 3 of the table above).
+4. Reload the chat page and pick "Unrestricted".
+
+Credits are prepaid. Buying a credit pack can turn on auto-recharge: the checkout page says so, and it is switched off at https://unrestricted.gg/account/billing.
+
 ## Files, photos and camera
 
 File, Photo and Camera (above the message box) attach things to your next message: photos (shrunk to 1568 px on the long edge), PDFs up to 8 MB, and plain-text files (.txt, .md, .csv, code). Word and Excel files: save as PDF first. On a phone, Camera opens the phone's camera; on a PC it uses the webcam.
@@ -103,7 +130,7 @@ File, Photo and Camera (above the message box) attach things to your next messag
 | Claude, ChatGPT, Gemini | yes | yes | yes |
 | Qwen | vision models only (qwen-vl and the like) | no | yes |
 | DeepSeek | deepseek-flash only | no | yes |
-| Ergo | no | no | yes |
+| Ergo, Unrestricted | no | no | yes |
 
 When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
 
