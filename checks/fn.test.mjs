@@ -4,9 +4,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
-const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb', AC_VERCEL_API_KEY: 'k-v', AC_UNRESTRICTED_API_KEY: 'sbc_test' };
-// what Unrestricted's GET /v1/keys/whoami answers in this test: [status, body] or an Error to throw
-let WHOAMI = [200, { id: 'k1', incognito: true }];
+const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb', AC_VERCEL_API_KEY: 'k-v' };
 globalThis.acOmniTiming = { poll: 1, hand: 60000 };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
@@ -121,8 +119,6 @@ globalThis.fetch = async (url, init = {}) => {
     return Response.json({ id: oj[1], status: st });
   }
   if (url.includes('ai-gateway.vercel.sh/v1/models')) return Response.json({ object: 'list', data: [{ id: 'amazon/ergo-1.0' }, { id: 'openai/gpt-5.5' }, { id: 'amazon/ergo-1.0-embed' }, { id: 'spacexai/grok-4.7' }, { id: 'spacexai/grok-imagine-image' }, { id: 'spacexai/grok-imagine-video' }] });
-  if (url === 'https://unrestricted.gg/v1/keys/whoami') { if (WHOAMI instanceof Error) throw WHOAMI; return new Response(typeof WHOAMI[1] === 'string' ? WHOAMI[1] : JSON.stringify(WHOAMI[1]), { status: WHOAMI[0] }); }
-  if (url === 'https://unrestricted.gg/v1/models') return Response.json({ object: 'list', data: [{ id: 'unrestricted' }, { id: 'unrestricted-fast' }, { id: 'unrestricted-image' }] });
   if (url.includes('/inference-profiles?')) return Response.json({ inferenceProfileSummaries: [{ inferenceProfileId: 'global.amazon.ergo-1.0', inferenceProfileName: 'GLOBAL Amazon Ergo 1.0' }, { inferenceProfileId: 'global.anthropic.claude-opus-5-5', inferenceProfileName: 'GLOBAL Claude' }] });
   if (/\/models(\?|$)/.test(url)) {
     if (url.includes('anthropic')) return Response.json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }] });
@@ -153,7 +149,6 @@ globalThis.fetch = async (url, init = {}) => {
   if (mdl === 'd-think') return sse([{ choices: [{ delta: { content: 'A' } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 500, completion_tokens_details: { reasoning_tokens: 400 } } }, '[DONE]']);
   if (mdl === 'o-paint') return sse([{ choices: [{ delta: { role: 'assistant', content: 'Pic', refusal: null, tool_calls: null } }] }, { choices: [{ delta: { images: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] } }] }, { choices: [{ delta: { content: [{ type: 'image_url', image_url: { url: 'data:image/webp;base64,REVG' } }] } }] }, { choices: [{ delta: { reasoning_content: 'hmm' } }] }, { choices: [{ delta: { audio: { data: 'xx' } } }] }, { choices: [{ delta: { hologram: { a: 1 } } }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 900 } }, '[DONE]']);
   if (mdl === 'k-cached') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1350, completion_tokens_details: { reasoning_tokens: 300 }, prompt_tokens_details: { cached_tokens: 800 } } }, '[DONE]']);
-  if (mdl === 'u-cached') return sse([{ choices: [{ delta: { role: 'assistant', reasoning_content: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 350, total_tokens: 1350, completion_tokens_details: { reasoning_tokens: 300 }, prompt_tokens_details: { cached_tokens: 800 } } }, '[DONE]']);
   if (mdl === 'v-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
   if (mdl === 'v-meta') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan', reasoning_details: [{ type: 'reasoning.text', text: 'Plan' }], phase: 'final', provider_metadata: { gateway: { routing: {} } } } }] }, { choices: [{ delta: { weird_part: 'x' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, '[DONE]']);
   if (mdl === 'e-think') return sse([{ choices: [{ delta: { role: 'assistant', reasoning: 'Plan' } }] }, { choices: [{ delta: { reasoning_content: ' it' } }] }, { choices: [{ delta: { content: 'Done' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 40 } }, '[DONE]']);
@@ -424,58 +419,6 @@ const mlK = await (await post({ action: 'models', provider: 'grok' })).json();
 assert.deepEqual(mlK.models.map((m) => m.id), ['spacexai/grok-4.7']);
 ok('Grok via Vercel: Vercel key and endpoint, Thinking level, photos, cached input apart, PDFs refused, model list kept to Grok chat models');
 
-// Unrestricted (v0.50.0, 29/12/26): nothing of the chat leaves until the key says it is incognito
-const uSay = (body = {}) => post({ provider: 'unrestricted', model: 'unrestricted', system: 'S', messages: [{ role: 'user', content: 'secret words' }], ...body });
-calls.length = 0;
-out = await lines(await uSay({ max_tokens: 4000 }));
-assert.deepEqual(out, [{ t: 'O' }, { t: 'K' }, { done: true, usage: { in: 7, out: 1 } }]);
-assert.deepEqual(calls.slice(0, 2).map((c) => c.url), ['https://unrestricted.gg/v1/keys/whoami', 'https://unrestricted.gg/v1/chat/completions'], 'the key is checked first');
-assert.ok(!calls[0].body && !calls[0].init.body, 'the check carries no chat text');
-assert.deepEqual([calls[0].init.headers.authorization, calls[1].init.headers.authorization], ['Bearer sbc_test', 'Bearer sbc_test']);
-assert.deepEqual(calls[1].body, { model: 'unrestricted', messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'secret words' }], stream: true, max_tokens: 16384 }, 'nothing undocumented is sent');
-assert.deepEqual(usageRows().at(-1).body, { p_provider: 'unrestricted', p_model: 'unrestricted', p_in: 7, p_out: 1, p_estimated: false });
-calls.length = 0;
-await lines(await uSay()); assert.equal(calls.filter((c) => /whoami/.test(c.url)).length, 1, 'checked again on every call');
-for (const [who, want, re] of [
-  [[200, { id: 'k1', incognito: false }], 'not_incognito', /says this key is not incognito/],
-  [[200, { key: { is_incognito: true }, incognito: false }], 'not_incognito', /not incognito/],
-  [[200, { id: 'k1', name: 'incognito', mode: 'incognito', secretish: 'v4lue' }], 'not_incognito', /did not say.*fields: id, name, mode, secretish\./],
-  [[200, { incognito: 'true' }], 'not_incognito', /not incognito/],
-  [[200, { incognito_allowed: true }], 'not_incognito', /did not say/],
-  [[200, 'null'], 'not_incognito', /fields: none/],
-  [[200, '<html>incognito: true</html>'], 'not_incognito', /fields: none/],
-  [[401, { error: { message: 'Invalid API key', code: 'invalid_api_key' } }], 'key_rejected', /answered 401 to the incognito check, so nothing was sent/],
-  [[404, { error: { message: 'Not found' } }], 'model_not_found', /answered 404/],
-  [[500, 'oops'], 'provider_down', /answered 500/],
-  [new Error('no route'), 'network', /Could not check/],
-]) {
-  WHOAMI = who; calls.length = 0;
-  const r = await uSay(), t = await r.text(), j = JSON.parse(t);
-  assert.equal(r.status, 502); assert.equal(j.error, want, t); assert.match(j.message, re);
-  assert.ok(!/v4lue|sbc_test/.test(t), 'no value and no key in the message');
-  assert.deepEqual(calls.map((c) => c.url), ['https://unrestricted.gg/v1/keys/whoami'], 'no chat call, no usage row');
-}
-WHOAMI = [200, { data: { key: { incognito: true } } }];
-assert.equal((await uSay()).status, 200, 'found inside a wrapper');
-env.AC_UNRESTRICTED_API_KEY = 'sbk_test'; calls.length = 0;
-let uBad = await (await uSay()).json(); assert.equal(uBad.error, 'key_format'); assert.match(uBad.message, /starts with sbc_/); assert.equal(calls.length, 0);
-delete env.AC_UNRESTRICTED_API_KEY;
-uBad = await (await uSay()).json(); assert.equal(uBad.error, 'no_key'); assert.match(uBad.message, /AC_UNRESTRICTED_API_KEY/);
-env.AC_UNRESTRICTED_API_KEY = 'sbc_test';
-assert.match((await (await uSay({ messages: [{ role: 'user', content: [{ type: 'image', mime: 'image/png', data: 'QUJD' }] }] })).json()).message, /unrestricted does not take images/);
-assert.deepEqual((await (await post({ action: 'models', provider: 'unrestricted' })).json()).models.map((m) => m.id), ['unrestricted', 'unrestricted-fast']);
-calls.length = 0;
-out = await lines(await uSay({ model: 'u-cached' }));
-assert.deepEqual(out, [{ think: 'Plan' }, { t: 'Done' }, { done: true, usage: { in: 1000, out: 350, cread: 800 } }], 'reasoning inside completion_tokens is not added again');
-assert.deepEqual(usageRows().map((r) => [r.body.p_model, r.body.p_in, r.body.p_out]).sort(), [['u-cached', 200, 350], ['u-cached:cache-read', 800, 0]]);
-Object.assign(FAILS, {
-  'u-budget': { status: 402, body: '{"error":{"message":"Budget spent","type":"budget_error"}}', want: 'no_credit' },
-  'u-revoked': { status: 403, body: '{"error":{"message":"This key was revoked"}}', want: 'key_rejected' },
-  'u-model': { status: 403, body: '{"error":{"message":"Model not allowed for this key"}}', want: 'no_access' },
-  'u-rate': { status: 429, body: '{"error":{"message":"Key quota bucket is empty"}}', want: 'rate_limit' },
-});
-ok('Unrestricted: chat text goes only after the key says incognito: true, on every call; a false, missing, odd or failed answer sends nothing; account key, missing key, photos, model list, cached input and its error codes');
-
 // output that is not text (Gary, 03/12/26): images come through, nothing paid for is dropped
 calls.length = 0;
 out = await lines(await post({ provider: 'gemini', model: 'g-paint', messages: msgs }));
@@ -674,7 +617,7 @@ assert.equal(bad.status, 502); assert.match((await bad.json()).message, /404: mo
 
 // every failure gets a kind and a message naming the provider and status
 for (const [model, f] of Object.entries(FAILS)) {
-  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai', v: 'vercel', k: 'grok', u: 'unrestricted' }[model[0]];
+  const p = { a: 'anthropic', g: 'gemini', o: 'openai', d: 'deepseek', q: 'qwen', e: 'amazon', x: 'openai', v: 'vercel', k: 'grok' }[model[0]];
   const r = await post({ provider: p, model, messages: msgs });
   assert.equal(r.status, 502, model);
   const j = await r.json();
@@ -774,7 +717,7 @@ ml = await (await post({ action: 'models', provider: 'gemini' })).json();
 assert.ok(ml.models.some((m) => m.id === 'gemini-omni-1.2-flash')); ok('Omni stays in the Gemini model list');
 // v0.29.3: a long Group chat paste is passed on whole, whoever answers
 const LONG = 'LONG-START ' + 'lorem ipsum '.repeat(8000) + 'LONG-END'; // about 96,000 characters
-for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-4-hydrogen'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['amazon', 'global.amazon.ergo-1.0'], ['vercel', 'amazon/ergo-1.0'], ['grok', 'spacexai/grok-4.7'], ['unrestricted', 'unrestricted']]) {
+for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', 'gpt-6-luna'], ['gemini', 'gemini-4-hydrogen'], ['deepseek', 'deepseek-flash'], ['qwen', 'qwen3.8-flash'], ['amazon', 'global.amazon.ergo-1.0'], ['vercel', 'amazon/ergo-1.0'], ['grok', 'spacexai/grok-4.7']]) {
   calls.length = 0;
   await (await post({ provider, model, messages: [{ role: 'user', content: LONG }] })).text();
   assert.ok(calls.some((c) => c.init?.method === 'POST' && typeof c.init.body !== 'undefined' && String(c.init.body).includes(LONG)), provider);
@@ -829,7 +772,7 @@ for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openai', '
   const sent = calls.find((c) => !c.url.includes('/rpc/')).body;
   assert.ok(!('tools' in sent) && !('max_tool_calls' in sent), provider);
 }
-for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok', 'unrestricted']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude, ChatGPT and Gemini Helium only/);
+for (const provider of ['gemini', 'deepseek', 'qwen', 'amazon', 'vercel', 'grok']) assert.match((await (await post({ provider, model: 'm', search: true, messages: msgs })).json()).message, /Claude, ChatGPT and Gemini Helium only/);
 assert.equal((await post({ provider: 'openai', model: 'm', search: 'yes', messages: msgs })).status, 400);
 ok('nothing searches the web without search: true, and the other AIs are refused it');
 

@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
 SOURCE OF RECORD: aichat, Gary's multi-model API chat (index.html).
-One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen, Ergo, Grok, Unrestricted), chat. Optionally call
+One page: sign in, pick an AI (Claude, ChatGPT, Gemini, DeepSeek, Qwen, Ergo, Grok), chat. Optionally call
 in a second AI, either side by side (both answer each message on their own) or as a relay
 (the second AI answers after the first and responds to it). The page holds the chat in
 memory only: no chat text is stored anywhere, and closing or reloading the tab ends the chat.
@@ -828,8 +828,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <a href="https://platform.deepseek.com/usage" target="_blank" rel="noopener">DeepSeek</a>,
       <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>,
       <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>,
-      <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Ergo via Vercel and Grok</a>,
-      <a href="https://unrestricted.gg/account/billing" target="_blank" rel="noopener">Unrestricted</a>.
+      <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Ergo via Vercel and Grok</a>.
       Only token counts are kept, never what you or the AIs wrote.</p>
     <div class="prices" id="prices">
       <div class="prices-head">
@@ -1008,7 +1007,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.51.0';
+const APP_VERSION = '0.51.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1032,9 +1031,6 @@ const PROVIDERS = {
   vercel: { name: 'Ergo via Vercel', tile: 'E', models: ['amazon/ergo-1.0'], group: 'amazon/ergo-1.0' },
   // Grok (v0.30.0, Gary 24/12/26) also runs through Vercel AI Gateway, on the same key and credit.
   grok: { name: 'Grok', tile: 'X', models: ['spacexai/grok-4.7'], group: 'spacexai/grok-4.7' },
-  // Unrestricted (v0.50.0, Gary 29/12/26): unrestricted.gg's own chat models. ac-chat sends it nothing
-  // unless its key is marked incognito, because its terms let it keep, train on and sell the rest.
-  unrestricted: { name: 'Unrestricted', tile: 'U', models: ['unrestricted', 'unrestricted-fast'], group: 'unrestricted' },
 };
 // List prices in US$ per million tokens [input, output], noted 03/12/26 from each provider's
 // pricing page (Claude: Anthropic's model table; DeepSeek: peak rate; Qwen: Singapore,
@@ -1068,12 +1064,6 @@ const PRICES = {
   // double for a prompt of 200,000 tokens or more; ac-chat's 800,000-character cap keeps nearly every
   // call under that, so the meter uses the normal rate.
   'spacexai/grok-4.7': [2, 6, '2026-12-24'], 'spacexai/grok-4.7:cache-read': [0.5, 0, '2026-12-24'],
-  // Unrestricted (unrestricted.gg/pricing, read 29/12/26). It also charges for writing to its cache
-  // (0.30, 0.90, 0.35 and 1.05); its docs name no count for that, so the meter uses the normal rate.
-  'unrestricted': [0.25, 1, '2026-12-29'], 'unrestricted:cache-read': [0.005, 0, '2026-12-29'],
-  'unrestricted-fast': [0.75, 3, '2026-12-29'], 'unrestricted-fast:cache-read': [0.015, 0, '2026-12-29'],
-  'deepseek-flash-v1214-unrestricted': [0.28, 1.15, '2026-12-29'], 'deepseek-flash-v1214-unrestricted:cache-read': [0.006, 0, '2026-12-29'],
-  'deepseek-flash-v1214-unrestricted-fast': [0.84, 3.45, '2026-12-29'], 'deepseek-flash-v1214-unrestricted-fast:cache-read': [0.018, 0, '2026-12-29'],
   'gemini-4-carbon': [4, 20, '2026-12-03'],
   'gemini-4-neon': [3, 15, '2026-12-03'],
   // Gemini Helium (aistudio.google.com/docs/pricing, read 19/12/26): Hydrogen's successor at Hydrogen's price; free tier too.
@@ -1119,7 +1109,6 @@ const PRICE_PAGES = {
   amazon: 'https://aws.amazon.com/products/ergo/pricing/',
   vercel: 'https://vercel.com/ai-gateway/models/amazon/ergo-1.0',
   grok: 'https://vercel.com/ai-gateway/models/grok-4.7',
-  unrestricted: 'https://unrestricted.gg/pricing',
 };
 // A web search has a fee of its own (v0.32.0, Gary 25/12/26): US$ per 1,000 searches, from each
 // provider's pricing page. ac-chat records the number of searches as tokens in under
@@ -1158,7 +1147,6 @@ const daysOld = (d) => (Date.now() - d.getTime()) / 864e5;
 const ddmmyy = (d) => [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map((n) => String(n).padStart(2, '0')).join('/');
 function provOfId(model) {
   const m = String(model).toLowerCase();
-  if (/(^|-)unrestricted(-fast)?(:|$)/.test(m)) return 'unrestricted'; // before DeepSeek: one of its ids starts with deepseek
   if (m.startsWith('claude')) return 'anthropic';
   if (/^(gpt|o\d|chatgpt)/.test(m)) return 'openai';
   if (m.startsWith('gemini')) return 'gemini';
@@ -1216,7 +1204,6 @@ const PROVIDER_COLOURS = {
   amazon: { dark: ['#7CC48A', '#0D2A14'], light: ['#2F7A3E', '#FFFFFF'] },
   vercel: { dark: ['#5CC9C2', '#062421'], light: ['#17756E', '#FFFFFF'] },
   grok: { dark: ['#B4BCCB', '#161A22'], light: ['#4B5468', '#FFFFFF'] },
-  unrestricted: { dark: ['#B5CF5A', '#1C2406'], light: ['#5B7012', '#FFFFFF'] },
 };
 (function providerCss() {
   const vars = (t) => Object.entries(PROVIDER_COLOURS).map(([k, c]) => `--c-${k}:${c[t][0]};--on-${k}:${c[t][1]};`).join('');
@@ -1230,7 +1217,7 @@ const pv = (prov) => (PROVIDER_COLOURS[prov] ? 'pv-' + prov : '');
 // from the same provider (G1, G2).
 const sameProv = () => two && $('prov1').value === $('prov2').value;
 const slotTile = (prov, n, same) => tileOf(prov) + (same ? String(n) : '');
-const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY', vercel: 'AC_VERCEL_API_KEY', grok: 'AC_VERCEL_API_KEY', unrestricted: 'AC_UNRESTRICTED_API_KEY' };
+const SECRET_NAME = { anthropic: 'AC_ANTHROPIC_API_KEY', openai: 'AC_OPENAI_API_KEY', gemini: 'AC_GEMINI_API_KEY', deepseek: 'AC_DEEPSEEK_API_KEY', qwen: 'AC_QWEN_API_KEY', amazon: 'AC_BEDROCK_API_KEY', vercel: 'AC_VERCEL_API_KEY', grok: 'AC_VERCEL_API_KEY' };
 const OTHER = '__other__';
 const MAX_TOKENS = 8000;
 // Thinking (v0.13.0, Gary 03/12/26): the levels each model takes, from each provider's docs of
@@ -1283,22 +1270,17 @@ function explain(kind, prov, model) {
   const n = PROVIDERS[prov] ? PROVIDERS[prov].name : prov, sec = SECRET_NAME[prov];
   switch (kind) {
     case 'no_key': return `No API key is set for ${n}. Add the secret ${sec} in Supabase (steps in the README).`;
-    case 'not_incognito': return `Nothing was sent. aichat uses ${n} only with a key marked incognito, because ${n} keeps, trains on and may sell what goes through an ordinary key. Open unrestricted.gg/account/api, mark the key as incognito (or make a new incognito one and save it as the Supabase secret ${sec}), then press Retry. The details below say what the check found.`;
-    case 'key_format':
-      if (prov === 'unrestricted') return `The Supabase secret ${sec} holds an account key. ${n} needs a caller key, which starts with sbc_ (unrestricted.gg/account/api), marked incognito. Nothing was sent.`;
-      return `The Supabase secret ${sec} is not in a form aichat can use. For Ergo it should hold the IAM user's Access key ID, a colon, then the Secret access key, as one line (README.md, Ergo). The details below say what it holds, without showing the key.`;
+    case 'key_format': return `The Supabase secret ${sec} is not in a form aichat can use. For Ergo it should hold the IAM user's Access key ID, a colon, then the Secret access key, as one line (README.md, Ergo). The details below say what it holds, without showing the key.`;
     case 'key_rejected':
       if (viaVercel(prov)) return `Vercel did not accept the key in the Supabase secret ${sec}. Make a new AI Gateway API key (Vercel dashboard, AI Gateway, API Keys), copy it straight away, and save it as that secret (README.md, Ergo via Vercel). The details below give Vercel's reason.`;
       if (prov === 'amazon') return `AWS did not accept the key in the Supabase secret ${sec}. It should be the IAM user's Access key ID, a colon, then its Secret access key, both still active (IAM, Users, aichat-ergo, Security credentials). A key from Bedrock's own API keys page does not work on the AWS free plan.`;
       return `${n} did not accept the API key. Check that the Supabase secret ${sec} holds the full key, with no spaces, and that the key is still active on ${n}'s site.`;
     case 'account_blocked': return `AWS accepted the key but would not run ${model || 'Ergo'}. The AWS account needs "Activate advanced features" (AWS console, Settings, Projects) for Bedrock cross-Region models such as Ergo, which runs only through a global. or us. inference profile. The Free plan does not allow these at all. Activating cannot be undone and removes the project spend limit, so check with AWS first. Nothing was charged.`;
     case 'no_access':
-      if (prov === 'unrestricted') return `This ${n} key may not use ${model || 'this model'}. Check the key's allowed models at unrestricted.gg/account/api. The details below give ${n}'s reason.`;
       if (viaVercel(prov)) return `Vercel would not let this account use ${model || 'this model'}. A model restriction is set on the Vercel team (Vercel dashboard, AI Gateway, Settings, Restrictions). The details below give Vercel's reason.`;
       return `AWS would not let this account use ${model || 'this model'} on Amazon Bedrock. Either an AWS account rule blocks this kind of call (the free plan blocks Bedrock API keys: use an IAM access key instead, steps in the README), or the key's IAM user lacks permission for the model. The details below give AWS's reason.`;
     case 'budget': return `The spending budget set in Vercel is used up, so Vercel stopped ${n}. Raise the budget in the Vercel dashboard (AI Gateway), or wait until it resets. Grok and Ergo via Vercel share one key and its budget.`;
     case 'no_credit':
-      if (prov === 'unrestricted') return `${n} says the budget is spent. Either the key reached its own daily or monthly cap (unrestricted.gg/account/api) or the account is out of credits (unrestricted.gg/account/billing).`;
       if (viaVercel(prov)) return `Vercel says there is no credit left for ${n}. Buy credit in the Vercel dashboard: AI Gateway, then the balance at the top right. Grok and Ergo via Vercel share that credit. The details below give Vercel's reason.`;
       return `${n} says the account is out of credit or over its usage limit. Add credit or billing on ${n}'s developer site.`;
     case 'free_quota':
@@ -1734,7 +1716,7 @@ const hasChat = () => log.length > 0;
 const TAKES = {
   anthropic: { image: true, pdf: true }, openai: { image: true, pdf: true }, gemini: { image: true, pdf: true },
   deepseek: { image: false, pdf: false }, qwen: { image: true, pdf: false }, amazon: { image: false, pdf: false }, vercel: { image: false, pdf: false },
-  grok: { image: true, pdf: false }, unrestricted: { image: false, pdf: false },
+  grok: { image: true, pdf: false },
 };
 const takes = (prov, model) => prov === 'deepseek' && /flash/i.test(model || '') ? { image: true, pdf: false }
   : isOmni(prov, model) ? { image: true, pdf: false } : (TAKES[prov] || {});
@@ -3328,7 +3310,7 @@ const G_SYSTEM = 'You are a member of a group chat. Every message you receive is
   'Your reply is posted to the group exactly as written, so output only the single message you want to post (or [pass]) and nothing else.';
 const G_HISTORY_CHARS = 12000, G_CONVO_CHARS = 60000, G_CONVO_TURNS = 120;
 // Failures that would only repeat: the member sits out the rest of the run (Resume tries it again).
-const G_SKIP = { no_credit: 'out of credit', budget: 'Vercel budget used up', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', not_incognito: 'key is not incognito', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access to the model', bad_level: 'Thinking level not taken', bad_image: 'image options not taken', no_search: 'web search not available' };
+const G_SKIP = { no_credit: 'out of credit', budget: 'Vercel budget used up', free_quota: 'out of credit', video_quota: 'out of credit', not_free: 'not on the free tier', no_key: 'no API key', key_format: 'key not usable', account_blocked: 'AWS account needs advanced features', key_rejected: 'key not accepted', model_not_found: 'model not available', no_access: 'no access to the model', bad_level: 'Thinking level not taken', bad_image: 'image options not taken', no_search: 'web search not available' };
 // Critic mode (v0.17.0, Gary's Group chat modes brief of 14/12/26): one seat carries the critic
 // instructions. The starting text is the brief's; Gary may edit it in Set up.
 // v0.20.0 (Gary's review of 14/12/26): the critic looks only at claims since the previous critic
