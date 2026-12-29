@@ -240,6 +240,7 @@ body:not(.in) #theme-btn{display:inline-flex !important}
 .empty .lead{font-size:18px;line-height:1.3;font-weight:700;color:var(--ink);margin:14px 0 0}
 .empty .sub{font-size:14px;line-height:1.5;color:var(--ink-2);margin:8px 0 0}
 .empty .fine{font-size:12.5px;line-height:1.55;color:var(--ink-muted);margin:14px 0 0}
+.empty .fine a{color:var(--accent)}
 .turn-user{padding:13px 18px;background:var(--user);border:1px solid var(--user-line);border-radius:var(--r-card);overflow-wrap:anywhere}
 .turn-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .turn-head .you{font-size:13px;font-weight:700}
@@ -835,7 +836,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
       <a href="https://modelstudio.console.alibabacloud.com/ap-southeast-1/billing" target="_blank" rel="noopener">Qwen</a>,
       <a href="https://console.aws.amazon.com/billing/home" target="_blank" rel="noopener">Ergo (AWS)</a>,
       <a href="https://vercel.com/ai-gateway" target="_blank" rel="noopener">Ergo via Vercel and Grok</a>.
-      Only token counts are kept, never what you or the AIs wrote.</p>
+      aichat keeps only these token counts, never what you or the AIs wrote. The AI companies have <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">their own rules</a>.</p>
     <div class="prices" id="prices">
       <div class="prices-head">
         <h2>Prices</h2>
@@ -981,8 +982,8 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
     <p class="gs-note">When a run ends, this AI makes one extra call: the full rewrite of the text in your first message, with the fixes the group agreed on, no longer than the original. Where the AIs still disagreed, it keeps your wording. For Open and Critic only. The extra call counts against the call cap, and if the cap stops it, the bar says so and Final rewrite makes it later.</p>
     <p class="gs-note">Changes apply from the next speaker. Each AI is told what changed.</p>
   </aside>
-  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">Nothing is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
-  <template id="empty-tpl"><div class="empty-tiles" aria-hidden="true"></div><p class="lead">Start a chat</p><p class="sub"></p><p class="fine">Nothing you or the AIs write is saved. The chat ends when you close or reload this tab; only token counts are kept, for the usage meter. Use Download chat to keep a copy.</p></template>
+  <template id="gempty-tpl"><div class="empty-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v8H7l-4 3z"/><path d="M9 17v1h8l4 3V10h-3"/></svg></div><p class="lead">Group chat</p><p class="sub">Up to 8 AIs take turns talking to each other about the group notice. Press Start, or jump in with a message.</p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. Some hosts behind Ergo via Vercel promise nothing on either. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
+  <template id="empty-tpl"><div class="empty-tiles" aria-hidden="true"></div><p class="lead">Start a chat</p><p class="sub"></p><p class="fine">aichat itself keeps no copy of your chats, only token counts for the usage meter: a chat ends when you close or reload this tab. Copy, Save and Download do leave a copy on this device, which aichat cannot clear. The AI companies receive what you send and may keep it under their own rules, mostly up to 30 or 55 days. DeepSeek sets no time limit and may train on it. Some hosts behind Ergo via Vercel promise nothing on either. <a href="https://github.com/jeuron-hue/aichat#privacy-who-keeps-what" target="_blank" rel="noopener">Who keeps what</a>.</p></template>
 </main>
 
 <dialog id="pw" aria-labelledby="pw-title">
@@ -3133,11 +3134,11 @@ $('again').addEventListener('click', () => { if (!busy()) relayRound(names(), [1
 $('newchat').addEventListener('click', () => {
   // New chat clears only the screen Gary is on (Gary, 03/12/26).
   if (screen === 'group') {
-    if (gHas() && !window.confirm(gc.status === 'running' ? 'The group chat is still running. Stop it and start a new one? It is not saved anywhere.' : 'End this group chat and start a new one? It is not saved anywhere.')) return;
+    if (gHas() && !window.confirm(gc.status === 'running' ? 'The group chat is still running. Stop it and start a new one? aichat keeps no copy.' : 'End this group chat and start a new one? aichat keeps no copy.')) return;
     gNew(); return;
   }
   if (busy()) stopAll();
-  if (hasChat() && !window.confirm('End this chat and start a new one? It is not saved anywhere.')) return;
+  if (hasChat() && !window.confirm('End this chat and start a new one? aichat keeps no copy.')) return;
   clearChat();
 });
 function grow() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px'; }
@@ -5609,7 +5610,7 @@ function gRenderDebate() {
   $('g-draw-note').textContent = d ? (d.tossed ? `The ${d.opens.toUpperCase()} team won the toss to open.` : `The ${d.opens.toUpperCase()} team opens, as set in Test switches.`) : { '': 'Seats says who argues for and who against.', teams: 'Pick Team 1 and Team 2 in Seats. At the start one coin toss gives each whole team its side.',
     ais: 'At the start the AIs are shuffled into two new teams. Only the judge and the Fact-checker keep their seats.' }[how] + (opens === 'Coin toss' ? ' A separate toss picks the side that opens.' : ` The ${opens} team opens, as set in Test switches.`);
   $('g-topic-note').textContent = d ? `This debate: ${gTopicText(d)}. The topic and the seats stay as they are until New chat.`
-    : 'One statement that one team can say yes to and the other no. Leave it empty and the message you start with is the topic. Not saved.';
+    : 'One statement that one team can say yes to and the other no. Leave it empty and the message you start with is the topic. aichat keeps no copy.';
   if (d || !$('g-seats').contains(document.activeElement)) {
     $('g-seats').innerHTML = gs.members.map((m) => {
       const s = seats.get(m.id) || '', auto = d ? !d.seats.has(m.id) : !(m.side && (!draw || m.side === 'judge')) && s !== 'fact';

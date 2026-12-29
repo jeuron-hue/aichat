@@ -2,13 +2,38 @@
 
 Chat with Claude, ChatGPT, Gemini, DeepSeek, Qwen or Ergo through their APIs, from Chrome on any PC: https://jeuron-hue.github.io/aichat/
 
-Sign in with your aichat login: type gary or eric (the page adds the rest of the address) and your password. Your travelboard login does not work here. Nothing you or the AIs write is saved: the chat ends when you close or reload the tab, and closing the tab signs you out. Nothing is remembered either: close the window and the next visit starts with the default AIs, theme and group setup, which suits a public PC.
+Sign in with your aichat login: type gary or eric (the page adds the rest of the address) and your password. Your travelboard login does not work here. aichat keeps no copy of your chats: a chat ends when you close or reload the tab, and closing the tab signs you out. The AI companies receive what you send and have their own rules on keeping it: see [Privacy](#privacy-who-keeps-what). Nothing is remembered either: close the window and the next visit starts with the default AIs, theme and group setup, which suits a public PC.
 
 To change your password, press Password (on a phone, ⋯ then Change password), type the current one and the new one twice. Your chats stay open.
 
+## Privacy: who keeps what
+
+**aichat itself keeps no copy of your chats.** Its database holds token counts (who, when, which AI, how many tokens) and prices, never text. The hosting company, Supabase, logs that a call was made, with IP address, city and browser, and says that it does not log what was in it.
+
+**Copies on your own device are made only when you press a button, and aichat cannot clear them.** Copy puts the text on the device's clipboard. Save .md, Download and Download chat leave a file. Closing the tab removes neither. A PC or phone can also be set to keep a clipboard history or to share it with your other devices, so on a shared PC copy something else afterwards, clear the clipboard history and delete the file.
+
+**The AI companies receive what you send** (the chat so far, Instructions or the group notice, photos, PDFs and text files) and write the reply. Each has its own rules for keeping it. This is what their pages said on 30/12/26 for the way aichat calls them:
+
+| AI | What is kept, and for how long | Used for training? |
+|---|---|---|
+| Claude | Messages and replies, deleted within 30 days; up to 2 years if flagged as breaking the rules ([Anthropic](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)) | No, by default ([Anthropic](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)) |
+| ChatGPT | Misuse logs that may hold messages and replies, up to 30 days. A reply with room for more than 4,000 tokens is also held for about 10 minutes, so that it can finish ([OpenAI](https://developers.openai.com/api/docs/guides/your-data)) | No, unless the account opts in |
+| Gemini | Messages, added context and replies, 55 days, to watch for misuse ([Google](https://ai.google.dev/gemini-api/docs/usage-policies)). With web search also 30 days for the search service | No, on the paid tier. On the free tier yes, and people may read it ([Google](https://ai.google.dev/gemini-api/terms)) |
+| Gemini Omni (videos) | The same, plus a stored copy of the request and the video, 55 days on the paid tier. Google makes videos only for calls it stores ([Google](https://ai.google.dev/gemini-api/docs/interactions-overview)) | The same |
+| Qwen | Messages and replies, up to 30 days; up to 2 years if its content check blocked them ([Alibaba Cloud](https://www.alibabacloud.com/help/en/model-studio/data-retention-policy)) | No ([Alibaba Cloud](https://help.aliyun.com/en/model-studio/privacy-notice)) |
+| **DeepSeek** | **No time limit**: what you send is kept for as long as the account exists, in China ([DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html)) | **It may be**, with names and the like removed, unless "Improve the model for everyone" is off in the DeepSeek account ([terms, 4.3](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html)). They do not say how that switch works for API calls |
+| Ergo (Amazon Bedrock) | Amazon names the models whose text it keeps, and Ergo is not one of them ([AWS](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)) | No ([AWS](https://aws.amazon.com/bedrock/faqs/)) |
+| **Ergo via Vercel** | Vercel keeps no text ([Vercel](https://vercel.com/docs/ai-gateway/security-and-compliance/zdr)) and passes it to one of 5 hosts. **Two of them, Inference.net and Boundless, have made no promise to Vercel** about keeping it ([list](https://vercel.com/ai-gateway/models/amazon/ergo-1.0)) | **No promise** from those two; the other three do not |
+| Grok (through Vercel) | Vercel keeps no text. SpaceXAI, the usual host, keeps messages and replies for 30 days ([SpaceXAI](https://docs.x.ai/developers/faq/security)). Google or Amazon can also be the host | No |
+
+- Any of them may keep something longer when the law asks for it or when it is flagged as misuse.
+- These are the companies' own words. aichat cannot check them.
+- ChatGPT's opt-in and DeepSeek's switch are settings in Gary's accounts there; they were not checked.
+- The rules change. When you add an AI or a route, or a company changes its rules, update this table, its date and the line on the empty chat.
+
 ## Usage and cost
 
-The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Above the table, "By person" shows Gary's month, Eric's and the total; both of you see the same figures, and the button shows the total. Each reply also shows its own tokens and cost. Only token counts are kept (in Supabase, for the month totals); the dollar figures are worked out from the prices in Prices, so treat them as estimates. The provider's own billing page shows the real charge.
+The Usage button shows what this chat and this month have cost so far, per AI and model, in tokens and estimated US$. Above the table, "By person" shows Gary's month, Eric's and the total; both of you see the same figures, and the button shows the total. Each reply also shows its own tokens and cost. aichat keeps only token counts (in Supabase, for the month totals); the dollar figures are worked out from the prices in Prices, so treat them as estimates. The provider's own billing page shows the real charge.
 
 ### Keeping prices current
 
@@ -105,7 +130,7 @@ File, Photo and Camera (above the message box) attach things to your next messag
 | DeepSeek | deepseek-flash only | no | yes |
 | Ergo | no | no | yes |
 
-When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI and are not kept. They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
+When an AI cannot see something, the page says so before you send and under its reply, and the AI is told what was attached. Attachments live in the page only, like the chat: they go through ac-chat to the AI, and aichat keeps no copy. The AI companies may: see [Privacy](#privacy-who-keeps-what). They are sent again with each later message of the chat (the AIs keep no memory between calls), so a long chat with big photos costs more tokens.
 
 ## Instructions and Download chat
 
@@ -143,7 +168,7 @@ A role is a setting on one AI: open it in Set up and pick from **Role**. No role
 
 Pick **Debate team** under Mode. Two teams of 2 to 4 AIs argue one topic: the FOR team says yes to it, the AGAINST team no. A judge speaks once at the end and must name a winner. It needs at least 5 AIs and takes up to 10.
 
-- **Topic:** write one statement in Set up, or leave it empty and send it as your first message. It is not saved.
+- **Topic:** write one statement in Set up, or leave it empty and send it as your first message. aichat keeps no copy of it.
 - **Seats:** automatic, or picked per AI in Set up. The automatic judge comes from a maker on neither team where there is one, and Set up says when there is none. A Fact-checker may take one neutral seat and speaks last in each round; no other roles.
 - **Sides:** as picked in Seats; a coin toss that keeps Team 1 and Team 2 together; or the AIs shuffled one by one. The draw is made when the debate starts. A separate coin toss, in every debate, picks the side that opens. Both results stand first in the chat and in Download chat.
 - The teams alternate strictly, across rounds too, so the side that does not open has the last word before the judge. With uneven teams the smaller team's AIs speak more often: 2 against 3 is 6 calls a round. 3 rounds to start with, kept apart from the other modes' number. Topic and seats stay fixed until New chat.
@@ -209,7 +234,7 @@ Nobody searches the web unless you allow it. To let a checker search, open that 
 
 ## YouTube videos (v0.11.0)
 
-Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; nothing is downloaded or kept. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
+Paste a YouTube link into your message and Gemini watches the video: ask "walk me through this" as usual. Gemini fetches the video from YouTube itself; aichat downloads and keeps nothing. A line above the message box says who will watch it and about how many tokens a minute of video costs. **Video detail** sets that: Standard (about 5,700 tokens a minute on Gemini 4), Light (one frame every 5 s, about 2,340 a minute, for long videos or talks) or High (sharper frames for small on-screen text, about 18,300 a minute).
 
 - **Watch** (v0.31.0): Whole video is the default. Pick Part of it to set From and To (12:30 or 1:02:30); From alone watches to the end. You pay for that part only. Auto cannot skim a part, so every frame of it is watched: Standard, Light or High. To look at another part, paste the link again.
 - Only public videos work: private, unlisted, removed or age-restricted ones fail with a message saying so.
