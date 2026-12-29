@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.56.0, 30/12/26 0744 hrs
+- Long ChatGPT replies should pause less (Gary, 30/12/26: "The stream stops for up to a minute at some points but resumes"). After each hand-over OpenAI took longer to go on: 38, 69, 86, 94, then 102 s in Gary's 11-minute reply. The next call now opens while the one before still streams, so the wait passes in the background. Not tried on a real long reply yet. Past about 10 minutes some pauses may stay.
+- From the first hand-over, about a minute in, a line says that the reply is long and costs more the longer it gets, with the cost so far and how to stop it (Gary, 30/12/26). In Group chat it stands under the typing dots. The amount is "at least about": attached files and thinking that ChatGPT keeps to itself are not in it.
+- When no new text comes for more than 8 s, that line counts the seconds and says it is waiting for OpenAI.
+- aichat stops a long reply after 45 minutes instead of 15. At the speed of Gary's reply, one with the most reply room would not have fitted in 15.
+- A call that breaks off in a long reply is opened again from the same place, up to 3 times. Nothing is paid twice.
+- Gemini Omni: when the connection breaks while a video is on its way to the page, the page fetches the same video again from Google instead of giving up on it. It is billed and counted once. A large video also gets more time to come in. Google keeps nothing more than before.
+- The message about the 140 s limit says that what the AI had done by then may still be billed. Images and Gemini watching YouTube still stop at 140 s.
+- ac-chat deployed as Supabase version 44.
+
 ## v0.55.1, 30/12/26 0728 hrs
 - Four small text fixes in Debate team, only for Format Varsity with Ending on Judge's questions (Gary, 30/12/26). Some of the texts of v0.52.1 pulled against each other.
 - The verdict: a plain "no" or "we don't know" now answers the judge's question, if it is the honest answer. Granting the point and then talking about something else does not.

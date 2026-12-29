@@ -92,7 +92,12 @@ function bgStream(evs, then, signal) {
 function background([, id, cancel, query], url, init) {
   const r = BG[id ? id.replace('resp_', '') : calls.at(-1).body.model];
   if (!r) return new Response('{"error":{"message":"Response not found."}}', { status: 404 });
+  if (cancel && r.noCancel) return new Response('{"error":{"message":"Cannot cancel a completed response."}}', { status: 400 });
   if (cancel) return Response.json({ id, status: 'cancelled', usage: r.cancelUsage ?? null });
+  if (!id && r.late) { // the rest comes on the same stream after a while (v0.56.0)
+    const enc = new TextEncoder(), put = (c, evs) => { for (const x of evs) c.enqueue(enc.encode(`data: ${JSON.stringify(x)}\n\n`)); };
+    return new Response(new ReadableStream({ start(c) { put(c, r.ev.slice(0, r.first)); setTimeout(() => { try { put(c, r.ev.slice(r.first)); c.close(); } catch { /* gone */ } }, r.late); } }), { headers: { 'content-type': 'text/event-stream' } });
+  }
   if (!id) return bgStream(r.ev.slice(0, r.first), r.breaks ? 'end' : r.first < r.ev.length ? 'hang' : 'end', init.signal);
   if (query) {
     if (r.refuse) return new Response('{"error":{"message":"This response can no longer be streamed because it is more than 5 minutes old."}}', { status: 400 });
@@ -855,6 +860,35 @@ ok('a refused web search says so');
   assert.deepEqual(rows(), [['bg-long', 156, 9000, false]]); assert.deepEqual(cancels(), []);
   assert.equal(calls.filter((c) => c.init.method === 'POST' && c.url.endsWith('/v1/responses')).length, 1, 'asked for once');
   ok('a ChatGPT reply longer than one call is handed over, goes on where it was, and counts once');
+
+  // overlap (v0.56.0): { next } comes early and the call streams on; only the newest call records the usage
+  globalThis.acCarryTiming = { poll: 5, hand: 60, next: 20, lap: 90 };
+  const R = (t) => ({ type: 'response.reasoning_summary_text.delta', delta: t }), P = { type: 'response.reasoning_summary_part.added' };
+  BG['bg-lap'] = { ev: num([made('bg-lap'), R('Think'), P, R('More'), T('One '), T('two '), T('three.'), end]), first: 5 };
+  calls.length = 0;
+  const v1 = await lines(await ask('bg-lap', { overlap: true }));
+  const none = { id: 'resp_bg-lap', after: 0, t: 0, th: 0, s: 0, in: 3, gap: false, att: false }, place = { ...none, after: 4, t: 4, th: 9 };
+  assert.deepEqual(v1, [{ started: 'resp_bg-lap', from: none }, { think: 'Think', at: 0 }, { think: 'More', at: 5, g: 1 }, { t: 'One ', at: 0 }, { next: place }]);
+  assert.deepEqual(rows(), []); assert.deepEqual(cancels(), []);
+  const v2 = await lines(await go('bg-lap', place, { overlap: true }));
+  assert.deepEqual(v2, [{ t: 'two ', at: 4 }, { t: 'three.', at: 8 }, { done: true, usage: { in: 156, out: 9000 } }]);
+  assert.deepEqual(rows(), [['bg-lap', 156, 9000, false]]);
+  // the older call sees the end first: it says so and records nothing
+  Object.assign(BG['bg-lap'], { late: 45 }); calls.length = 0;
+  const v3 = await lines(await ask('bg-lap', { overlap: true }));
+  assert.deepEqual(v3.slice(4), [{ next: place }, { t: 'two ', at: 4 }, { t: 'three.', at: 8 }, { over: true, usage: { in: 156, out: 9000 } }]);
+  assert.deepEqual(rows(), []);
+  // the page goes: the older call leaves the reply alone, the newest cancels it; one that had already ended is counted from its state
+  BG['bg-lap'] = { ...BG['bg-lap'], late: 0, next: 1 }; calls.length = 0;
+  let rl = (await ask('bg-lap', { overlap: true })).body.getReader();
+  await new Promise((r) => setTimeout(r, 40)); await rl.cancel(); await settled();
+  assert.deepEqual(cancels(), []); assert.deepEqual(rows(), []);
+  Object.assign(BG['bg-lap'], { noCancel: true, states: [{ status: 'completed', usage: use }] });
+  rl = (await go('bg-lap', place, { overlap: true })).body.getReader(); await rl.read(); await rl.cancel(); await settled();
+  assert.equal(cancels().length, 1); assert.deepEqual(rows(), [['bg-lap', 156, 9000, false]]);
+  assert.equal((await ask('bg-lap', { overlap: 'yes' })).status, 400);
+  globalThis.acCarryTiming = { poll: 5, hand: 60 };
+  ok('overlapping calls: the next place comes early, every piece has its place, and one call records the usage');
 
   // OpenAI will not resume the stream: ask for its state, then only what the page lacks
   const full = { status: 'completed', usage: use, output: [{ type: 'reasoning', summary: [{ type: 'summary_text', text: 'Think' }, { type: 'summary_text', text: 'More' }] }, { type: 'message', content: [{ type: 'output_text', text: 'One two three four.', annotations: [] }] }] };

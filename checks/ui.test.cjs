@@ -48,6 +48,7 @@ function mockFn(body, res) {
   if (/^bg/.test(body.model || '')) {
     if (body.cancel) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"cancelled":true}'); }
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    if (/^bglap|^bgdrop/.test(body.model)) return overlap(body, res, line);
     const c = typeof body.carry === 'object' ? body.carry : null, at = (after, t) => line({ carry: { id: 'resp_9', after, t, th: 5, s: 0, in: 20, gap: false, att: false } });
     if (!c) return res.end(line({ started: 'resp_9' }) + line({ think: 'Think' }) + line({ t: 'One two ' }) + at(5, 8));
     if (body.model === 'bghang') return res.write(line({ t: 'three ' }) + line({ wait: 5 }));
@@ -104,6 +105,9 @@ function mockFn(body, res) {
   // Gemini Omni video (v0.23.0): a job that outlives the first call, then the video.
   if (body.model === 'gemini-omni-1.2-flash') {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    const brk = JSON.stringify(body.messages || '').includes('break off');
+    if (body.job === 'v1_8' && !body.billed) { res.write(line({ billed: true, usage: { in: 12, out: 46636, img: 46336 }, iid: 'v1_8' }) + '{"vid":{"mime":"video/mp4","da'); return setTimeout(() => res.destroy(), 30); }
+    if (brk) return res.end(line({ job: 'v1_8', started: true }) + line({ job: 'v1_8', hand: true }));
     if (!body.job) return res.end(line({ job: 'v1_7', started: true }) + line({ wait: 5, status: 'in_progress' }) + line({ job: 'v1_7', hand: true }));
     return res.end(line({ wait: 3, status: 'in_progress' }) + line({ think: 'Plan the shot' }) + line({ vid: { mime: 'video/mp4', data: Buffer.from('not really an mp4').toString('base64') } }) + line({ done: true, usage: { in: 12, out: 46636, img: 46336 }, iid: body.job }));
   }
@@ -120,6 +124,22 @@ function mockFn(body, res) {
     else { res.end(JSON.stringify({ done: true, usage: { in: 10, out: 5 } }) + '\n'); }
   };
   tick();
+}
+// v0.56.0: the first call says { next } and streams on; the second has the same text from there, later.
+// bglap: the first sees the end. bgdrop: the second is cut off once, then answers.
+const lapEnds = []; let drops = 0;
+function overlap(body, res, line) {
+  const from = { id: 'resp_8', after: 0, t: 0, th: 0, s: 0, in: 20, gap: false, att: false }, done = { usage: { in: 156, out: 9000 } };
+  if (body.carry === true) {
+    res.write(line({ started: 'resp_8', from }) + line({ think: 'Think', at: 0 }) + line({ think: 'More', at: 5, g: 1 }) + line({ t: 'One two ', at: 0 }) + line({ next: { ...from, after: 3, t: 8, th: 9 } }));
+    if (body.model === 'bgdrop') return setTimeout(() => res.end(), 200);
+    setTimeout(() => res.write(line({ t: 'three four.', at: 8 })), 300);
+    return setTimeout(() => res.end(line({ t: 'Five.', at: 19, g: 1 }) + line({ over: true, ...done })), 450);
+  }
+  if (body.model === 'bgdrop') return drops++ ? res.end(line({ t: 'three four.', at: 8 }) + line({ done: true, ...done })) : res.destroy();
+  setTimeout(() => res.write(line({ t: 'three fo', at: 8 })), 350);
+  res.on('close', () => lapEnds.push(res.writableFinished ? 'read to the end' : 'cut off'));
+  setTimeout(() => res.end(line({ t: 'ur.', at: 16 }) + line({ t: 'Five.', at: 19, g: 1 }) + line({ done: true, ...done })), 800);
 }
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = http.createServer((req, res) => {
@@ -906,6 +926,14 @@ const server = http.createServer((req, res) => {
   assert.equal(await page.evaluate(() => usd(costU('gemini-omni-1.2-flash', { in: 12, out: 46636, img: 46336 }))), '0.5588');
   await pk(1); await page.selectOption('#model1', 'gemini-4-hydrogen');
   assert.equal(await page.isVisible('#vgenbar'), false);
+  // v0.56.0: the connection breaks while the video is on its way: asked for again, counted once
+  await pk(1); await page.selectOption('#model1', 'gemini-omni-1.2-flash');
+  vb0 = seen.length; await say('break off');
+  assert.deepEqual(seen.slice(vb0).map((b) => [!!b.job, !!b.billed]), [[false, false], [true, false], [true, true]]);
+  assert.equal(await page.locator('.reply').last().locator('.vidcard video').count(), 1);
+  assert.match(await page.locator('.reply').last().locator('.meta').textContent(), /12 in \/ 46636 out tokens/);
+  await pk(1); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  ok('a video that breaks off on its way is fetched again, not made again');
   await page.click('#newchat');
   ok('Gemini Omni: video options with the cost, a job handed back is called again, the video shows with Download, a follow-up edits it');
 
@@ -917,7 +945,7 @@ const server = http.createServer((req, res) => {
   await say('a very long answer, please');
   const bgs = () => seen.slice(bg0).filter((b) => /^bg/.test(b.model));
   assert.equal(bgs()[0].carry, true); assert.ok(bgs()[0].messages);
-  assert.deepEqual(bgs().slice(1).map((b) => [Object.keys(b).sort().join(), b.carry.after]), [['carry,model,provider', 5], ['carry,model,provider', 9]]);
+  assert.deepEqual(bgs().slice(1).map((b) => [Object.keys(b).sort().join(), b.carry.after]), [['carry,model,overlap,provider', 5], ['carry,model,overlap,provider', 9]]);
   let br = (await lastReplies(1))[0];
   assert.match(br.body, /One two three four\./); assert.equal(br.status, ''); assert.equal(br.err, '');
   assert.match(await page.locator('.reply').last().locator('.meta').textContent(), /156 in \/ 9000 out tokens/);
@@ -931,12 +959,33 @@ const server = http.createServer((req, res) => {
   await chatgpt('bglost'); await say('gone');
   br = (await lastReplies(1))[0]; assert.match(br.body, /One two/); assert.match(br.err, /ChatGPT no longer had the rest of this reply/);
   await chatgpt('bgever'); bg0 = seen.length;
-  await page.evaluate(() => { const real = performance.now.bind(performance); let k = 0; window.__now = performance.now; performance.now = () => real() + (k++ ? 901_000 : 0); });
+  await page.evaluate(() => { const real = performance.now.bind(performance); let k = 0; window.__now = performance.now; performance.now = () => real() + (k++ > 1 ? 2_701_000 : 0); });
   await say('for ever');
   await page.evaluate(() => { performance.now = window.__now; }); await page.waitForTimeout(50);
-  br = (await lastReplies(1))[0]; assert.match(br.body, /One two/); assert.match(br.err, /still writing after 15 minutes, so aichat stopped it/);
+  br = (await lastReplies(1))[0]; assert.match(br.body, /One two/); assert.match(br.err, /still writing after 45 minutes, so aichat stopped it/);
   assert.equal(bgs().filter((b) => b.cancel).length, 1); assert.equal(bgs().length, 2, 'asked once, stopped once');
-  ok('Stop, a lost reply and 15 minutes each end a long reply, keep what arrived and stop it at OpenAI');
+  ok('Stop, a lost reply and 45 minutes each end a long reply, keep what arrived and stop it at OpenAI');
+  // v0.56.0: the next call opens while the first still streams; each piece shows once, and the notice says it is long
+  const saw = await page.evaluate(() => { window.__long = []; new MutationObserver(() => { const n = [...document.querySelectorAll('.reply')].pop(); const t = n && n.querySelector('.reply > .notebox, .notebox'); if (t && t.textContent) window.__long.push(t.textContent); }).observe(document.getElementById('log'), { subtree: true, childList: true, characterData: true }); });
+  await chatgpt('bglap'); bg0 = seen.length; lapEnds.length = 0;
+  await say('overlap');
+  br = (await lastReplies(1))[0]; assert.match(br.body, /One two three four\.\s*Five\.\s*$/); assert.equal(br.status, ''); assert.equal(br.err, '');
+  assert.equal(await page.evaluate(() => log.at(-1).text), 'One two three four.\n\nFive.');
+  assert.equal(await page.evaluate(() => log.at(-1).think), 'Think\n\nMore');
+  assert.match(await page.locator('.reply').last().locator('.meta').textContent(), /156 in \/ 9000 out tokens/);
+  assert.equal(bgs().length, 2); assert.equal(bgs()[0].overlap, true); assert.equal(bgs()[1].carry.after, 3);
+  assert.deepEqual(lapEnds, [], 'the reply is shown before the second call has caught up');
+  await page.waitForTimeout(500); assert.deepEqual(lapEnds, ['read to the end'], 'and that call is read to its end, so the usage is recorded');
+  const notes = await page.evaluate(() => window.__long);
+  assert.ok(notes.some((t) => /^Long reply, still being written\. The longer it gets, the more it costs\. Stop ends it\.$/.test(t)), JSON.stringify(notes));
+  assert.equal(await page.locator('.reply').last().locator('.notebox').first().isVisible(), false, 'the notice goes when the reply is done');
+  assert.equal(await page.evaluate(() => longText('gpt-6.3-astra', 4000, 40000, 9000, 'Stop ends it.')), `Long reply, still being written. The longer it gets, the more it costs: at least about US$${await page.evaluate(() => usd(costOf('gpt-6.3-astra', 1000, 10000)))} so far. Stop ends it. No new text for 9 s: waiting for OpenAI.`);
+  ok('a long reply opens its next call early, shows each piece once and says that it is long, with its cost so far');
+  await chatgpt('bgdrop'); bg0 = seen.length;
+  await say('drop me');
+  assert.equal(await page.evaluate(() => log.at(-1).text), 'One two three four.'); assert.equal((await lastReplies(1))[0].err, '');
+  assert.deepEqual(bgs().map((b) => b.carry === true || b.carry.after), [true, 3, 3]); assert.equal(bgs().filter((b) => b.cancel).length, 0);
+  ok('a next call that breaks off is opened again from the same place, not paid twice');
   assert.deepEqual(await page.evaluate(() => [carries('openai', 4000), carries('openai', 8000), carries('anthropic', 8000)]), [false, true, false]);
   await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
   await page.click('#newchat');

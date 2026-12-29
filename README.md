@@ -232,14 +232,16 @@ The page never drops anything the model was paid for. Reasoning a model returns 
 
 Image models cost more per output token than text models: Gemini 3.1 Flash Image is US$60 a million output tokens, and one picture is about 1,120 tokens (about US$0.07). The cost under each reply counts all output at the image rate, so a mostly-text answer from an image model shows a little high. ChatGPT is different: OpenAI's image guide (read 03/12/26) names two ways to make pictures, its Image API and its Responses API with an image tool. aichat calls the Responses API (v0.13.0) but without the image tool, so gpt-6.2-astra answers in text here; if it ever sends something else back, the notice names it.
 
-## Long replies (v0.53.0)
+## Long replies (v0.53.0, v0.56.0)
 
-Supabase's free plan stops a call after 150 s, so ac-chat ends every call at 140 s. A ChatGPT reply that needs longer now goes on: OpenAI writes it on its own side (background mode), and the page calls ac-chat again for the rest. It is one reply, paid for once.
+Supabase's free plan stops a call after 150 s, so ac-chat ends every call at 140 s. A ChatGPT reply that needs longer now goes on: OpenAI writes it on its own side (background mode), and the page calls ac-chat again for the rest. It is one reply, paid for once. The next call opens before the last one ends, because OpenAI can take over a minute to go on with a reply.
 
 - There is nothing to switch on. Keep the page open and on screen: closing the tab stops the reply, at OpenAI too.
-- "Still writing" on the card means that the live text could not be followed any more. The rest comes in one piece when it is finished.
-- OpenAI holds the reply for about 10 minutes, then deletes it. aichat stops a reply after 15 minutes and keeps what had arrived.
-- Claude, Gemini, DeepSeek, Qwen, Ergo and Grok still have the 140 s limit. What had arrived is kept.
+- From about a minute in, the card says that the reply is long, with its cost so far. The hand-over costs nothing; the length does. The amount leaves out attached files and thinking that ChatGPT does not show, so the real cost can be higher.
+- "No new text for 20 s: waiting for OpenAI" means the page is still connected and asking. Sometimes the live text cannot be followed any more, and the rest then comes in one piece when it is finished.
+- OpenAI says it holds the reply for about 10 minutes, then deletes it. A reply that took 11 minutes to write (30/12/26) was still there at the end, so a longer one is held at least until it is finished. aichat stops a reply after 45 minutes and keeps what had arrived.
+- Claude, Gemini, DeepSeek, Qwen, Ergo and Grok still have the 140 s limit, images and YouTube videos included. What had arrived is kept.
+- Gemini Omni videos are made on Google's side, so the limit does not cut them. If the connection breaks while the video comes in, the page fetches it again; it is billed once.
 
 ## Thinking (v0.13.0)
 
