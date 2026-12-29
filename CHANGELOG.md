@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.55.1, 30/12/26 0728 hrs
+- Four small text fixes in Debate team, only for Format Varsity with Ending on Judge's questions (Gary, 30/12/26). Some of the texts of v0.52.1 pulled against each other.
+- The verdict: a plain "no" or "we don't know" now answers the judge's question, if it is the honest answer. Granting the point and then talking about something else does not.
+- The replies: a team that has already answered the question gives that answer again and makes it stronger, without having to say that it did.
+- With Repeats on Count once, a reply is no longer told to leave out what its team has already said.
+- The line before the judge's questions says that they are about a point that is still open.
+- With every other setting, what the AIs are sent is as in v0.55.0. No other mode changed. No ac-chat change.
+
 ## v0.55.0, 30/12/26 0720 hrs
 - DeepSeek shows a warning wherever you pick it, as AI 1, AI 2 or a group member (Gary, 30/12/26): it stores what you send in China, sets no time limit on keeping it, and may train its AI on it. No other AI shows one.
 - Ergo via Vercel is taken out (Gary, 30/12/26). Vercel could pass the text to hosts that promise nothing on keeping it or training on it. Ergo itself stays, straight from Amazon, whose page for the model says zero data retention and no training (read again on 30/12/26). A tab that still has the Vercel one picked gets Ergo instead.
