@@ -9,6 +9,7 @@ What changed in each version, newest first. Each heading gives the version, the 
 - Prices built in from its price page of 29/12/26, cached input included. When it gives no token count, the cost is an estimate from the length of the text.
 - Migration 0006 lets the usage meter and the Prices editor store the new provider: Gary runs the SQL in README. New secret: `AC_UNRESTRICTED_API_KEY`.
 - The fortnightly price run checks its prices too.
+- ac-chat changed and is deployed as Supabase version 40.
 
 ## v0.49.1, 29/12/26 0720 hrs
 - Debate team, test switch Reply shape on Point first: the debaters are now told to keep the figures that matter, such as prices, counts and times, and never to write "fact 5" or the like (Gary, 29/12/26). The old words, "Say what a fact is, not its number", were read as "use no figures".
