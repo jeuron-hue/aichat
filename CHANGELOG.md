@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.53.1, 30/12/26 0702 hrs
+- The privacy wording is exact now (Gary, 30/12/26). The page said "Nothing you or the AIs write is saved", which is true of aichat but not of the AI companies. The empty chat, on both screens, now says that aichat itself keeps no copy, that Copy, Save and Download leave one on the device, that the companies may keep what you send for a time, and which two AIs give no such limit or promise: DeepSeek and Ergo via Vercel.
+- "Who keeps what" on that line opens a new part of the README: a table of what each AI's company says it keeps, for how long, and whether it may train on it, with links, read on 30/12/26.
+- The same correction in the Usage panel, the New chat questions, Debate team's topic box, the README and CLAUDE.md.
+- The recording that holds Open and Critic still was made again for one value, the text of the empty group chat, which these words changed. Nothing the AIs are sent changed.
+- Wording only: nothing changed in what is sent or kept. No ac-chat change.
+
 ## v0.53.0, 30/12/26 0636 hrs
 - Long ChatGPT replies finish instead of being cut off at 140 s (Gary, 30/12/26). Supabase's free plan stops every call at 150 s. ChatGPT now writes such a reply on OpenAI's side, and before the time is up the page calls again for the rest of the same reply. It is paid for once, shows on one card and counts once in the usage meter. It works in AI chat and Group chat.
 - For this OpenAI holds the reply for about 10 minutes and then deletes it (Gary's decision, 30/12/26). It applies to every ChatGPT reply with room for more than 4,000 tokens, because nobody knows beforehand how long a reply will be.
