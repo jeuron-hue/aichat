@@ -5,6 +5,7 @@
 // checks/group-golden.json, recorded from v0.31.0 before the mode engine went in.
 // node checks/group-golden.cjs            compare
 // PAGE=/path/index.html node checks/group-golden.cjs --record   write the recording from that page
+// The Copy button on Gary's own messages (v0.54.0) is taken out before comparing, so the recording stands.
 // Record again only when Gary asks for a change to Open or Critic, and say so in CHANGELOG.md.
 'use strict';
 const http = require('http');
@@ -120,7 +121,7 @@ const SCENES = {
       const clean = (h) => h.replace(/\d{2}-\d{2}-\d{2}-\d{4,6}/g, 'STAMP').replace(/blob:[^"')\s]+/g, 'BLOB').replace(/\d{2}\/\d{2}\/\d{2}/g, 'DATE').replace(/\d{2}-\d{2}-\d{2}/g, 'DATE').replace(/\b\d{2}:?\d{2} hrs/g, 'TIME').replace(/\b\d{2}:\d{2}\b/g, 'TIME');
       return {
         messages: gc.messages.map((m) => [m.round, m.kind, m.name || '', m.text || '', m.cut || 0].join(' | ')),
-        log: clean($('glog').innerHTML), md: has ? clean(gMarkdown()) : '', pdf: clean(window._pdf || ''),
+        log: clean($('glog').innerHTML).replaceAll('<button type="button" class="quiet gcopy" title="Copy your message">Copy</button>', ''), md: has ? clean(gMarkdown()) : '', pdf: clean(window._pdf || ''),
         saved: sessionStorage.getItem('ac-group'), prompts: [...gRt].map(([id, r]) => [id, r.history.length, r.lastSeen]),
       };
     });
