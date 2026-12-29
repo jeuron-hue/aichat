@@ -43,6 +43,19 @@ function mockFn(body, res) {
     'spacexai/budget': [502, { error: 'budget', status: 402, message: 'grok answered 402: Budget exceeded' }],
     noaccess: [502, { error: 'no_access', status: 403, message: "amazon answered 403: You don't have access to the model with the specified model ID." }],
   };
+  // a ChatGPT reply longer than one call (v0.53.0): bglong takes three, bgever never ends, bghang is
+  // stopped halfway, bglost is gone when the page comes back for it
+  if (/^bg/.test(body.model || '')) {
+    if (body.cancel) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"cancelled":true}'); }
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    const c = typeof body.carry === 'object' ? body.carry : null, at = (after, t) => line({ carry: { id: 'resp_9', after, t, th: 5, s: 0, in: 20, gap: false, att: false } });
+    if (!c) return res.end(line({ started: 'resp_9' }) + line({ think: 'Think' }) + line({ t: 'One two ' }) + at(5, 8));
+    if (body.model === 'bghang') return res.write(line({ t: 'three ' }) + line({ wait: 5 }));
+    if (body.model === 'bglost') return res.end(line({ error: 'carry_lost', message: 'openai answered 404: Response not found.' }));
+    if (body.model === 'bgever') return res.end(at(c.after + 1, c.t));
+    if (c.after === 5) return res.end(line({ t: 'three ' }) + at(9, 14));
+    return res.end(line({ t: 'four.' }) + line({ done: true, usage: { in: 156, out: 9000 } }));
+  }
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
   // a member that answers with an image only, its reasoning, and a part the page cannot show
   if (/^You are a member of a group chat/.test(body.system || '') && body.model === 'gpaint') {
@@ -846,6 +859,38 @@ const server = http.createServer((req, res) => {
   await page.click('#newchat');
   ok('Gemini Omni: video options with the cost, a job handed back is called again, the video shows with Download, a follow-up edits it');
 
+  // ---------- a ChatGPT reply longer than one call (v0.53.0) ----------
+  if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
+  const chatgpt = async (id) => { await pk(1); await page.selectOption('#prov1', 'openai'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', id); await page.press('#custom1', 'Tab'); };
+  await chatgpt('bglong');
+  let bg0 = seen.length;
+  await say('a very long answer, please');
+  const bgs = () => seen.slice(bg0).filter((b) => /^bg/.test(b.model));
+  assert.equal(bgs()[0].carry, true); assert.ok(bgs()[0].messages);
+  assert.deepEqual(bgs().slice(1).map((b) => [Object.keys(b).sort().join(), b.carry.after]), [['carry,model,provider', 5], ['carry,model,provider', 9]]);
+  let br = (await lastReplies(1))[0];
+  assert.match(br.body, /One two three four\./); assert.equal(br.status, ''); assert.equal(br.err, '');
+  assert.match(await page.locator('.reply').last().locator('.meta').textContent(), /156 in \/ 9000 out tokens/);
+  ok('a ChatGPT reply longer than one call joins up on one card, with one cost');
+  await chatgpt('bghang'); bg0 = seen.length;
+  await page.fill('#input', 'stop me'); await page.press('#input', 'Enter');
+  await page.waitForFunction(() => /Still writing/.test([...document.querySelectorAll('.reply')].pop().querySelector('.status').textContent));
+  await page.evaluate(() => { for (const x of running) x.ctl.abort(); }); await idle(); await page.waitForTimeout(50);
+  br = (await lastReplies(1))[0]; assert.match(br.body, /One two three/); assert.equal(br.status, 'Stopped');
+  assert.deepEqual(bgs().at(-1), { provider: 'openai', model: 'bghang', carry: { id: 'resp_9' }, cancel: true });
+  await chatgpt('bglost'); await say('gone');
+  br = (await lastReplies(1))[0]; assert.match(br.body, /One two/); assert.match(br.err, /ChatGPT no longer had the rest of this reply/);
+  await chatgpt('bgever'); bg0 = seen.length;
+  await page.evaluate(() => { const real = performance.now.bind(performance); let k = 0; window.__now = performance.now; performance.now = () => real() + (k++ ? 901_000 : 0); });
+  await say('for ever');
+  await page.evaluate(() => { performance.now = window.__now; }); await page.waitForTimeout(50);
+  br = (await lastReplies(1))[0]; assert.match(br.body, /One two/); assert.match(br.err, /still writing after 15 minutes, so aichat stopped it/);
+  assert.equal(bgs().filter((b) => b.cancel).length, 1); assert.equal(bgs().length, 2, 'asked once, stopped once');
+  ok('Stop, a lost reply and 15 minutes each end a long reply, keep what arrived and stop it at OpenAI');
+  assert.deepEqual(await page.evaluate(() => [carries('openai', 4000), carries('openai', 8000), carries('anthropic', 8000)]), [false, true, false]);
+  await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
+  await page.click('#newchat');
+
   // ---------- YouTube videos (v0.11.0): Gemini watches them, the others get the link only ----------
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
   await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
@@ -1340,6 +1385,17 @@ const server = http.createServer((req, res) => {
   await page.click('#gbar-btn'); // Pause
   await page.waitForFunction(() => /Paused/.test(document.getElementById('gbar-round').textContent) && !document.querySelector('#glog .gtype'));
   ok('typing pause: a draft holds the next turn (the reply in flight still lands); clearing it goes on');
+  await page.click('#newchat');
+  // v0.53.0: a long ChatGPT reply in Group chat takes several calls too; a failure shows what had arrived
+  const was = await page.evaluate(() => { const w = gs.members.map((m) => ({ ...m })), r = gs.rounds; gs.rounds = 1; gs.members[0].prov = gs.members[1].prov = 'openai'; return { w, r }; });
+  await gModels('bglong', 'bglost');
+  const bgg = seen.length;
+  await page.fill('#input', 'Say a lot.'); await page.press('#input', 'Enter'); await gWaitDone();
+  assert.equal(await page.evaluate(() => gc.messages.find((m) => m.kind === 'ai').text), 'One two three four.');
+  assert.match(await page.evaluate(() => gc.messages.find((m) => m.kind === 'error').text), /no longer had the rest of this reply.* What had arrived: One two$/);
+  assert.equal(seen.slice(bgg).filter((b) => b.model === 'bglong').length, 3);
+  ok('Group chat: a long ChatGPT reply takes several calls, and a failure shows what had arrived');
+  await page.evaluate(({ w, r }) => { gs.members.forEach((m, i) => Object.assign(m, w[i])); gs.rounds = r; gSave(); gRender(); }, was);
   await page.click('#newchat');
   // v0.26.2: a first message (before Start) runs the full set of Rounds, not one round;
   // reasoning returned only encrypted sits in the quiet line, not the orange notice

@@ -23,6 +23,12 @@
 // one; the stream adds {"job":id}, {"wait":s}, {"vid":{"mime","data"}} and iid on done (see
 // "Gemini Omni video" below).
 //
+// A ChatGPT reply that outlives one call (v0.53.0): carry: true on the first call lets it run at
+// OpenAI on its own. {"started":id} names it; before this function's own time is up the stream ends
+// with {"carry":{...}} instead of done, and the page sends that back as { provider, model, carry }
+// to get the rest of the same reply; {"wait":s} says that it is still being written. See "ChatGPT
+// replies longer than one call" below.
+//
 // Or POST { action: "models", provider } to list the provider's live model ids, so the page
 // never depends on a hand-kept list: reply { models: [{ id, name? }] }.
 //
@@ -51,7 +57,7 @@
 //   {"error":"kind","message":"..."}      on failure (may follow some text)
 // Errors before the stream starts come back as plain JSON { error, message } with 400 bad
 // request, 401 not signed in, 403 not allowed, 500 key not set, 502 provider failed.
-// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, model_not_found, no_search, bad_level, bad_image, needs_verification,
+// error is one kind: no_key, key_format, key_rejected, no_access, account_blocked, no_credit, budget, not_free, free_quota, rate_limit, no_vision, video_unavailable, carry_lost, model_not_found, no_search, bad_level, bad_image, needs_verification,
 // blocked, provider_down, network, timeout, stream, bad_request, signin, forbidden.
 //
 // Usage: after each reply the function writes provider, model and token counts (never text)
@@ -66,7 +72,40 @@ const ALLOWED_USERS = new Set([
   'ce511d8f-6062-48b8-9576-43cc0c5787aa', // ericaichat@travelboard.local
 ]);
 const ALLOWED_ORIGINS = [/^https:\/\/jeuron-hue\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
-const WALL_MS = 140_000; // Supabase stops a function at 150 s; end cleanly before that
+const WALL_MS = 140_000; // Supabase stops a function at 150 s (free plan); end cleanly before that
+
+// ---------- ChatGPT replies longer than one call (v0.53.0, Gary 30/12/26) ----------
+// A long gpt-6.3-astra reply was cut off at the 140 s limit, already paid for. OpenAI's background
+// mode (developers.openai.com/api/docs/guides/background, read 30/12/26) runs a reply on OpenAI's side
+// whether or not anyone is connected, at the normal price: background: true with stream: true, then
+// GET /v1/responses/{id}?stream=true&starting_after=<last sequence_number> for the rest of the stream,
+// GET /v1/responses/{id} for its state, POST .../cancel to stop it (twice is fine). With store: false
+// OpenAI keeps the reply "roughly 10 minutes" and then deletes it (guides/your-data, same day).
+// - Only a call with carry: true runs this way. After CARRY_MS this function ends its stream with
+//   { carry } and the page calls again with it: one reply, billed once, over as many calls as it takes.
+// - A stream that breaks, or that OpenAI will not resume (users report a refusal once a reply is 5
+//   minutes old), is followed by asking for its state every 5 s; the finished text then comes in one
+//   piece, minus what the page already has.
+// - When the page goes (Stop, tab closed) the reply is cancelled at OpenAI, so it costs no more.
+const RESPONSES = 'https://api.openai.com/v1/responses';
+// checks/fn.test.mjs shortens both through globalThis.acCarryTiming, which nothing sets when deployed.
+const carryMs = () => (globalThis as any).acCarryTiming?.hand ?? 110_000;
+const carryPollMs = () => (globalThis as any).acCarryTiming?.poll ?? 5_000;
+// Where the page has got to: the reply's id, the last event it has, how many characters of text (t)
+// and reasoning (th) and how many searches (s) reached it, the characters that went in (in), whether
+// a blank line is due after a search (gap), and whether files went in too (att). No chat text.
+type Carry = { id: string; after: number; t: number; th: number; s: number; in: number; gap: boolean; att: boolean; ended?: boolean };
+const CARRY_ID = /^resp_[A-Za-z0-9_-]{1,200}$/;
+function carryBad(b: any): string | null {
+  if (b.carry == null || b.carry === false) return null;
+  if (b.provider !== 'openai') return 'only ChatGPT can carry a reply on';
+  if (b.carry === true) return null;
+  const c = b.carry;
+  if (typeof c !== 'object' || typeof c.id !== 'string' || !CARRY_ID.test(c.id)) return 'bad reply id';
+  if (b.cancel === true) return null;
+  for (const k of ['after', 't', 'th', 's', 'in']) if (!Number.isInteger(c[k]) || c[k] < 0 || c[k] > 1e9) return `bad ${k} in carry`;
+  return typeof c.gap === 'boolean' && typeof c.att === 'boolean' ? null : 'bad carry';
+}
 
 type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string } | { type: 'video'; url: string; start?: number; end?: number };
 type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
@@ -635,15 +674,16 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
     // ChatGPT on the Responses API (v0.13.0): the only OpenAI API that returns reasoning
     // summaries. store: false keeps nothing at OpenAI (Gary's rule 1). summary is left out
     // when the page says this OpenAI organisation may not have summaries (needs_verification).
+    // With background (carry) OpenAI holds the reply for about 10 minutes, then deletes it.
     const reasons = OAI_REASONS.test(b.model);
     const reasoning = { ...(b.thinking && b.thinking !== 'off' ? { effort: b.thinking } : {}), ...(b.reasoning_summary === false ? {} : { summary: 'auto' }) };
     return {
-      url: 'https://api.openai.com/v1/responses',
+      url: RESPONSES,
       init: {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: b.model, stream: true, store: false, max_output_tokens: maxTokens,
+          model: b.model, stream: true, store: false, ...(b.carry === true ? { background: true } : {}), max_output_tokens: maxTokens,
           ...(b.system ? { instructions: b.system } : {}),
           ...(reasons && Object.keys(reasoning).length ? { reasoning } : {}),
           ...(b.search ? { tools: [{ type: 'web_search' }], max_tool_calls: MAX_SEARCHES } : {}),
@@ -666,7 +706,69 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
 
 // What a reader hands back besides text (v0.10.0). Every output part the provider returns
 // reaches the page: images as images, reasoning as reasoning, anything else by name.
-type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void; src: (url: unknown, title: unknown) => void; query: (q: unknown) => void };
+type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void; src: (url: unknown, title: unknown) => void; query: (q: unknown) => void; started: (id: string) => void };
+// How a finished ChatGPT reply ended and what it cost; returns its reasoning tokens.
+function oaiEnd(r: any, usage: Usage): number {
+  const u = r?.usage;
+  if (u) { usage.in = u.input_tokens; usage.out = u.output_tokens; }
+  const why = r?.incomplete_details?.reason;
+  if (why === 'max_output_tokens') usage.stop = 'length'; else if (why === 'content_filter') usage.stop = 'blocked';
+  else if (r?.status === 'incomplete') usage.stop = 'length';
+  return u?.output_tokens_details?.reasoning_tokens ?? 0;
+}
+const oaiHidden = (n: number) => `reasoning it did not show (${n.toLocaleString('en-US')} tokens)`;
+// Follow a reply that runs at OpenAI by asking for its state, then pass on what the page lacks.
+async function oaiFollow(key: string, cur: Carry, out: Out, usage: Usage, signal: AbortSignal, wait: () => void, search: boolean) {
+  let r: any;
+  for (;;) {
+    let res: Response | null = null, text = '';
+    try { res = await fetch(`${RESPONSES}/${cur.id}`, { headers: { authorization: `Bearer ${key}` }, signal }); text = await res.text(); }
+    catch (e) { if (signal.aborted) throw e; res = null; } // OpenAI out of reach for a moment: ask again
+    if (res?.ok) { try { r = JSON.parse(text); } catch { r = null; } if (r && r.status !== 'queued' && r.status !== 'in_progress') break; }
+    else if (res && res.status !== 429 && res.status < 500) throw Object.assign(new Error(`openai answered ${res.status}: ${providerMessage(text)}`), { kind: res.status === 404 ? 'carry_lost' : failKind(res.status, text, false, 'openai') });
+    wait();
+    await new Promise<void>((ok) => { const t = setTimeout(ok, carryPollMs()); signal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
+    if (signal.aborted) throw new Error('stopped waiting');
+  }
+  cur.ended = true;
+  let t = cur.t, th = cur.th, s = cur.s, gap = cur.gap;
+  const rest = (text: string, had: number) => (had >= text.length ? ['', had - text.length] : [text.slice(had), 0]) as [string, number];
+  for (const item of r.output ?? []) {
+    if (item?.type === 'reasoning') {
+      for (const x of [...(item.summary ?? []), ...(item.content ?? [])]) {
+        const had = th; let more: string;
+        [more, th] = rest(String(x?.text ?? ''), th);
+        if (more) { out.think((!had && cur.th ? '\n\n' : '') + more); cur.th += more.length; }
+      }
+    } else if (item?.type === 'message') {
+      for (const x of item.content ?? []) {
+        if (x?.type !== 'output_text' && x?.type !== 'refusal') { if (x?.type) out.other(String(x.type).replace(/_/g, ' ')); continue; }
+        let more: string;
+        [more, t] = rest(String(x.text ?? x.refusal ?? ''), t);
+        if (more) { out.text((gap && cur.t ? '\n\n' : '') + more); gap = false; cur.t += more.length; }
+        for (const a of x.annotations ?? []) if (a?.type === 'url_citation') out.src(a.url, a.title);
+      }
+    } else if (search && item?.type === 'web_search_call') {
+      const a = item.action ?? {};
+      if (item.status === 'failed') out.other('a web search that failed');
+      else if (!a.type || a.type === 'search') {
+        if (s > 0) { s--; continue; }
+        usage.search = (usage.search ?? 0) + 1; gap = true;
+        for (const q of Array.isArray(a.queries) && a.queries.length ? a.queries : [a.query]) out.query(q);
+      }
+    } else if (item?.type) out.other(String(item.type).replace(/_/g, ' '));
+  }
+  const hidden = oaiEnd(r, usage);
+  if (r.status === 'failed' || r.status === 'cancelled' || r.status === 'canceled') throw new Error(r.error?.message ?? `the reply was ${r.status} at OpenAI`);
+  if (!cur.th && hidden > 0) out.other(oaiHidden(hidden));
+}
+// Stop a reply at OpenAI. Its answer may carry the count of what was used so far.
+async function oaiCancel(key: string, id: string): Promise<any> {
+  try {
+    const r = await fetch(`${RESPONSES}/${id}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
 // OpenAI-style delta keys that carry no output of their own. reasoning_details, phase and
 // provider_metadata come on every Vercel AI Gateway reply (v0.14.1, Gary 06/12/26):
 // reasoning_details repeats delta.reasoning (Vercel's reasoning docs, read 05/12/26), and the
@@ -709,7 +811,7 @@ async function* awsEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ ty
 }
 const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().trim();
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false, search = false) {
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false, search = false, cur: Carry | null = null) {
   if (aws) {
     for await (const ev of awsEvents(body)) {
       const d = ev.data ?? {};
@@ -742,10 +844,11 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   }
   // Reasoning the provider billed but did not show (v0.13.0): a Claude thinking block that came
   // back empty, or reasoning tokens counted with no summary text. Named, never dropped.
-  let shown = false, unshown = false, hiddenTokens = 0, looks = 0;
+  // A carried-on reply (v0.53.0) starts from what the page already has.
+  let shown = !!cur?.th, unshown = false, hiddenTokens = 0, looks = 0;
   // Web search (v0.32.0): `gap` parts the text before a search from the text after it; `args` is the
   // search Claude is writing.
-  let wrote = false, gap = false, args: string | null = null, firstIn = 0;
+  let wrote = !!cur?.t, gap = !!cur?.gap, args: string | null = null, firstIn = 0;
   const say = (t: string) => { if (!t) return; if (gap && wrote) out.text('\n\n'); gap = false; wrote = true; out.text(t); };
   // Gemini lists what it searched for; each query is billed, an empty one is not (v0.38.2).
   const gQueries = (qs: unknown) => { for (const q of Array.isArray(qs) ? qs : []) if (typeof q === 'string' && q.trim()) { searched(); out.query(q); } };
@@ -861,6 +964,14 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
     } else if (p === 'openai') {
       // Responses API stream (v0.13.0): typed events.
       const t = String(j.type ?? '');
+      if (cur) {
+        if (!cur.id && typeof j.response?.id === 'string') { cur.id = j.response.id; out.started(cur.id); }
+        if (typeof j.delta === 'string') {
+          if (t === 'response.output_text.delta' || t === 'response.refusal.delta') cur.t += j.delta.length;
+          else if (t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') cur.th += j.delta.length;
+        }
+        if (t === 'response.completed' || t === 'response.incomplete' || t === 'response.failed') cur.ended = true;
+      }
       if (t === 'response.output_text.delta' || t === 'response.refusal.delta') { if (search) say(j.delta ?? ''); else if (j.delta) out.text(j.delta); }
       else if (t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') think(j.delta ?? '');
       else if (t === 'response.reasoning_summary_part.added') { if (shown) out.think('\n\n'); }
@@ -881,14 +992,14 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       }
       else if (search && t === 'response.output_text.annotation.added') { if (j.annotation?.type === 'url_citation') out.src(j.annotation.url, j.annotation.title); }
       else if (t === 'response.completed' || t === 'response.incomplete') {
-        const u = j.response?.usage;
-        if (u) { usage.in = u.input_tokens; usage.out = u.output_tokens; hiddenTokens = u.output_tokens_details?.reasoning_tokens ?? 0; }
-        const why = j.response?.incomplete_details?.reason;
-        if (why === 'max_output_tokens') usage.stop = 'length'; else if (why === 'content_filter') usage.stop = 'blocked';
-        else if (t === 'response.incomplete') usage.stop = 'length';
+        hiddenTokens = oaiEnd(j.response, usage);
+        if (t === 'response.incomplete' && !usage.stop) usage.stop = 'length';
       }
       else if (t === 'response.failed') throw new Error(j.response?.error?.message ?? 'provider error');
       else if (t === 'error') throw new Error(j.message ?? j.error?.message ?? 'provider error');
+      // The place to go on from: only an event that was passed on in full counts, and keepalives
+      // count the connection, not the reply.
+      if (cur && Number.isInteger(j.sequence_number) && t !== 'keepalive') { cur.after = j.sequence_number; cur.s = usage.search ?? 0; cur.gap = gap; }
     } else {
       const d = j.choices?.[0]?.delta ?? {};
       if (typeof d.content === 'string' && d.content) out.text(d.content);
@@ -926,7 +1037,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   // Each look Helium took into the video (v0.26.1): a count for the reply's quiet line, not an
   // output part, so it rides on usage rather than {other}.
   if (looks) usage.looks = looks;
-  if (!shown && hiddenTokens > 0) out.other(`reasoning it did not show (${hiddenTokens.toLocaleString('en-US')} tokens)`);
+  if (!shown && hiddenTokens > 0) out.other(oaiHidden(hiddenTokens));
 }
 
 // ---------- Gemini Omni video (v0.23.0, Gary chose it 19/12/26) ----------
@@ -1148,7 +1259,9 @@ Deno.serve(async (req) => {
   }
   const omni = b?.provider === 'gemini' && typeof b.model === 'string' && OMNI.test(b.model);
   if (omni && b.job != null && !Array.isArray(b.messages)) b.messages = [{ role: 'user', content: '(video job)' }];
-  const bad = validate(b) ?? (omni ? omniValidate(b) : null);
+  const going: Carry | null = b?.carry && typeof b.carry === 'object' ? b.carry : null; // the rest of a reply
+  if (going && !Array.isArray(b.messages)) b.messages = [{ role: 'user', content: '(the rest of a reply)' }];
+  const bad = validate(b) ?? carryBad(b) ?? (omni ? omniValidate(b) : null);
   if (bad) return json(400, { error: 'bad_request', message: bad });
 
   const p = b.provider as Provider;
@@ -1158,35 +1271,49 @@ Deno.serve(async (req) => {
   const keyBad = p === 'amazon' ? bedrockKeyProblem(key) : null;
   if (keyBad) return json(500, { error: 'key_format', message: keyBad });
 
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), WALL_MS);
-  req.signal.addEventListener('abort', () => ctl.abort()); // Stop pressed in the page
-
-  const { url, init, aws, ia } = await request(p, key, b);
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, signal: ctl.signal });
-  } catch (e) {
-    clearTimeout(timer);
-    return json(502, { error: 'network', message: `Could not reach ${p}: ${(e as Error).message}` });
-  }
-  if (!res.ok || !res.body) {
-    clearTimeout(timer);
-    const text = await res.text().catch(() => '');
-    return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p, !!b.search), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
-  }
+  if (going && b.cancel === true) return json(200, { cancelled: !!(await oaiCancel(key, going.id)) });
 
   const enc = new TextEncoder();
-  const usage: Usage = {};
-  let outChars = 0;
-  const inChars = (b.system?.length ?? 0) + (b.messages as Msg[]).reduce((n, m) => n + textOf(m.content).length, 0);
+  const inChars = going?.in ?? (b.system?.length ?? 0) + (b.messages as Msg[]).reduce((n, m) => n + textOf(m.content).length, 0);
+  // A reply that may take several calls (v0.53.0), and where it has got to.
+  const cur: Carry | null = going ? { id: going.id, after: going.after, t: going.t, th: going.th, s: going.s, in: going.in, gap: going.gap, att: going.att }
+    : b.carry === true ? { id: '', after: 0, t: 0, th: 0, s: 0, in: inChars, gap: false, att: (b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text')) } : null;
+
+  const ctl = new AbortController();
+  const t0 = Date.now();
+  const timer = setTimeout(() => ctl.abort(), cur ? carryMs() : WALL_MS);
+  let gone = false; // Stop pressed, or the page closed
+  const leave = () => { gone = true; ctl.abort(); };
+  req.signal.addEventListener('abort', leave);
+
+  const { url, init, aws, ia } = going
+    ? { url: `${RESPONSES}/${going.id}?stream=true&starting_after=${going.after}`, init: { headers: { authorization: `Bearer ${key}` } } as RequestInit, aws: false, ia: false }
+    : await request(p, key, b);
+  let res: Response | null = null;
+  if (!going) {
+    try {
+      res = await fetch(url, { ...init, signal: ctl.signal });
+    } catch (e) {
+      clearTimeout(timer);
+      return json(502, { error: 'network', message: `Could not reach ${p}: ${(e as Error).message}` });
+    }
+    if (!res.ok || !res.body) {
+      clearTimeout(timer);
+      const text = await res.text().catch(() => '');
+      return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p, !!b.search), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+    }
+  }
+
+  const usage: Usage = going?.s ? { search: going.s } : {};
+  let outChars = going ? going.t + going.th : 0;
   const out = new ReadableStream<Uint8Array>({
     async start(c) {
       const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
+      let handed = false; // the page has been told to call again: the reply is not over
       try {
         // An unnamed kind is sent once per reply; the page counts images itself.
         const told = new Set<string>(), srcs = new Set<string>();
-        await readStream(p, res.body!, {
+        const sink: Out = {
           text: (t) => { outChars += t.length; send({ t }); },
           img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
           think: (t) => { outChars += t.length; send({ think: t }); },
@@ -1194,49 +1321,71 @@ Deno.serve(async (req) => {
           // Web search (v0.32.0): each cited page once, and what was searched for.
           src: (url, title) => { if (typeof url === 'string' && /^https?:\/\//i.test(url) && !srcs.has(url)) { srcs.add(url); send({ src: { url, title: String(title || url).slice(0, 300) } }); } },
           query: (q) => { if (typeof q === 'string' && q.trim()) { outChars += q.length; send({ query: q.trim().slice(0, 500) }); } },
-        }, usage, aws, ia, !!b.search);
+          started: (id) => send({ started: id }),
+        };
+        try {
+          if (going) {
+            res = await fetch(url, { ...init, signal: ctl.signal });
+            if (!res.ok || !res.body) throw new Error(`openai would not go on with the stream (${res.status})`);
+          }
+          await readStream(p, res!.body!, sink, usage, aws, ia, !!b.search, cur);
+          if (cur?.id && !cur.ended) throw new Error('the stream broke off');
+        } catch (e) {
+          // The reply still runs at OpenAI: go on by asking for it, without paying again.
+          if (!cur?.id || cur.ended || ctl.signal.aborted) throw e;
+          await oaiFollow(key, cur, sink, usage, ctl.signal, () => send({ wait: Math.round((Date.now() - t0) / 1000) }), !!b.search);
+        }
         // ChatGPT gives no count of what its searches brought in: the input past the prompt, at 4
         // characters a token. Not possible with a photo or PDF in the call.
-        if (p === 'openai' && usage.search && usage.in != null && !(b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text'))) usage.pages = Math.max(0, usage.in - Math.ceil(inChars / 4));
+        if (p === 'openai' && usage.search && usage.in != null && !(cur ? cur.att : (b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text')))) usage.pages = Math.max(0, usage.in - Math.ceil(inChars / 4));
         const { stop, ...u } = usage;
         send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
-        const timedOut = ctl.signal.aborted && !req.signal.aborted;
-        send(timedOut
-          ? { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
-          : { error: req.signal.aborted ? 'stream' : failKind(0, (e as Error).message, false, p), message: (e as Error).message });
+        const timedOut = ctl.signal.aborted && !gone;
+        if (timedOut && cur?.id && !cur.ended) { handed = true; send({ carry: cur }); }
+        else send(timedOut
+          ? cur ? { error: 'provider_down', message: `No sign of a reply within ${carryMs() / 1000} s.` } : { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
+          : { error: gone ? 'stream' : (e as any).kind ?? failKind(0, (e as Error).message, false, p), message: (e as Error).message });
       } finally {
         clearTimeout(timer);
-        // Usage meter (Gary, 03/12/26): one row per reply. When the provider gave no count
-        // (Stop pressed, failure mid-reply), estimate at 4 characters a token and flag it.
-        const exact = usage.in != null && usage.out != null;
-        if (exact || outChars > 0) {
-          // An image model's reply that names its image tokens is two rows (v0.22.1): the images
-          // under the model, its text and thinking under '<model>:text', priced at the text rate.
-          const split = exact && usage.img != null && IMAGE_MODEL.test(b.model);
-          const img = split ? Math.min(usage.img!, usage.out!) : 0;
-          // Cached input has its own rates (v0.29.1): '<model>:cache-read' and '<model>:cache-write' rows.
-          const cr = usage.cread ?? 0, cw = usage.cwrite ?? 0;
-          const job = exact && (cr || cw)
-            ? Promise.all([recordUsage(req, p, b.model, usage.in! - cr - cw, usage.out!, false),
-              ...(cr ? [recordUsage(req, p, b.model + ':cache-read', cr, 0, false)] : []),
-              ...(cw ? [recordUsage(req, p, b.model + ':cache-write', cw, 0, false)] : [])])
-            : split
-            ? Promise.all([recordUsage(req, p, b.model, usage.in!, img, false), recordUsage(req, p, b.model + ':text', 0, usage.out! - img, false)])
-            : recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact);
-          (globalThis as any).EdgeRuntime?.waitUntil?.(job);
-          await job;
-        }
-        // Web searches carry a fee each (v0.32.0): their number goes in as the '<model>:search' row.
-        if (usage.search) {
-          const job = recordUsage(req, p, b.model + ':search', usage.search, 0, !exact);
+        if (!handed) {
+          const job = settle();
           (globalThis as any).EdgeRuntime?.waitUntil?.(job);
           await job;
         }
         try { c.close(); } catch { /* already closed */ }
       }
     },
-    cancel() { ctl.abort(); },
+    cancel() { leave(); },
   });
+
+  // Usage meter (Gary, 03/12/26): one row per reply, also when it took several calls. When the
+  // provider gave no count (Stop pressed, failure mid-reply), estimate at 4 characters a token and
+  // flag it.
+  async function settle() {
+    if (gone && cur?.id && !cur.ended) {
+      const u = (await oaiCancel(key!, cur.id))?.usage; // nobody is left to read it
+      if (u?.output_tokens) { usage.in = u.input_tokens; usage.out = u.output_tokens; }
+    }
+    const jobs: Promise<void>[] = [];
+    const exact = usage.in != null && usage.out != null;
+    if (exact || outChars > 0) {
+      // An image model's reply that names its image tokens is two rows (v0.22.1): the images
+      // under the model, its text and thinking under '<model>:text', priced at the text rate.
+      const split = exact && usage.img != null && IMAGE_MODEL.test(b.model);
+      const img = split ? Math.min(usage.img!, usage.out!) : 0;
+      // Cached input has its own rates (v0.29.1): '<model>:cache-read' and '<model>:cache-write' rows.
+      const cr = usage.cread ?? 0, cw = usage.cwrite ?? 0;
+      if (exact && (cr || cw)) {
+        jobs.push(recordUsage(req, p, b.model, usage.in! - cr - cw, usage.out!, false));
+        if (cr) jobs.push(recordUsage(req, p, b.model + ':cache-read', cr, 0, false));
+        if (cw) jobs.push(recordUsage(req, p, b.model + ':cache-write', cw, 0, false));
+      } else if (split) jobs.push(recordUsage(req, p, b.model, usage.in!, img, false), recordUsage(req, p, b.model + ':text', 0, usage.out! - img, false));
+      else jobs.push(recordUsage(req, p, b.model, exact ? usage.in! : Math.ceil(inChars / 4), exact ? usage.out! : Math.ceil(outChars / 4), !exact));
+    }
+    // Web searches carry a fee each (v0.32.0): their number goes in as the '<model>:search' row.
+    if (usage.search) jobs.push(recordUsage(req, p, b.model + ':search', usage.search, 0, !exact));
+    await Promise.all(jobs);
+  }
   return new Response(out, { headers: { ...h, 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
 });

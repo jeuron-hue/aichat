@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const env = { SUPABASE_URL: 'https://ref.supabase.co', AC_ANTHROPIC_API_KEY: 'k-a', AC_OPENAI_API_KEY: 'k-o', AC_GEMINI_API_KEY: 'k-g', AC_DEEPSEEK_API_KEY: 'k-d', AC_QWEN_API_KEY: 'k-q', AC_BEDROCK_API_KEY: 'ABSKkb', AC_VERCEL_API_KEY: 'k-v' };
 globalThis.acOmniTiming = { poll: 1, hand: 60000 };
+globalThis.acCarryTiming = { poll: 5, hand: 60 };
 let handler;
 globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
 
@@ -77,9 +78,37 @@ const omniDone = (id) => ({ id, status: 'completed', model: 'gemini-omni-1.2-fla
   usage: { total_input_tokens: 12, total_output_tokens: 46336, total_thought_tokens: 300, total_tokens: 46648 } });
 // Bedrock reports cached input apart from inputTokens (v0.29.1)
 const E_CACHE = { 'e-cache': { cacheReadInputTokens: 4000, cacheWriteInputTokens: 600, totalTokens: 4646 }, 'e-cwrite': { cacheReadInputTokens: 0, cacheWriteInputTokens: 1500, totalTokens: 1546 } };
+// OpenAI's background replies (v0.53.0), one per test, by model or id. `ev` are the stream's events; the
+// first stream sends `first` of them, then hangs (or breaks off); a resumed one sends the rest after
+// starting_after, unless OpenAI refuses it; GET without stream answers `states` in turn.
+const BG = {};
+function bgStream(evs, then, signal) {
+  const enc = new TextEncoder();
+  return new Response(new ReadableStream({ start(c) {
+    for (const x of evs) c.enqueue(enc.encode(`event: ${x.type}\ndata: ${JSON.stringify(x)}\n\n`));
+    if (then === 'end') return c.close();
+    signal?.addEventListener('abort', () => { try { c.error(new DOMException('aborted', 'AbortError')); } catch { /* closed */ } });
+  } }), { headers: { 'content-type': 'text/event-stream' } });
+}
+function background([, id, cancel, query], url, init) {
+  const r = BG[id ? id.replace('resp_', '') : calls.at(-1).body.model];
+  if (!r) return new Response('{"error":{"message":"Response not found."}}', { status: 404 });
+  if (cancel) return Response.json({ id, status: 'cancelled', usage: r.cancelUsage ?? null });
+  if (!id) return bgStream(r.ev.slice(0, r.first), r.breaks ? 'end' : r.first < r.ev.length ? 'hang' : 'end', init.signal);
+  if (query) {
+    if (r.refuse) return new Response('{"error":{"message":"This response can no longer be streamed because it is more than 5 minutes old."}}', { status: 400 });
+    const after = Number(new URL(url).searchParams.get('starting_after'));
+    const left = r.ev.filter((x) => x.sequence_number > after), k = r.next ?? left.length;
+    return bgStream(left.slice(0, k), k < left.length ? 'hang' : 'end', init.signal);
+  }
+  const st = r.states.length > 1 ? r.states.shift() : r.states[0];
+  return typeof st === 'number' ? new Response('{"error":{"message":"gone"}}', { status: st }) : Response.json({ id, ...st });
+}
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+  const bg = /\/v1\/responses(?:\/([^/?]+)(\/cancel)?(\?.*)?)?$/.exec(url);
+  if (bg && (bg[1] || calls.at(-1).body.background)) return background(bg, url, init);
   if (url.endsWith('/v1beta/interactions')) {
     const b = calls.at(-1).body;
     // Helium auto video (v0.26.0): a streamed Interactions call.
@@ -809,4 +838,103 @@ FAILS['o-nosearch'] = { status: 400, body: '{"error":{"message":"Hosted tool \'w
 assert.equal((await (await post({ provider: 'anthropic', model: 'a-nosearch', search: true, messages: msgs })).json()).error, 'no_search');
 assert.equal((await (await post({ provider: 'openai', model: 'o-nosearch', search: true, messages: msgs })).json()).error, 'no_search');
 ok('a refused web search says so');
+// A ChatGPT reply longer than one call (v0.53.0, Gary 30/12/26): one reply at OpenAI, over several calls.
+{
+  const num = (a) => a.map((x, i) => ({ ...x, sequence_number: i }));
+  const T = (delta) => ({ type: 'response.output_text.delta', delta }), H = (delta) => ({ type: 'response.reasoning_summary_text.delta', delta });
+  const made = (id) => ({ type: 'response.created', response: { id: 'resp_' + id, status: 'queued' } });
+  const use = { input_tokens: 156, output_tokens: 9000, output_tokens_details: { reasoning_tokens: 1200 } };
+  const end = { type: 'response.completed', response: { status: 'completed', usage: use } };
+  const ask = (model, more = {}) => post({ provider: 'openai', model, system: 'S', max_tokens: 12000, messages: msgs, carry: true, ...more });
+  const go = (model, carry, more = {}) => post({ provider: 'openai', model, carry, ...more });
+  const said = (ls, k = 't') => ls.map((l) => l[k] ?? '').join('');
+  const rows = () => usageRows().map((c) => [c.body.p_model, c.body.p_in, c.body.p_out, c.body.p_estimated]);
+  const cancels = () => calls.filter((c) => c.url.endsWith('/cancel')).map((c) => [c.init.method, c.url]);
+  const settled = () => new Promise((r) => setTimeout(r, 30));
+
+  // three calls: the text joins up, the last place is asked for, and the usage is one exact row
+  BG['bg-long'] = { ev: num([made('bg-long'), H('Think'), T('One '), { type: 'keepalive' }, T('two '), T('three '), T('four.'), end]), first: 3, next: 2 };
+  calls.length = 0;
+  const a1 = await lines(await ask('bg-long'));
+  assert.equal(calls[0].body.background, true); assert.equal(calls[0].body.store, false); assert.equal(calls[0].body.stream, true);
+  assert.deepEqual(a1[0], { started: 'resp_bg-long' });
+  assert.deepEqual(a1.at(-1), { carry: { id: 'resp_bg-long', after: 2, t: 4, th: 5, s: 0, in: 3, gap: false, att: false } });
+  assert.deepEqual(rows(), []); assert.deepEqual(cancels(), []);
+  const a2 = await lines(await go('bg-long', a1.at(-1).carry));
+  assert.equal(calls.at(-1).url, 'https://api.openai.com/v1/responses/resp_bg-long?stream=true&starting_after=2');
+  assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-o');
+  assert.equal(a2.at(-1).carry.after, 4, 'a keepalive is not a place to go on from'); assert.equal(a2.at(-1).carry.t, 8);
+  BG['bg-long'].next = undefined;
+  const a3 = await lines(await go('bg-long', a2.at(-1).carry));
+  assert.equal(said([...a1, ...a2, ...a3]), 'One two three four.'); assert.equal(said([...a1, ...a2, ...a3], 'think'), 'Think');
+  assert.deepEqual(a3.at(-1), { done: true, usage: { in: 156, out: 9000 } });
+  assert.ok(!a3.some((l) => l.other), 'its reasoning was shown in the first call');
+  assert.deepEqual(rows(), [['bg-long', 156, 9000, false]]); assert.deepEqual(cancels(), []);
+  assert.equal(calls.filter((c) => c.init.method === 'POST' && c.url.endsWith('/v1/responses')).length, 1, 'asked for once');
+  ok('a ChatGPT reply longer than one call is handed over, goes on where it was, and counts once');
+
+  // OpenAI will not resume the stream: ask for its state, then only what the page lacks
+  const full = { status: 'completed', usage: use, output: [{ type: 'reasoning', summary: [{ type: 'summary_text', text: 'Think' }, { type: 'summary_text', text: 'More' }] }, { type: 'message', content: [{ type: 'output_text', text: 'One two three four.', annotations: [] }] }] };
+  BG['bg-old'] = { ev: [], refuse: true, states: [{ status: 'in_progress' }, 503, full] };
+  calls.length = 0;
+  const at = { id: 'resp_bg-old', after: 9, t: 8, th: 5, s: 0, in: 40, gap: false, att: false };
+  const o = await lines(await go('bg-old', at));
+  assert.equal(said(o), 'three four.'); assert.equal(said(o, 'think'), '\n\nMore'); assert.equal(o.filter((l) => 'wait' in l).length, 2);
+  assert.deepEqual(o.at(-1), { done: true, usage: { in: 156, out: 9000 } }); assert.deepEqual(rows(), [['bg-old', 156, 9000, false]]);
+  // still not finished when its time is up: handed over again, with the same place
+  BG['bg-old'].states = [{ status: 'in_progress' }];
+  assert.deepEqual((await lines(await go('bg-old', at))).at(-1), { carry: at });
+  ok('a stream OpenAI will not resume is followed by its state, and only the missing text is sent');
+
+  // the stream breaks off in the first call
+  BG['bg-break'] = { ev: num([made('bg-break'), T('One '), T('two ')]), first: 3, breaks: true, states: [{ status: 'in_progress' }, full] };
+  calls.length = 0;
+  const b = await lines(await ask('bg-break'));
+  assert.equal(said(b), 'One two three four.'); assert.equal(said(b, 'think'), 'Think\n\nMore'); assert.equal(b.at(-1).done, true); assert.equal(rows().length, 1);
+  ok('a stream that breaks off is finished without a second paid call');
+
+  // Stop: cancelled at OpenAI; its count if it gives one, else an estimate
+  for (const [cancelUsage, row] of [[{ input_tokens: 156, output_tokens: 700 }, ['bg-stop', 156, 700, false]], [null, ['bg-stop', 1, 2, true]]]) {
+    BG['bg-stop'] = { ev: num([made('bg-stop'), T('One two '), end]), first: 2, cancelUsage };
+    calls.length = 0;
+    const rd = (await ask('bg-stop')).body.getReader();
+    await rd.read(); await rd.read(); await rd.cancel(); await settled();
+    assert.deepEqual(cancels(), [['POST', 'https://api.openai.com/v1/responses/resp_bg-stop/cancel']]); assert.deepEqual(rows(), [row]);
+  }
+  calls.length = 0;
+  assert.deepEqual(await (await go('bg-stop', { id: 'resp_bg-stop' }, { cancel: true })).json(), { cancelled: true });
+  assert.equal(cancels().length, 1); assert.deepEqual(rows(), []);
+  ok('Stop cancels the reply at OpenAI and still records what was used');
+
+  // it is gone, or it failed
+  calls.length = 0;
+  const g = await lines(await go('bg-gone', { ...at, id: 'resp_bg-gone' }));
+  assert.equal(g.at(-1).error, 'carry_lost'); assert.deepEqual(rows(), [['bg-gone', 10, 4, true]]);
+  BG['bg-fail'] = { ev: num([made('bg-fail'), T('One '), { type: 'response.failed', response: { error: { message: 'The server had an error' } } }]), first: 3 };
+  calls.length = 0;
+  const f = await lines(await ask('bg-fail'));
+  assert.match(f.at(-1).message, /server had an error/); assert.equal(calls.filter((c) => c.url.includes('resp_')).length, 0, 'a failed reply is not asked for again');
+  BG['bg-mute'] = { ev: [], first: 0, breaks: false }; BG['bg-mute'].ev = num([made('bg-mute')]);
+  assert.equal((await lines(await ask('bg-mute'))).at(-1).error, 'provider_down');
+  ok('a reply that is gone, failed or never started says so');
+
+  // web searches are counted once over the calls, and the blank line after a search is kept
+  const find = { type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'boiling point' } };
+  BG['bg-web'] = { ev: num([made('bg-web'), T('Before.'), { type: 'response.output_item.done', item: find }, T('After.'), end]), first: 3 };
+  calls.length = 0;
+  const w1 = await lines(await ask('bg-web', { search: true })), w2 = await lines(await go('bg-web', w1.at(-1).carry, { search: true }));
+  assert.deepEqual([w1.at(-1).carry.s, w1.at(-1).carry.gap], [1, true]); assert.equal(said([...w1, ...w2]), 'Before.\n\nAfter.');
+  assert.equal(w2.at(-1).usage.search, 1); assert.equal(w2.at(-1).usage.pages, 155); assert.deepEqual(rows().map((r) => r.slice(0, 2)), [['bg-web', 156], ['bg-web:search', 1]]);
+  BG['bg-web'].refuse = true; BG['bg-web'].states = [{ status: 'completed', usage: use, output: [find, { ...find, action: { type: 'search', queries: ['flash point'] } }, { type: 'message', content: [{ type: 'output_text', text: 'Before.After.' }] }] }];
+  const w3 = await lines(await go('bg-web', w1.at(-1).carry, { search: true }));
+  assert.equal(said(w3), '\n\nAfter.'); assert.equal(w3.at(-1).usage.search, 2); assert.deepEqual(w3.filter((l) => l.query), [{ query: 'flash point' }]);
+  ok('web searches in a carried-on reply are counted once');
+
+  // only when asked for, and only for ChatGPT
+  calls.length = 0;
+  await lines(await post({ provider: 'openai', model: 'gpt-6-luna', messages: msgs })); assert.ok(!('background' in calls[0].body));
+  for (const bad of [{ provider: 'anthropic', model: 'm', messages: msgs, carry: true }, { provider: 'openai', model: 'm', carry: { id: '../x' } }, { provider: 'openai', model: 'm', carry: { ...at, t: -1 } }, { provider: 'openai', model: 'm', carry: { ...at, gap: 1 } }, { provider: 'openai', model: 'm', messages: msgs, carry: 'yes' }]) assert.equal((await post(bad)).status, 400);
+  ok('a reply runs at OpenAI only when the page asks for it');
+}
+
 console.log(`\n${n} checks passed`);

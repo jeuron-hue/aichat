@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.53.0, 30/12/26 0636 hrs
+- Long ChatGPT replies finish instead of being cut off at 140 s (Gary, 30/12/26). Supabase's free plan stops every call at 150 s. ChatGPT now writes such a reply on OpenAI's side, and before the time is up the page calls again for the rest of the same reply. It is paid for once, shows on one card and counts once in the usage meter. It works in AI chat and Group chat.
+- For this OpenAI holds the reply for about 10 minutes and then deletes it (Gary's decision, 30/12/26). It applies to every ChatGPT reply with room for more than 4,000 tokens, because nobody knows beforehand how long a reply will be.
+- If the stream breaks off, or OpenAI will not go on with it, the card says "Still writing" and the rest comes in one piece when it is finished. Nothing is sent or paid for a second time.
+- Stop, or closing the tab, stops the reply at OpenAI too. After 15 minutes aichat stops it by itself and keeps what had arrived.
+- Group chat: when a call fails halfway, the line in the chat now shows the text that had arrived. Before, it was lost.
+- The other AIs keep the 140 s limit.
+- ac-chat changed and is deployed as Supabase version 42.
+
 ## v0.52.1, 30/12/26 0017 hrs
 - Four text fixes in Debate team, only for Format Varsity with Ending on Judge's questions (Gary, 30/12/26). A judge had asked a team for something it had already answered, and had let a reply pass that did not answer its question.
 - The judge's questions: before it settles on a point, the judge looks for the team's answer in the whole debate, and it is as hard on one team as on the other.
