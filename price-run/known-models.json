@@ -148,11 +148,5 @@
   ],
   "grok": [
     "spacexai/grok-4.7"
-  ],
-  "unrestricted": [
-    "deepseek-flash-v1214-unrestricted",
-    "deepseek-flash-v1214-unrestricted-fast",
-    "unrestricted",
-    "unrestricted-fast"
   ]
 }
