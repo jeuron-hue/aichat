@@ -237,7 +237,7 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(ut[0], ['Claude', 'claude-opus-5-5', '20', '10', '0.0003', '1,000,000', '100,000', '6.00']);
   assert.deepEqual(ut[1], ['Qwen', 'qwen-mystery', '0', '0', '', '~500', '50', 'no price']);
   assert.match(await page.textContent('#usage-note'), /1 model has no price on file/);
-  assert.match(await page.textContent('#usage'), /Only token counts are kept/);
+  assert.match(await page.textContent('#usage'), /aichat keeps only these token counts/);
   ok('usage table: per model, this chat and month, estimates and unpriced models marked');
   assert.equal(await page.textContent('#prices-asof'), `Prices as of ${checkedDmy}.`);
   ok('the usage panel says how old its prices are');
