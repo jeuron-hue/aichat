@@ -18,7 +18,6 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    | DeepSeek | https://api-docs.deepseek.com/quick_start/pricing/ | the same page, standard (peak) rate, cache miss |
    | Qwen | https://www.alibabacloud.com/help/en/model-studio/newly-released-models (newest first: only the verbatim top part matters, only ids that start with `qwen`, International scope) and https://alibabacloud.com/help/en/model-studio/models | each model's page, `https://www.alibabacloud.com/help/en/model-studio/<id with dots as dashes>.md` (for example `qwen3-8-flash.md`), Singapore tab, non-thinking, first tier; else https://www.alibabacloud.com/help/en/model-studio/model-pricing.md if the row is in its verbatim part |
    | Ergo (provider `amazon`, on Amazon Bedrock) | https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.md and https://aws.amazon.com/products/ergo/ (a newer Ergo has its own model card, linked from the product page). List only the `global.` inference profile ids (for example `global.amazon.ergo-1.0`): from Singapore only those answer | https://aws.amazon.com/products/ergo/pricing/, Global cross-Region inference, Standard tier, input, output, cache read and cache write |
-   | Ergo via Vercel (provider `vercel`) | list only `amazon/ergo-1.0` | https://vercel.com/ai-gateway/models/amazon/ergo-1.0 |
    | Grok (provider `grok`, through Vercel AI Gateway) | list only `spacexai/grok-4.7`. A newer Grok is not added by the run: Gary asks for it, and until then it shows under More models | https://vercel.com/ai-gateway/models/grok-4.7, input, output and cache read, at the rate for prompts up to 200K tokens |
 
    If a page will not read, try WebSearch limited to that provider's own domains and read what it finds there. Never take a price or id from any other site. If nothing works, mark the provider unread (step 4) and go on.
@@ -27,9 +26,9 @@ How it meets the Prices editor: a price Gary saves in the page wins over the bui
    {
      "checked": "YYYY-MM-DD (today, Singapore time)",
      "prices": { "<model id>": { "in": 4, "out": 20, "source": "page URL: the line you read it from" } },
-     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [], "vercel": ["amazon/ergo-1.0"], "grok": ["spacexai/grok-4.7"] },
+     "listed": { "anthropic": ["<model id>", "..."], "openai": [], "gemini": [], "deepseek": [], "qwen": [], "amazon": [], "grok": ["spacexai/grok-4.7"] },
      "searchFees": { "anthropic": { "fee": 10, "source": "page URL: the line" }, "openai": { "fee": 10, "source": "page URL: the line" }, "gemini": { "fee": 14, "source": "page URL: the line" } },
-     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true, "vercel": true, "grok": true },
+     "complete": { "anthropic": true, "openai": true, "gemini": false, "deepseek": true, "qwen": true, "amazon": true, "grok": true },
      "unread": { "<provider>": "why the page could not be read" }
    }
    ```

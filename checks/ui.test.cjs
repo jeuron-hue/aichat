@@ -550,7 +550,8 @@ const server = http.createServer((req, res) => {
     r = await lastReplies(1); assert.match(r[0].err, re);
   }
   await page.selectOption('#model1', 'spacexai/grok-4.7');
-  // month rows and saved prices come back as 'vercel': shown under Grok, Ergo via Vercel untouched
+  // month rows and saved prices come back as 'vercel': shown under Grok; the Ergo via Vercel rows from
+  // before v0.55.0 keep their name and price
   const split = await page.evaluate(() => {
     const keep = month; month = [{ who: 'Gary', provider: 'vercel', model: 'spacexai/grok-4.7', tokens_in: 1e6, tokens_out: 1e6, estimated_calls: 0 }, { who: 'Gary', provider: 'vercel', model: 'spacexai/grok-4.7:cache-read', tokens_in: 1e6, tokens_out: 0, estimated_calls: 0 }, { who: 'Gary', provider: 'vercel', model: 'amazon/ergo-1.0', tokens_in: 1e6, tokens_out: 0, estimated_calls: 0 }];
     renderUsage();
@@ -559,7 +560,32 @@ const server = http.createServer((req, res) => {
     return { rows, db: [toDb('grok'), toDb('vercel'), toDb('gemini')] };
   });
   assert.deepEqual(split, { rows: [['Grok', 'spacexai/grok-4.7', '8.00'], ['Grok', 'spacexai/grok-4.7:cache-read', '0.5000'], ['Ergo via Vercel', 'amazon/ergo-1.0', '0.9000']], db: ['vercel', 'vercel', 'gemini'] });
-  ok('Grok is in the AI list with its Thinking levels; no credit, free tier and budget say what to do at Vercel; its usage shows apart from Ergo via Vercel');
+  ok('Grok is in the AI list with its Thinking levels; no credit, free tier and budget say what to do at Vercel; its usage shows apart from the earlier Ergo via Vercel');
+
+  // Ergo via Vercel is gone (Gary, 30/12/26): not in a list, and a tab that had it picked gets Ergo
+  assert.deepEqual(await page.$$eval('#prov1 option', (os) => os.map((o) => o.value)), ['anthropic', 'openai', 'gemini', 'deepseek', 'qwen', 'amazon', 'grok']);
+  assert.ok(!(await page.evaluate(() => priceRows().some((x) => x.model === 'amazon/ergo-1.0'))), 'no price to edit for it');
+  assert.deepEqual(await page.evaluate(() => { const m = gSanitize({ members: [{ id: 'v', name: 'Ergo via Vercel', prov: 'vercel', model: 'amazon/ergo-1.0' }, { id: 'w', name: 'Sceptic', prov: 'vercel', model: 'amazon/ergo-1.0', persona: 'p' }] }).members; return [nowProv('vercel'), nowProv('grok'), m.map((x) => [x.name, x.prov, x.model, x.persona])]; }),
+    ['amazon', 'grok', [['Ergo', 'amazon', 'global.amazon.ergo-1.0', ''], ['Sceptic', 'amazon', 'global.amazon.ergo-1.0', 'p']]]);
+  ok('Ergo via Vercel is out of every list; a tab that still has it picked gets Ergo, by Amazon');
+
+  // DeepSeek warns wherever it is picked (Gary, 30/12/26), and only there
+  const WARN = /^DeepSeek stores what you send in China, sets no time limit on keeping it, and may train its AI on it\. .*Leave out anything private\. Who keeps what\.$/;
+  assert.equal(await page.isVisible('#privwarn1'), false);
+  await page.selectOption('#prov1', 'deepseek');
+  assert.match(await page.innerText('#privwarn1'), WARN);
+  assert.match(await page.getAttribute('#privwarn1 a', 'href'), /#privacy-who-keeps-what$/);
+  await page.selectOption('#prov1', 'grok'); assert.equal(await page.isVisible('#privwarn1'), false);
+  if (await page.locator('#add2').isVisible()) await page.click('#add2');
+  await pk(2); await page.selectOption('#prov2', 'deepseek'); assert.match(await page.innerText('#privwarn2'), WARN);
+  await page.selectOption('#prov2', 'anthropic'); assert.equal(await page.isVisible('#privwarn2'), false);
+  const gw = await page.evaluate(() => { const keep = JSON.stringify(gs), was = [gsOpen, gOpenId]; const out = [];
+    gsOpen = true; gOpenId = gs.members[0].id; renderSetup();
+    const pick = (v) => { const f = document.querySelector('.f-prov'); f.value = v; f.dispatchEvent(new Event('change')); const w = document.querySelector('.gs-open-mem .privwarn'); out.push([w.hidden, w.textContent]); };
+    pick('deepseek'); pick('qwen');
+    gs = JSON.parse(keep); [gsOpen, gOpenId] = was; gSave(); return out; });
+  assert.equal(gw[0][0], false); assert.match(gw[0][1], WARN); assert.deepEqual(gw[1], [true, '']);
+  ok('DeepSeek warns where it is picked: AI 1, AI 2 and a group member; no other AI does');
 
   // attachments: files, photos, camera (Gary, 03/12/26)
   if (await page.locator('#drop2').isVisible()) await page.click('#drop2');
