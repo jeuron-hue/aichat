@@ -88,9 +88,21 @@ const WALL_MS = 140_000; // Supabase stops a function at 150 s (free plan); end 
 //   minutes old), is followed by asking for its state every 5 s; the finished text then comes in one
 //   piece, minus what the page already has.
 // - When the page goes (Stop, tab closed) the reply is cancelled at OpenAI, so it costs no more.
+// Overlap (v0.56.0): Gary's first long reply (663.7 s, 30/12/26) stood still for 38, 69, 86, 94 and
+// 102 s after each hand-over: that long passed before OpenAI's resumed stream gave its first new
+// event. OpenAI's guide gives no figure, so take it as measured, not as a rule. With overlap: true a
+// call sends { next } early (NEXT_MS) and goes on streaming to the end of its own time, while the page
+// opens the next call, which does its waiting meanwhile. Text and reasoning carry their place (at), so
+// the page takes each character once, from whichever call has it first.
+// - The call that has not sent { next } owns the reply: it alone records the usage, cancels at OpenAI
+//   when the page goes, and reports a failure. One that has sent it ends quietly, or, when it sees the
+//   end of the reply, with { over, usage }, so the page need not wait for the owner to catch up.
 const RESPONSES = 'https://api.openai.com/v1/responses';
 // checks/fn.test.mjs shortens both through globalThis.acCarryTiming, which nothing sets when deployed.
 const carryMs = () => (globalThis as any).acCarryTiming?.hand ?? 110_000;
+const NEXT_MS = { first: 60_000, later: 30_000 };
+const nextMs = (first: boolean) => (globalThis as any).acCarryTiming?.next ?? (first ? NEXT_MS.first : NEXT_MS.later);
+const lapMs = () => (globalThis as any).acCarryTiming?.lap ?? WALL_MS;
 const carryPollMs = () => (globalThis as any).acCarryTiming?.poll ?? 5_000;
 // Where the page has got to: the reply's id, the last event it has, how many characters of text (t)
 // and reasoning (th) and how many searches (s) reached it, the characters that went in (in), whether
@@ -98,6 +110,7 @@ const carryPollMs = () => (globalThis as any).acCarryTiming?.poll ?? 5_000;
 type Carry = { id: string; after: number; t: number; th: number; s: number; in: number; gap: boolean; att: boolean; ended?: boolean };
 const CARRY_ID = /^resp_[A-Za-z0-9_-]{1,200}$/;
 function carryBad(b: any): string | null {
+  if (b.overlap != null && typeof b.overlap !== 'boolean') return 'bad overlap';
   if (b.carry == null || b.carry === false) return null;
   if (b.provider !== 'openai') return 'only ChatGPT can carry a reply on';
   if (b.carry === true) return null;
@@ -707,7 +720,7 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
 
 // What a reader hands back besides text (v0.10.0). Every output part the provider returns
 // reaches the page: images as images, reasoning as reasoning, anything else by name.
-type Out = { text: (t: string) => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void; src: (url: unknown, title: unknown) => void; query: (q: unknown) => void; started: (id: string) => void };
+type Out = { text: (t: string) => void; sep: (k: 't' | 'th') => void; img: (mime: string, data: string) => void; think: (t: string) => void; other: (kind: string) => void; src: (url: unknown, title: unknown) => void; query: (q: unknown) => void; started: (id: string) => void };
 // How a finished ChatGPT reply ended and what it cost; returns its reasoning tokens.
 function oaiEnd(r: any, usage: Usage): number {
   const u = r?.usage;
@@ -739,14 +752,14 @@ async function oaiFollow(key: string, cur: Carry, out: Out, usage: Usage, signal
       for (const x of [...(item.summary ?? []), ...(item.content ?? [])]) {
         const had = th; let more: string;
         [more, th] = rest(String(x?.text ?? ''), th);
-        if (more) { out.think((!had && cur.th ? '\n\n' : '') + more); cur.th += more.length; }
+        if (more) { if (!had && cur.th) out.sep('th'); cur.th += more.length; out.think(more); }
       }
     } else if (item?.type === 'message') {
       for (const x of item.content ?? []) {
         if (x?.type !== 'output_text' && x?.type !== 'refusal') { if (x?.type) out.other(String(x.type).replace(/_/g, ' ')); continue; }
         let more: string;
         [more, t] = rest(String(x.text ?? x.refusal ?? ''), t);
-        if (more) { out.text((gap && cur.t ? '\n\n' : '') + more); gap = false; cur.t += more.length; }
+        if (more) { if (gap && cur.t) out.sep('t'); gap = false; cur.t += more.length; out.text(more); }
         for (const a of x.annotations ?? []) if (a?.type === 'url_citation') out.src(a.url, a.title);
       }
     } else if (search && item?.type === 'web_search_call') {
@@ -767,6 +780,13 @@ async function oaiFollow(key: string, cur: Carry, out: Out, usage: Usage, signal
 async function oaiCancel(key: string, id: string): Promise<any> {
   try {
     const r = await fetch(`${RESPONSES}/${id}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+// What a reply that has ended cost: OpenAI may refuse to cancel one that is already finished.
+async function oaiState(key: string, id: string): Promise<any> {
+  try {
+    const r = await fetch(`${RESPONSES}/${id}`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -850,7 +870,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
   // Web search (v0.32.0): `gap` parts the text before a search from the text after it; `args` is the
   // search Claude is writing.
   let wrote = !!cur?.t, gap = !!cur?.gap, args: string | null = null, firstIn = 0;
-  const say = (t: string) => { if (!t) return; if (gap && wrote) out.text('\n\n'); gap = false; wrote = true; out.text(t); };
+  const say = (t: string) => { if (!t) return; if (gap && wrote) out.sep('t'); gap = false; wrote = true; out.text(t); };
   // Gemini lists what it searched for; each query is billed, an empty one is not (v0.38.2).
   const gQueries = (qs: unknown) => { for (const q of Array.isArray(qs) ? qs : []) if (typeof q === 'string' && q.trim()) { searched(); out.query(q); } };
   const gCites = (as: unknown) => { for (const a of Array.isArray(as) ? as : []) if (a?.type === 'url_citation') out.src(a.url, a.title); };
@@ -975,7 +995,7 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       }
       if (t === 'response.output_text.delta' || t === 'response.refusal.delta') { if (search) say(j.delta ?? ''); else if (j.delta) out.text(j.delta); }
       else if (t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') think(j.delta ?? '');
-      else if (t === 'response.reasoning_summary_part.added') { if (shown) out.think('\n\n'); }
+      else if (t === 'response.reasoning_summary_part.added') { if (shown) out.sep('th'); }
       else if (t === 'response.output_item.added') {
         const k = j.item?.type;
         if (search && k === 'web_search_call') gap = true; // counted when it is done
@@ -1080,6 +1100,7 @@ function omniValidate(b: any): string | null {
   if (!OMNI_ASPECT.has(v.aspect)) return 'video shape must be 16:9 or 9:16';
   if (b.prev != null && (typeof b.prev !== 'string' || !OMNI_ID.test(b.prev))) return 'bad previous video id';
   if (b.job != null && (typeof b.job !== 'string' || !OMNI_ID.test(b.job))) return 'bad job id';
+  if (b.billed != null && typeof b.billed !== 'boolean') return 'bad billed';
   if (b.job == null && hasVideo(b.messages)) return 'Gemini Omni cannot use YouTube links';
   if (b.job == null && tidy(b.messages).slice(-1).some((m) => parts(m.content).some((x) => x.type === 'pdf'))) return 'Gemini Omni does not take PDFs';
   return null;
@@ -1138,7 +1159,9 @@ async function omniRun(req: Request, key: string, b: any, h: Record<string, stri
         send({ job: id, started: true });
         for (;;) {
           if (req.signal.aborted) return;
-          const r = await fetch(`${OMNI_BASE}/${id}`, { headers, signal: AbortSignal.timeout(30_000) });
+          // A finished job answers with the whole video, which can be tens of MB: give it all the time this
+          // call has left (v0.56.0; it was 30 s). What does not fit is asked for again by the next call.
+          const r = await fetch(`${OMNI_BASE}/${id}`, { headers, signal: AbortSignal.timeout(Math.max(20_000, WALL_MS - 5_000 - (Date.now() - t0))) });
           const text = await r.text();
           if (!r.ok) {
             finished = true;
@@ -1172,35 +1195,37 @@ async function omniRun(req: Request, key: string, b: any, h: Record<string, stri
 
 // Pass on every part of a finished video job (nothing paid for is dropped) and record its usage:
 // the video tokens under the model, thinking and any text under '<model>:text' (text rate).
+// The usage goes first (v0.56.0): { billed } tells the page it is recorded, so when a large video breaks
+// off on its way, the page asks for the same job again with billed: true and it counts once.
 async function omniFinish(req: Request, b: any, j: any, send: (o: unknown) => void) {
-  let vids = 0;
+  const steps = (j.steps ?? []).filter((s: any) => s?.type !== 'user_input');
+  const vids = steps.flatMap((s: any) => (s?.type === 'thought' ? [] : s?.content ?? [])).filter((x: any) => x?.type === 'video' && typeof x.data === 'string' && x.data).length;
   const told = new Set<string>();
   const other = (k: string) => { if (!told.has(k)) { told.add(k); send({ other: k }); } };
-  for (const s of j.steps ?? []) {
-    if (s?.type === 'user_input') continue;
+  const u = j.usage ?? {};
+  const tin = u.total_input_tokens, vout = u.total_output_tokens, th = u.total_thought_tokens ?? 0;
+  const exact = Number.isFinite(tin) && Number.isFinite(vout);
+  // No count from Google: an 8 s clip at 720p is about 46,000 video tokens (5,792 a second).
+  const est = Math.round((b.vid?.secs ?? 8) * ({ '360p': 1931, '720p': 5792, '1080p': 8688, '4k': 17376 } as Record<string, number>)[b.vid?.res ?? '720p']);
+  const usage = exact ? { in: tin, out: vout + th, img: vout } : vids ? { in: 0, out: est, img: est, est: true } : {};
+  if (b.billed !== true && (exact || vids)) {
+    const job = Promise.all(exact
+      ? [recordUsage(req, 'gemini', b.model, tin, vout, false), ...(th ? [recordUsage(req, 'gemini', b.model + ':text', 0, th, false)] : [])]
+      : [recordUsage(req, 'gemini', b.model, 0, est, true)]);
+    (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+    await job;
+  }
+  send({ billed: true, usage, iid: j.id });
+  for (const s of steps) {
     for (const x of s?.content ?? []) {
       if (s.type === 'thought' || x?.type === 'thought') { if (x?.text) send({ think: x.text }); continue; }
-      if (x?.type === 'video' && typeof x.data === 'string' && x.data) { vids++; send({ vid: { mime: x.mime_type || 'video/mp4', data: x.data } }); }
+      if (x?.type === 'video' && typeof x.data === 'string' && x.data) send({ vid: { mime: x.mime_type || 'video/mp4', data: x.data } });
       else if (x?.type === 'video' && x.uri) other('a video Google kept as a file (not fetched)');
       else if (x?.type === 'text' && x.text) send({ t: x.text });
       else if (x?.type === 'image' && x.data) send({ img: { mime: x.mime_type || 'image/png', data: x.data } });
       else if (x?.type) other(String(x.type));
     }
     if (s?.type && s.type !== 'model_output' && s.type !== 'thought') other(String(s.type).replace(/_/g, ' '));
-  }
-  const u = j.usage ?? {};
-  const tin = u.total_input_tokens, vout = u.total_output_tokens, th = u.total_thought_tokens ?? 0;
-  const exact = Number.isFinite(tin) && Number.isFinite(vout);
-  const usage = exact ? { in: tin, out: vout + th, img: vout } : {};
-  if (exact) {
-    const job = Promise.all([recordUsage(req, 'gemini', b.model, tin, vout, false), ...(th ? [recordUsage(req, 'gemini', b.model + ':text', 0, th, false)] : [])]);
-    (globalThis as any).EdgeRuntime?.waitUntil?.(job);
-    await job;
-  } else if (vids) {
-    // No count from Google: an 8 s clip at 720p is about 46,000 video tokens (5,792 a second).
-    const est = Math.round((b.vid?.secs ?? 8) * ({ '360p': 1931, '720p': 5792, '1080p': 8688, '4k': 17376 } as Record<string, number>)[b.vid?.res ?? '720p']);
-    await recordUsage(req, 'gemini', b.model, 0, est, true);
-    Object.assign(usage, { in: 0, out: est, img: est, est: true });
   }
   send({ done: true, usage, iid: j.id, ...(vids ? {} : { stop: 'novideo' }) });
 }
@@ -1282,7 +1307,10 @@ Deno.serve(async (req) => {
 
   const ctl = new AbortController();
   const t0 = Date.now();
-  const timer = setTimeout(() => ctl.abort(), cur ? carryMs() : WALL_MS);
+  const lap = !!cur && b.overlap === true;
+  let owner = true, over = false; // see Overlap above; over: nothing more to hand on
+  const timer = setTimeout(() => ctl.abort(), lap ? lapMs() : cur ? carryMs() : WALL_MS);
+  let nextTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false; // Stop pressed, or the page closed
   const leave = () => { gone = true; ctl.abort(); };
   req.signal.addEventListener('abort', leave);
@@ -1311,18 +1339,32 @@ Deno.serve(async (req) => {
     async start(c) {
       const send = (o: unknown) => { try { c.enqueue(enc.encode(JSON.stringify(o) + '\n')); } catch { /* page gone */ } };
       let handed = false; // the page has been told to call again: the reply is not over
+      const next = () => {
+        if (over || !owner || !cur || cur.ended || ctl.signal.aborted) return;
+        if (!cur.id || due.t || due.th) { nextTimer = setTimeout(next, 200); return; } // not yet, or a blank line is due
+        owner = false;
+        send({ next: { ...cur } });
+      };
+      const due = { t: false, th: false };
+      if (lap) nextTimer = setTimeout(next, nextMs(!going));
+      // How long OpenAI took to go on with a reply: numbers only, for the function's log.
+      let waited = !!going;
+      const moving = () => { if (waited) { waited = false; console.log(`carry: first new text after ${Date.now() - t0} ms, from event ${going!.after}`); } };
+      // A piece with its place in the reply; g asks for a blank line before it.
+      const piece = (k: 't' | 'th', s: string) => { const g = due[k]; due[k] = false; return { at: cur![k] - s.length, ...(g ? { g: 1 } : {}) }; };
       try {
         // An unnamed kind is sent once per reply; the page counts images itself.
         const told = new Set<string>(), srcs = new Set<string>();
         const sink: Out = {
-          text: (t) => { outChars += t.length; send({ t }); },
+          text: (t) => { outChars += t.length; moving(); send(lap ? { t, ...piece('t', t) } : { t }); },
+          sep: (k) => { if (lap) due[k] = true; else if (k === 't') sink.text('\n\n'); else sink.think('\n\n'); },
           img: (mime, data) => { outChars += 1000; send({ img: { mime, data } }); },
-          think: (t) => { outChars += t.length; send({ think: t }); },
+          think: (t) => { outChars += t.length; moving(); send(lap ? { think: t, ...piece('th', t) } : { think: t }); },
           other: (k) => { outChars += 1; if (!told.has(k)) { told.add(k); send({ other: k }); } },
           // Web search (v0.32.0): each cited page once, and what was searched for.
           src: (url, title) => { if (typeof url === 'string' && /^https?:\/\//i.test(url) && !srcs.has(url)) { srcs.add(url); send({ src: { url, title: String(title || url).slice(0, 300) } }); } },
-          query: (q) => { if (typeof q === 'string' && q.trim()) { outChars += q.length; send({ query: q.trim().slice(0, 500) }); } },
-          started: (id) => send({ started: id }),
+          query: (q) => { if (typeof q === 'string' && q.trim()) { outChars += q.length; send({ query: q.trim().slice(0, 500), ...(lap ? { n: usage.search } : {}) }); } },
+          started: (id) => send(lap ? { started: id, from: { ...cur! } } : { started: id }), // from: where to begin again
         };
         try {
           if (going) {
@@ -1333,23 +1375,25 @@ Deno.serve(async (req) => {
           if (cur?.id && !cur.ended) throw new Error('the stream broke off');
         } catch (e) {
           // The reply still runs at OpenAI: go on by asking for it, without paying again.
-          if (!cur?.id || cur.ended || ctl.signal.aborted) throw e;
+          if (!cur?.id || cur.ended || ctl.signal.aborted || !owner) throw e;
           await oaiFollow(key, cur, sink, usage, ctl.signal, () => send({ wait: Math.round((Date.now() - t0) / 1000) }), !!b.search);
         }
         // ChatGPT gives no count of what its searches brought in: the input past the prompt, at 4
         // characters a token. Not possible with a photo or PDF in the call.
         if (p === 'openai' && usage.search && usage.in != null && !(cur ? cur.att : (b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text')))) usage.pages = Math.max(0, usage.in - Math.ceil(inChars / 4));
         const { stop, ...u } = usage;
-        send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
+        if (!owner) send({ over: true, usage: u, ...(stop ? { stop } : {}) });
+        else send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
         const timedOut = ctl.signal.aborted && !gone;
-        if (timedOut && cur?.id && !cur.ended) { handed = true; send({ carry: cur }); }
+        if (!owner) { /* the call that took over reports what happened */ }
+        else if (timedOut && cur?.id && !cur.ended) { handed = true; send({ carry: cur }); }
         else send(timedOut
-          ? cur ? { error: 'provider_down', message: `No sign of a reply within ${carryMs() / 1000} s.` } : { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
+          ? cur ? { error: 'provider_down', message: `No sign of a reply within ${(lap ? lapMs() : carryMs()) / 1000} s.` } : { error: 'timeout', message: 'Reply cut off at the 140 s limit.' }
           : { error: gone ? 'stream' : (e as any).kind ?? failKind(0, (e as Error).message, false, p), message: (e as Error).message });
       } finally {
-        clearTimeout(timer);
-        if (!handed) {
+        clearTimeout(timer); clearTimeout(nextTimer); over = true;
+        if (!handed && owner) {
           const job = settle();
           (globalThis as any).EdgeRuntime?.waitUntil?.(job);
           await job;
@@ -1365,7 +1409,7 @@ Deno.serve(async (req) => {
   // flag it.
   async function settle() {
     if (gone && cur?.id && !cur.ended) {
-      const u = (await oaiCancel(key!, cur.id))?.usage; // nobody is left to read it
+      const u = ((await oaiCancel(key!, cur.id)) ?? (await oaiState(key!, cur.id)))?.usage; // nobody is left to read it
       if (u?.output_tokens) { usage.in = u.input_tokens; usage.out = u.output_tokens; }
     }
     const jobs: Promise<void>[] = [];
