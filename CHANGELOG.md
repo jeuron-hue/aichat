@@ -2,6 +2,14 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.52.1, 30/12/26 0017 hrs
+- Four text fixes in Debate team, only for Format Varsity with Ending on Judge's questions (Gary, 30/12/26). A judge had asked a team for something it had already answered, and had let a reply pass that did not answer its question.
+- The judge's questions: before it settles on a point, the judge looks for the team's answer in the whole debate, and it is as hard on one team as on the other.
+- The replies: a team that has already answered the question says so, gives that answer in one sentence and makes it stronger.
+- The verdict: the judge holds each reply against its question, equally strictly for both teams. A question the team had already answered does not count against it, and the two replies are a small part of the debate.
+- With Repeats on Count once, a reply is no longer told that a new point counts most, as in the answers of the cross-examination.
+- With every other setting, what the AIs are sent is as in v0.52.0. No other mode changed. No ac-chat change.
+
 ## v0.52.0, 29/12/26 2306 hrs
 - Debate team, new test switch Repeats (Free), for Format Rounds and Varsity (Gary, 29/12/26). Free is as before. With Count once the judge counts each point, fact or figure the first time only, unless it answers something new, and the debaters are told so.
 - The debaters are not told it in a question of the cross-examination, nor in Varsity's third speeches and closings, which have to come back to what was said. In an answer of the cross-examination the sentence that asks for new points is left out.
