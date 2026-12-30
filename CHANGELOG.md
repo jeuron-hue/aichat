@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.56.1, 30/12/26 2053 hrs
+- Alt+Enter in the message box adds a new line at the cursor, like Shift+Enter (Gary, 30/12/26). Until now it sent the message. It works in AI chat and Group chat, and Ctrl+Z takes it back. Enter still sends.
+- The line under the box names both keys.
+- A long draft no longer jumps back to its top while the box resizes.
+
 ## v0.56.0, 30/12/26 0744 hrs
 - Long ChatGPT replies should pause less (Gary, 30/12/26: "The stream stops for up to a minute at some points but resumes"). After each hand-over OpenAI took longer to go on: 38, 69, 86, 94, then 102 s in Gary's 11-minute reply. The next call now opens while the one before still streams, so the wait passes in the background. Not tried on a real long reply yet. Past about 10 minutes some pauses may stay.
 - From the first hand-over, about a minute in, a line says that the reply is long and costs more the longer it gets, with the cost so far and how to stop it (Gary, 30/12/26). In Group chat it stands under the typing dots. The amount is "at least about": attached files and thinking that ChatGPT keeps to itself are not in it.
