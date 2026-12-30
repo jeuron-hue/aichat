@@ -924,7 +924,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
         </div>
       </div>
       <div class="hint">
-        <span id="hint-text">Enter sends, Shift+Enter for a new line.</span>
+        <span id="hint-text">Enter sends, Shift+Enter or Alt+Enter for a new line.</span>
         <span id="gheard" hidden></span>
         <button type="button" class="quiet" id="ask1" hidden></button>
         <button type="button" class="quiet" id="again" hidden>Another round between the two AIs</button>
@@ -1020,7 +1020,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.56.0';
+const APP_VERSION = '0.56.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -3242,13 +3242,19 @@ $('newchat').addEventListener('click', () => {
   if (hasChat() && !window.confirm('End this chat and start a new one? aichat keeps no copy.')) return;
   clearChat();
 });
-function grow() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px'; }
+// Measuring at height auto scrolls a long draft back to its top, so its place is put back (v0.56.1).
+function grow() { const t = $('input'), y = t.scrollTop; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerHeight * 0.4) + 'px'; t.scrollTop = y; }
 $('input').addEventListener('input', grow);
 $('input').addEventListener('input', renderSend);
 $('input').addEventListener('input', () => { if (screen !== 'group') return; if (gc.held) gUnhold(); else if (gc.status === 'running' && gTypingHold()) gRenderBar(); });
 $('input').addEventListener('input', () => { if (!$('vidbar').hidden || /youtu\.?be/i.test($('input').value)) renderVidbar(); });
 $('input').addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+  if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+  ev.preventDefault();
+  // Alt+Enter is a new line (Gary, 30/12/26). The browser adds none by itself, so it is typed in for him:
+  // execCommand keeps Ctrl+Z working and fires the input event, so the box grows. It does not scroll a
+  // long draft to the cursor; leaving the box and coming back does.
+  if (ev.altKey) { const t = ev.target; document.execCommand('insertText', false, '\n'); t.blur(); t.focus(); } else send();
 });
 window.addEventListener('beforeunload', (ev) => { if (hasChat() || gHas()) { ev.preventDefault(); ev.returnValue = ''; } });
 
@@ -5896,7 +5902,7 @@ function setScreen(next) {
   $('ctx-btn').setAttribute('aria-controls', g ? 'gnote' : 'ctx');
   $('gsetup').hidden = !(g && gsOpen);
   closePickers();
-  $('hint-text').textContent = g ? 'Enter sends, Shift+Enter for a new line. Your message goes in before the next speaker.' : 'Enter sends, Shift+Enter for a new line.';
+  $('hint-text').textContent = g ? 'Enter sends, Shift+Enter or Alt+Enter for a new line. Your message goes in before the next speaker.' : 'Enter sends, Shift+Enter or Alt+Enter for a new line.';
   renderTray(); grow(); renderCtx(); renderButtons(); gRender(); renderUsage();
   if (g && gsOpen) gPlaceSetup();
   $('input').focus();

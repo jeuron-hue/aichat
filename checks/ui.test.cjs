@@ -197,6 +197,22 @@ const server = http.createServer((req, res) => {
   const lastReplies = (k) => page.$$eval('.reply', (els, k) => els.slice(-k).map((e) => ({ who: e.querySelector('.who').textContent, body: e.querySelector('.body').textContent, html: e.querySelector('.body').innerHTML, status: e.querySelector('.status').textContent, err: e.querySelector('.errbox').textContent })), k);
   // the provider and model selects sit behind each AI's chip
   const pk = async (n) => { if (!(await page.isVisible('#prov' + n))) await page.click(`#chip${n}-btn`); };
+  // v0.56.1 (Gary, 30/12/26): Alt+Enter types a new line at the cursor and never sends
+  const altEnter = async () => {
+    const calls = seen.length, h = () => page.$eval('#input', (e) => e.offsetHeight), val = () => page.inputValue('#input');
+    await page.fill('#input', ''); await page.focus('#input'); await page.keyboard.type('onetwo'); const h1 = await h();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Alt+Enter');
+    assert.equal(await val(), 'one\ntwo'); assert.equal(await page.$eval('#input', (e) => e.selectionStart), 4);
+    const h2 = await h(); assert.ok(h2 > h1, `${h1} then ${h2}`);
+    await page.keyboard.press('Control+z'); assert.equal(await val(), 'onetwo'); assert.equal(await h(), h1);
+    await page.keyboard.press('Shift+Enter'); assert.equal(await val(), 'one\ntwo'); assert.equal(await h(), h2);
+    // a long draft: the box stops growing and keeps the cursor in view
+    await page.keyboard.press('Control+End'); for (let i = 0; i < 40; i++) await page.keyboard.press('Alt+Enter');
+    assert.equal(await val(), 'one\ntwo' + '\n'.repeat(40)); assert.ok(await page.$eval('#input', (e) => e.scrollHeight - e.clientHeight - e.scrollTop < 30));
+    assert.equal(seen.length, calls); assert.match(await page.textContent('#hint-text'), /Shift\+Enter or Alt\+Enter for a new line/);
+    await page.fill('#input', '');
+  };
   const idle = () => page.waitForFunction(() => !document.getElementById('send').hidden && document.querySelectorAll('.cursor').length === 0);
   const say = async (t) => { await page.fill('#input', t); await page.press('#input', 'Enter'); await page.waitForTimeout(50); await idle(); };
 
@@ -424,6 +440,9 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(await page.$$eval('.reply', (els) => els.slice(-2).map((e) => e.querySelector('.tile').textContent)), ['C1', 'C2']);
   assert.deepEqual(await page.$$eval('#chip1-btn .tile, #chip2-btn .tile', (els) => els.map((e) => e.textContent)), ['C1', 'C2']);
   ok('same provider in both slots is numbered, and its tiles read C1 and C2 in the one colour');
+
+  await altEnter();
+  ok('Alt+Enter with two AIs adds a new line at the cursor, sends nothing, grows the box and undoes with Ctrl+Z');
 
   // stop
   await pk(2); await page.selectOption('#model2', '__other__');
@@ -1244,6 +1263,8 @@ const server = http.createServer((req, res) => {
   assert.match(await page.textContent('#gbar'), /Finished · 2 rounds.*Gemini skipped: out of credit.*2 more rounds/s);
   assert.match(await page.textContent('#gchips'), /Geminicredit\s*Out of credit/);
   ok('a run takes turns by round; an out-of-credit member is told once, skipped, and marked on its chip');
+  await altEnter();
+  ok('Alt+Enter does the same in Group chat');
   // Gary jumps in: one more round, the AIs are told a real person joined
   await page.fill('#input', 'Use sieves, not sodium.'); await page.press('#input', 'Enter');
   await page.waitForFunction(() => /Finished/.test(document.getElementById('gbar-round').textContent) && document.querySelectorAll('#glog .gdiv').length === 3);
