@@ -954,4 +954,49 @@ ok('a refused web search says so');
   ok('a reply runs at OpenAI only when the page asks for it');
 }
 
+// ---------- a Gemini reply longer than one call (v0.57.0) ----------
+{
+  const M = 'gemini-4-hops', base = { provider: 'gemini', model: M, system: 'S', messages: msgs, max_tokens: 32000, hops: true };
+  const reply = (parts, finishReason, u, token) => { FAILS[M] = { sse: [{ candidates: [{ content: { parts } }] }, { candidates: [{ finishReason, ...(token ? { continuationToken: token } : {}) }], usageMetadata: u }] }; };
+  const go = async (more = {}) => { calls.length = 0; return lines(await post({ ...base, ...more })); };
+  const cfg = () => calls[0].body.generationConfig.maxOutputTokens;
+  const rows = () => usageRows().map((c) => [c.body.p_model, c.body.p_in, c.body.p_out, c.body.p_estimated]);
+  // all thinking, and the stretch is full
+  reply([{ text: 'Hm', thought: true }], 'MAX_TOKENS', { promptTokenCount: 100, thoughtsTokenCount: 8000 }, 'TOK1');
+  let h = await go();
+  assert.equal(cfg(), 8000); assert.ok(!('continuationToken' in calls[0].body));
+  assert.deepEqual(h, [{ think: 'Hm' }, { more: { token: 'TOK1', used: 8000, size: 14000 }, usage: { in: 100, out: 8000 } }]);
+  assert.deepEqual(rows(), [[M, 100, 8000, false]]);
+  const first = calls[0].body;
+  // the next stretch: the same request, the token and a higher limit; the earlier part is cached input
+  reply([{ text: 'The answer.' }], 'STOP', { promptTokenCount: 8100, cachedContentTokenCount: 7000, thoughtsTokenCount: 500, candidatesTokenCount: 1000 });
+  h = await go({ hop: { token: 'TOK1', used: 8000, size: 14000 } });
+  assert.equal(cfg(), 22000); assert.equal(calls[0].body.continuationToken, 'TOK1');
+  assert.deepEqual([calls[0].body.contents, calls[0].body.systemInstruction], [first.contents, first.systemInstruction]);
+  assert.deepEqual(h.at(-1), { done: true, usage: { in: 8100, out: 1500, cread: 7000 } });
+  assert.deepEqual(rows(), [[M, 1100, 1500, false], [M + ':cache-read', 7000, 0, false]]);
+  assert.ok(!JSON.stringify(usageRows().map((c) => c.body)).includes('TOK1'));
+  ok('a long Gemini reply goes on from its token in the next call, each call counted once');
+  // the reply's own limit: it ends, and only the page can go on
+  reply([{ text: 'Hm', thought: true }], 'MAX_TOKENS', { promptTokenCount: 100, thoughtsTokenCount: 10000 }, 'TOK3');
+  h = await go({ hop: { token: 'TOK2', used: 22000, size: 14000 } });
+  assert.equal(cfg(), 32000); assert.equal(calls.filter((c) => c.url.includes('googleapis')).length, 1);
+  assert.deepEqual([h.at(-1).done, h.at(-1).stop, h.at(-1).more.token, h.at(-1).more.used], [true, 'length', 'TOK3', 32000]);
+  reply([{ text: 'x' }], 'MAX_TOKENS', { promptTokenCount: 100, candidatesTokenCount: 8000 }); // no token
+  assert.deepEqual((await go()).at(-1), { done: true, usage: { in: 100, out: 8000 }, stop: 'length' });
+  ok('a Gemini reply stops at its own limit, with the place to go on from if Google gave one');
+  FAILS[M] = { status: 400, body: '{"error":{"code":400,"message":"Continuation token has already used output tokens","status":"INVALID_ARGUMENT"}}' };
+  calls.length = 0;
+  let bad = await post({ ...base, hop: { token: 'T', used: 8000, size: 9000 } });
+  assert.equal(bad.status, 502); assert.equal((await bad.json()).error, 'hop_refused'); assert.equal(usageRows().length, 0);
+  FAILS[M] = { status: 503, body: '{"error":{"code":503,"message":"overloaded"}}' };
+  assert.equal((await (await post({ ...base, hop: { token: 'T', used: 8000, size: 9000 } })).json()).error, 'provider_down');
+  ok('a refused token says so; a busy Google keeps its own reason');
+  delete FAILS[M];
+  for (const x of [{ hop: { token: 'T', used: 1, size: 9000 }, hops: undefined }, { hop: { token: '', used: 1, size: 9000 } }, { hop: { token: 'T', used: 0, size: 9000 } }, { hop: { token: 'T', used: 9, size: 90000 } }, { provider: 'anthropic', model: 'm' }, { model: 'gemini-3.1-pro-preview' }, { model: 'gemini-4-x-image' }, { model: 'gemini-helium', search: true }, { messages: [{ role: 'user', content: [VID] }] }]) assert.equal((await post({ ...base, ...x })).status, 400, JSON.stringify(x));
+  // without hops nothing changes
+  calls.length = 0; await lines(await post({ provider: 'gemini', model: 'gemini-4-hydrogen', messages: msgs, max_tokens: 16000 })); assert.equal(cfg(), 16000);
+  ok('stretches are for Gemini 4 and Helium text replies only, and only when the page asks');
+}
+
 console.log(`\n${n} checks passed`);

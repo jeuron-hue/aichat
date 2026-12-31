@@ -2,6 +2,16 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.57.0, 01/01/27 0540 hrs
+- Gemini 4 and Helium get room to finish. A gemini-4-neon reply spent its whole limit of 16,000 tokens on thinking, cost US$0.25 and brought no answer (Gary, 01/01/27). Google counts thinking and answer against one limit, and at that reply's speed a bigger limit alone would have run into the 140 s of one call. Now a long reply is written over several calls that join up on one card, with a limit of 32,000 tokens (16,000 at Low). Google's token for going on stays in the page, and Google says it stores nothing for it.
+- The limit is a ceiling: a reply that ends sooner costs what it wrote. At the limit a reply costs about US$0.24 on Helium and Hydrogen, US$0.48 on Neon and US$0.64 on Carbon and Argon, plus the input. Each further call reads the earlier part again, at 5% of the input price when Google has it in its cache.
+- When the limit goes on thinking alone, the reply says that no answer came, that it was billed, and what to do. Every AI has this.
+- New button on a Gemini reply that was cut off or broke off: Go on. It continues from where Google left it, for up to 16,000 tokens more, and names the most that can cost. Nothing goes on past the limit by itself.
+- Retry sends the Thinking level as it is set now. Before, it sent the old one again.
+- Group chat: the same for Gemini members, without Go on. A member that only thought now shows its thinking, and its cost counts in the session. A reply cut off at the length limit says so.
+- Gemini with a YouTube video, a web search or images, and the other AIs, keep their limits. If Google refuses to go on, the reply says so and the tab goes back to single calls.
+- Tested with fake replies only: not tried on a real long Gemini reply yet. ac-chat is deployed with this release.
+
 ## v0.56.1, 30/12/26 2053 hrs
 - Alt+Enter in the message box adds a new line at the cursor, like Shift+Enter (Gary, 30/12/26). Until now it sent the message. It works in AI chat and Group chat, and Ctrl+Z takes it back. Enter still sends.
 - The line under the box names both keys.

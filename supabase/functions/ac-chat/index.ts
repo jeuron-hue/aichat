@@ -30,6 +30,10 @@
 // to get the rest of the same reply; {"wait":s} says that it is still being written. See "ChatGPT
 // replies longer than one call" below.
 //
+// A Gemini 4 or Helium reply that outlives one call (v0.57.0): hops: true writes it in stretches.
+// {"more":{"token","used","size"},"usage":{...}} ends a call whose stretch is full; the page sends the
+// same request again with hop: that object. See "Gemini replies longer than one call" below.
+//
 // Or POST { action: "models", provider } to list the provider's live model ids, so the page
 // never depends on a hand-kept list: reply { models: [{ id, name? }] }.
 //
@@ -120,6 +124,39 @@ function carryBad(b: any): string | null {
   for (const k of ['after', 't', 'th', 's', 'in']) if (!Number.isInteger(c[k]) || c[k] < 0 || c[k] > 1e9) return `bad ${k} in carry`;
   return typeof c.gap === 'boolean' && typeof c.att === 'boolean' ? null : 'bad carry';
 }
+
+// ---------- Gemini replies longer than one call (v0.57.0, Gary 01/01/27) ----------
+// A gemini-4-neon reply spent all of its 16,000 tokens thinking and brought no answer, in 125.9 s: at
+// that speed a higher limit alone would have run into the 140 s of one call. Google's thinking guide and
+// long decode guide (aistudio.google.com/docs/thinking and docs/long-decode.md.txt?generate-content=true,
+// read 01/01/27):
+// - maxOutputTokens counts thinking and answer together, and thinking has no cap of its own.
+// - A reply that ends with MAX_TOKENS carries candidates[0].continuationToken. The same request with
+//   that token (top level) and a higher maxOutputTokens goes on from there, also in mid thought. The
+//   limit counts over all the calls, each call's usage is its own, and "nothing is stored on the server".
+// - What was written so far is input again in the next call, at 5% of the input price from the cache.
+// So with hops: true a call gets a limit it can reach in time, HOP_FIRST tokens and then as many as the
+// speed of the last call allows, up to the reply's own limit (max_tokens). Each call records its own
+// usage. Nothing goes on by itself past that limit: the token then goes to the page with { done }, for
+// its Go on button. Not for videos (sent once only), web search or images.
+const HOPS = /^gemini-(4|helium)/;
+const HOP_FIRST = 8_000, HOP_MIN = 4_000, HOP_MAX = 14_000, HOP_MS = 100_000, HOP_CEILING = 131_072;
+type Hop = { token: string; used: number; size: number };
+function hopBad(b: any): string | null {
+  if (b.hops != null && typeof b.hops !== 'boolean') return 'bad hops';
+  if (b.hop != null && b.hops !== true) return 'hop needs hops';
+  if (!b.hops) return null;
+  if (b.provider !== 'gemini' || !HOPS.test(b.model) || IMAGE_MODEL.test(b.model)) return 'only Gemini 4 and Helium write a reply in stretches';
+  if (b.search || hasVideo(b.messages)) return 'a reply with a video or a web search is one call';
+  const h = b.hop;
+  if (h == null) return null;
+  if (typeof h !== 'object' || typeof h.token !== 'string' || !h.token || h.token.length > 20_000_000) return 'bad token in hop';
+  if (!Number.isInteger(h.used) || h.used < 1 || h.used > HOP_CEILING) return 'bad used in hop';
+  if (!Number.isInteger(h.size) || h.size < HOP_MIN || h.size > HOP_MAX) return 'bad size in hop';
+  return null;
+}
+const hopTotal = (b: any) => Math.min(Math.max(Number(b.max_tokens) || 8000, 256), HOP_CEILING);
+const hopLimit = (b: any) => Math.min(hopTotal(b), b.hop ? b.hop.used + b.hop.size : HOP_FIRST);
 
 type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string } | { type: 'pdf'; name?: string; data: string } | { type: 'video'; url: string; start?: number; end?: number };
 type Msg = { role: 'user' | 'assistant'; content: string | Part[] };
@@ -494,7 +531,7 @@ function validate(b: any): string | null {
 }
 
 // Each reader turns the provider's SSE lines into calls of emit(text) and sets usage.
-type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number; cread?: number; cwrite?: number; search?: number; pages?: number };
+type Usage = { in?: number; out?: number; stop?: string; video?: number; img?: number; looks?: number; cread?: number; cwrite?: number; search?: number; pages?: number; token?: string };
 
 // Sort a provider failure into one kind the page can explain in plain words. Providers say
 // "bad key" in different ways: Gemini answers 400 "API key not valid", DeepSeek 402
@@ -678,7 +715,8 @@ async function request(p: Provider, key: string, b: any): Promise<{ url: string;
           ...(b.system ? { systemInstruction: { parts: [{ text: b.system }] } } : {}),
           contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: geminiParts(m.content, vd.fps) })),
           // An image model answers with text and images when asked for both.
-          generationConfig: { ...(NANO_BANANA.test(b.model) ? {} : { maxOutputTokens: maxTokens }), ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...imageConfig(b.model, b.image), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+          generationConfig: { ...(NANO_BANANA.test(b.model) ? {} : { maxOutputTokens: b.hops ? hopLimit(b) : maxTokens }), ...geminiThinking(b.model, b.thinking), ...(IMAGE_MODEL.test(b.model) ? { responseModalities: ['TEXT', 'IMAGE'] } : {}), ...imageConfig(b.model, b.image), ...(vd.res ? { mediaResolution: vd.res } : {}) },
+          ...(b.hop ? { continuationToken: b.hop.token } : {}),
         }),
       },
     };
@@ -832,7 +870,7 @@ async function* awsEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ ty
 }
 const spaced = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().trim();
 
-async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false, search = false, cur: Carry | null = null) {
+async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Out, usage: Usage, aws = false, ia = false, search = false, cur: Carry | null = null, hops = false) {
   if (aws) {
     for await (const ev of awsEvents(body)) {
       const d = ev.data ?? {};
@@ -969,6 +1007,9 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
       if (j.usageMetadata) {
         usage.in = j.usageMetadata.promptTokenCount; usage.out = (j.usageMetadata.candidatesTokenCount ?? 0) + (j.usageMetadata.thoughtsTokenCount ?? 0);
         hiddenTokens = j.usageMetadata.thoughtsTokenCount ?? 0;
+        // Google's own cache, on by itself: a reply written in stretches reads the earlier ones from it.
+        const cr = hops ? Math.min(Number(j.usageMetadata.cachedContentTokenCount) || 0, usage.in ?? 0) : 0;
+        if (cr) usage.cread = cr;
         // A watched video counts as VIDEO and AUDIO input tokens (part of promptTokenCount).
         const media = (j.usageMetadata.promptTokensDetails ?? []).filter((d: any) => d?.modality === 'VIDEO' || d?.modality === 'AUDIO');
         if (media.length) usage.video = media.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
@@ -978,7 +1019,8 @@ async function readStream(p: Provider, body: ReadableStream<Uint8Array>, out: Ou
         if (imgOut.length) usage.img = imgOut.reduce((n: number, d: any) => n + (Number(d.tokenCount) || 0), 0);
       }
       const fr = j.candidates?.[0]?.finishReason;
-      if (fr === 'MAX_TOKENS') usage.stop = 'length';
+      if (hops && typeof j.candidates?.[0]?.continuationToken === 'string') usage.token = j.candidates[0].continuationToken;
+      if (fr === 'MAX_TOKENS' || (hops && fr === 'CONTINUATION')) usage.stop = 'length';
       else if (fr && fr !== 'STOP' && fr !== 'FINISH_REASON_UNSPECIFIED') usage.stop = 'blocked';
       if (j.promptFeedback?.blockReason) usage.stop = 'blocked';
       if (j.error) throw new Error(j.error.message ?? 'provider error');
@@ -1287,7 +1329,7 @@ Deno.serve(async (req) => {
   if (omni && b.job != null && !Array.isArray(b.messages)) b.messages = [{ role: 'user', content: '(video job)' }];
   const going: Carry | null = b?.carry && typeof b.carry === 'object' ? b.carry : null; // the rest of a reply
   if (going && !Array.isArray(b.messages)) b.messages = [{ role: 'user', content: '(the rest of a reply)' }];
-  const bad = validate(b) ?? carryBad(b) ?? (omni ? omniValidate(b) : null);
+  const bad = validate(b) ?? carryBad(b) ?? hopBad(b) ?? (omni ? omniValidate(b) : null);
   if (bad) return json(400, { error: 'bad_request', message: bad });
 
   const p = b.provider as Provider;
@@ -1329,7 +1371,8 @@ Deno.serve(async (req) => {
     if (!res.ok || !res.body) {
       clearTimeout(timer);
       const text = await res.text().catch(() => '');
-      return json(502, { error: failKind(res.status, text, hasVideo(b.messages), p, !!b.search), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
+      // A 400 to a request that Google took before means that it will not go on from the token.
+      return json(502, { error: b.hop && res.status === 400 ? 'hop_refused' : failKind(res.status, text, hasVideo(b.messages), p, !!b.search), status: res.status, message: `${p} answered ${res.status}: ${providerMessage(text)}` });
     }
   }
 
@@ -1371,7 +1414,7 @@ Deno.serve(async (req) => {
             res = await fetch(url, { ...init, signal: ctl.signal });
             if (!res.ok || !res.body) throw new Error(`openai would not go on with the stream (${res.status})`);
           }
-          await readStream(p, res!.body!, sink, usage, aws, ia, !!b.search, cur);
+          await readStream(p, res!.body!, sink, usage, aws, ia, !!b.search, cur, b.hops === true);
           if (cur?.id && !cur.ended) throw new Error('the stream broke off');
         } catch (e) {
           // The reply still runs at OpenAI: go on by asking for it, without paying again.
@@ -1381,8 +1424,14 @@ Deno.serve(async (req) => {
         // ChatGPT gives no count of what its searches brought in: the input past the prompt, at 4
         // characters a token. Not possible with a photo or PDF in the call.
         if (p === 'openai' && usage.search && usage.in != null && !(cur ? cur.att : (b.messages as Msg[]).some((m) => parts(m.content).some((x) => x.type !== 'text')))) usage.pages = Math.max(0, usage.in - Math.ceil(inChars / 4));
-        const { stop, ...u } = usage;
-        if (!owner) send({ over: true, usage: u, ...(stop ? { stop } : {}) });
+        const { stop, token, ...u } = usage;
+        // The stretch is full: where the next one starts, sized to what this one's speed fits in a call.
+        const used = (b.hop?.used ?? 0) + (u.out ?? 0);
+        const more: Hop | null = b.hops && stop === 'length' && token && u.out
+          ? { token, used, size: Math.round(Math.min(HOP_MAX, Math.max(HOP_MIN, (u.out / Math.max(1, Date.now() - t0)) * HOP_MS))) } : null;
+        if (more && used < hopTotal(b) - 200) send({ more, usage: u });
+        else if (more) send({ done: true, usage: u, stop, more });
+        else if (!owner) send({ over: true, usage: u, ...(stop ? { stop } : {}) });
         else send(stop ? { done: true, usage: u, stop } : { done: true, usage: u });
       } catch (e) {
         const timedOut = ctl.signal.aborted && !gone;
