@@ -1020,7 +1020,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.56.1';
+const APP_VERSION = '0.57.0';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1169,7 +1169,10 @@ function priceInfo(model) {
     if (s && !(d && d.changed && d.changed > s.at)) return { p: s.p, at: s.at, own: id === model };
     if (d) return { p: d.p, at: d.at, own: false, over: s ? s.at : null };
   }
-  return null;
+  // Gemini 4 and Helium read cached input at 5% of the input price (Google's pricing and long decode
+  // pages, read 01/01/27), so this follows the model's own price.
+  const g = /^(gemini-(?:4|helium)[^:]*):cache-read$/.exec(model), of = g && priceInfo(g[1]);
+  return of ? { p: [of.p[0] * 0.05, 0], at: of.at, own: false } : null;
 }
 function priceOf(model) { const i = priceInfo(model); return i ? i.p : null; }
 const daysOld = (d) => (Date.now() - d.getTime()) / 864e5;
@@ -1298,6 +1301,45 @@ const CLIENT_TIMEOUT_MS = 150_000; // ac-chat ends at 140 s; this catches a call
 const CARRY_MAX_MS = 2_700_000;
 const CARRY_ROOM = 4000;
 const carries = (prov, room) => prov === 'openai' && room > CARRY_ROOM;
+// A long Gemini 4 or Helium reply is written in stretches (v0.57.0, Gary 01/01/27: a gemini-4-neon reply
+// spent all 16,000 tokens thinking, US$0.25, and brought no answer). Thinking counts against the reply
+// room and has no cap of its own, and one call holds about 17,000 tokens at the speed of that reply. So
+// ac-chat ends a call at a set length and the page asks for the next stretch of the same reply with the
+// token Google gave for it ({ more }). Google stores nothing for that; the token stays in this page.
+// The room is a ceiling, not a target: a reply that ends sooner costs what it wrote.
+const HOP_ROOM = { off: 0, minimal: 0, low: 16000, medium: 32000, high: 32000, xhigh: 32000, max: 32000 };
+const GO_ON_ROOM = 16000, HOP_CEILING = 131072; // what one press of Go on adds, and where ac-chat ends it
+let hopsRefused = false; // Google gave no token or did not take one: single calls for the rest of this tab
+const hopping = (prov, model, msgs, search) => prov === 'gemini' && /^gemini-(4|helium)/.test(model) && !/image|nano-banana/.test(model) && !!thinkOpts(model) && !hopsRefused && !search && !hasVid(msgs);
+const hopRoom = (lvl, base) => Math.max(base, HOP_ROOM[lvl || 'high'] || 0);
+// What the calls of one reply used, added up.
+function addUse(a, b) {
+  if (!a || !b) return a || b || null;
+  const o = { ...a, ...b };
+  for (const k of ['in', 'out', 'cread']) if (a[k] != null || b[k] != null) o[k] = (a[k] || 0) + (b[k] || 0);
+  if (a.est || b.est) o.est = true;
+  return o;
+}
+// The last call of a reply in stretches broke off with no count: what it brought, at 4 characters a token.
+const restUse = (chars, bodyChars) => (chars > 0 ? { in: Math.ceil(bodyChars / 4), out: Math.ceil(chars / 4), est: true } : null);
+// The Thinking levels below the one in use, to name in a notice. Model default counts as what Google
+// says it is (thinking guide, read 01/01/27): Medium on Carbon and Argon, High on the others.
+function lowerLevels(model, lvl) {
+  const o = thinkOpts(model), order = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  if (!o) return '';
+  const cur = order.indexOf(lvl || (/carbon|argon/.test(model) ? 'medium' : 'high'));
+  const xs = [...(o.off ? ['off'] : []), ...o.levels].filter((l) => order.indexOf(l) < cur), good = xs.filter((l) => l === 'low' || l === 'medium');
+  return (good.length ? good : xs).map((l) => LEVEL_NAME[l]).join(' or ');
+}
+const lessThinking = (model, lvl) => {
+  const l = lowerLevels(model, lvl);
+  return l ? `set Thinking to ${l} (click the AI's name at the top) and press Retry. Retry starts over and is billed again.` : 'pick another model or ask for less at once, and send your message again.';
+};
+// A reply that ended at its length limit: what the limit went on, and what to do next.
+function limitText(name, usage, got) {
+  const n = usage && usage.out ? ` of ${spaced(usage.out)} tokens` : '';
+  return got ? `Cut off at the length limit${n}. Thinking counts towards it.` : `No answer came: ${name} used up its whole length limit${n} on thinking. That is billed as output.`;
+}
 const carryOn = (body, carry) => ({ provider: body.provider, model: body.model, carry, ...(body.search ? { search: true } : {}) });
 // Read one reply to its end, over as many calls as it takes; take(line) gets every line of content, each
 // character once. ac-chat sends { next } while it still streams (v0.56.0): the page opens the next call
@@ -1386,9 +1428,10 @@ function readReply(body, signal, take, o = {}) {
 // this would be long and cost more"). The hand-over is free: the length costs. The amount is a floor, at
 // 4 characters a token: attached files and reasoning that ChatGPT keeps to itself are not in it.
 const charsIn = (body) => (body.system || '').length + body.messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join('')).length, 0);
-function longText(model, cin, cout, idle, stop) {
-  const c = costOf(model, Math.ceil(cin / 4), Math.ceil(cout / 4));
-  return `Long reply, still being written. The longer it gets, the more it costs${c == null ? '' : `: at least about US$${usd(c)} so far`}. ${stop}${idle > 8000 ? ` No new text for ${Math.round(idle / 1000)} s: waiting for OpenAI.` : ''}`;
+function longText(model, cin, cout, idle, stop, paid = null) {
+  // paid (v0.57.0): what the finished calls of a Gemini reply used, which is exact.
+  const c = paid ? costU(model, paid) : costOf(model, Math.ceil(cin / 4), Math.ceil(cout / 4));
+  return `Long reply, still being written. The longer it gets, the more it costs${c == null ? '' : `: at least about US$${usd(c)} so far`}. ${stop}${idle > 8000 ? ` No new text for ${Math.round(idle / 1000)} s: waiting for ${paid ? 'Google' : 'OpenAI'}.` : ''}`;
 }
 // Stop a reply at OpenAI, so that nothing more is written or billed. ac-chat does it too when it sees
 // the page go; a second time does no harm.
@@ -1433,6 +1476,7 @@ function explain(kind, prov, model) {
     case 'client_timeout': return `No answer from ${n} after 150 s.`;
     case 'video_timeout': return `${n} was still making the video after ${VIDEO_TIMEOUT_MS / 60000} minutes, so aichat gave up and cancelled it.`;
     case 'carry_timeout': return `${n} was still writing after ${CARRY_MAX_MS / 60000} minutes, so aichat stopped it. What had arrived is kept.`;
+    case 'hop_refused': return `Google would not go on with this reply, so it ends here. What had arrived is kept, and was billed. For the rest of this tab ${n} writes each reply in one call, which holds less. The details below give Google's reason.`;
     case 'carry_lost': return `${n} no longer had the rest of this reply, so it ends here. OpenAI keeps a running reply for about 10 minutes.`;
     case 'offline': return 'Could not reach the chat server. Check the internet connection, then press Retry.';
     case 'server': return 'The chat server failed. Press Retry; if it keeps failing, tell Claude the details below.';
@@ -1440,7 +1484,7 @@ function explain(kind, prov, model) {
     case 'forbidden': return 'This account may not use the chat.';
     case 'bad_request': return 'The chat sent a request the server would not take.';
     case 'empty': return `${n} sent back an empty reply.`;
-    case 'length': return `${n} (${model || 'this model'}) used up its reply room before answering. Pick a lighter model or a lower Thinking level.`;
+    case 'length': return `${n} (${model || 'this model'}) used up its whole length limit on thinking, so no answer came. The thinking was billed as output. Give it a lower Thinking level or a lighter model in Set up.`;
     case 'bad_image': return `${n} (${model || 'this model'}) did not take the image options (${imgOptsText()}). Set Size to 1K, Shape to Auto and untick Transparent background, then press Retry. The details below give ${n}'s reason.`;
     case 'no_search': return `${n} would not let ${model || 'this model'} search the web. Untick Search the web for it in Set up, or pick another ${n} model.${prov === 'anthropic' ? ' Web search can also be switched off for the whole account in the Claude Console.' : ''} The details give ${n}'s reason.`;
     case 'bad_level': return `${n} (${model || 'this model'}) does not take that Thinking level. Pick another level for it, then press Retry. The details below give ${n}'s reason.`;
@@ -2608,7 +2652,7 @@ function replyCard(e) {
   c.className = 'reply r' + e.slot + ' ' + pv(e.prov);
   c.innerHTML = '<div class="reply-head"><span class="tile sm"></span><span class="who"></span><span class="model"></span></div>' +
     '<div class="body"></div><div class="errbox" role="alert" hidden><div class="err-plain"></div><div class="err-detail mono"></div></div>' +
-    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button><button type="button" class="quiet savemd" hidden>Save .md</button><button type="button" class="quiet retry" hidden>Retry</button></div>';
+    '<div class="reply-foot"><span class="status"></span><span class="meta"></span><button type="button" class="quiet copy" hidden>Copy</button><button type="button" class="quiet savemd" hidden>Save .md</button><button type="button" class="quiet goon" hidden>Go on</button><button type="button" class="quiet retry" hidden>Retry</button></div>';
   c.querySelector('.who').textContent = e.name;
   const tl = c.querySelector('.tile'); if (pv(e.prov)) tl.classList.add(pv(e.prov)); tl.textContent = slotTile(e.prov, e.slot, / \(\d\)$/.test(e.name)); tl.setAttribute('aria-hidden', 'true');
   c.querySelector('.model').textContent = e.model;
@@ -2618,7 +2662,13 @@ function replyCard(e) {
     const slug = e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'reply';
     downloadText(`${slug}-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.md`, e.text);
   });
-  c.querySelector('.retry').addEventListener('click', () => { if (!busy()) runReply(e, e.upto, e.who); });
+  c.querySelector('.retry').addEventListener('click', () => { if (busy()) return;
+    // The Thinking level as it is set now, if this AI is still the one picked (v0.57.0): the notices say
+    // to change it and press Retry, and until then Retry sent the old level again.
+    if ($('prov' + e.slot).value === e.prov && modelOf(e.slot) === e.model) e.lvl = thinkOf(e.slot);
+    runReply(e, e.upto, e.who);
+  });
+  c.querySelector('.goon').addEventListener('click', () => { if (!busy() && e.cont) runReply(e, e.upto, e.who, e.cont); });
   e.el = c;
   return c;
 }
@@ -2651,14 +2701,23 @@ function paint(e) {
   eb.hidden = !e.error;
   eb.querySelector('.err-plain').textContent = e.error || '';
   eb.querySelector('.err-detail').textContent = e.detail ? 'Details: ' + e.detail : '';
-  e.el.querySelector('.retry').hidden = !(e.state === 'error' || e.state === 'stopped');
+  // Go on: the same reply from where Google left it, on a press only (a paid call).
+  const ended = /^(done|error|stopped)$/.test(e.state), can = ended && !!e.cont && e.cont.hop.used < HOP_CEILING - 1000;
+  e.el.querySelector('.goon').hidden = !can;
+  e.el.querySelector('.retry').hidden = !(e.state === 'error' || e.state === 'stopped' || (e.state === 'done' && e.noAnswer));
+  let next = '';
+  if (can) {
+    const most = costOf(e.model, e.cont.ctx, GO_ON_ROOM);
+    next = `Go on continues it from ${e.state === 'done' ? 'here' : 'the last full stretch'}, for ${most == null ? 'a price aichat does not know' : `at most about US$${usd(most)} more`}.`;
+  }
+  if (ended && e.noAnswer) next += `${next ? ' Or' : 'To try again,'} ${lessThinking(e.model, e.lvl)}`;
   let ex = e.el.querySelector('.extras');
   if (!ex) { ex = document.createElement('div'); ex.className = 'extras'; body.after(ex); }
   renderExtras(ex, e, false);
   let nb = e.el.querySelector('.reply > .notebox');
   if (!nb) { nb = document.createElement('div'); nb.className = 'notebox'; e.el.querySelector('.reply-foot').before(nb); }
-  const long = e.long && e.state === 'streaming' ? longText(e.model, e.long.in, e.text.length + e.think.length, performance.now() - e.lastAt, 'Stop ends it.') : '';
-  const note = [e.attNote, e.note, long, otherNote(e.others)].filter(Boolean).join(' ');
+  const long = e.long && e.state === 'streaming' ? longText(e.model, e.long.in, e.text.length + e.think.length, performance.now() - e.lastAt, 'Stop ends it.', e.long.paid) : '';
+  const note = [e.attNote, e.note, next, long, otherNote(e.others)].filter(Boolean).join(' ');
   nb.textContent = note; nb.hidden = !note;
   const meta = [];
   if (e.lvl) meta.push(e.lvl === 'off' ? 'thinking off' : `thinking ${LEVEL_NAME[e.lvl].toLowerCase()}`);
@@ -2682,13 +2741,17 @@ function toBottom() { const l = $('log'); l.scrollTop = l.scrollHeight; }
 
 // Run one AI reply. `upto` is the log length the AI may see (its own entry excluded). Every
 // way a call can end shows on the card: the answer, Stopped, or Failed with a plain reason.
-async function runReply(e, upto, who) {
+// from (v0.57.0): a Gemini reply to go on with, from the last place Google gave a token for.
+async function runReply(e, upto, who, from = null) {
   const ctl = new AbortController();
   let atOpenAI = null, tick = null; // atOpenAI: the reply's id at OpenAI while it is being written
   const omni = isOmni(e.prov, e.model);
   revokeImgs(e);
   if (e.el && e.el.querySelector('.extras')) e.el.querySelector('.extras').innerHTML = '';
-  Object.assign(e, { ctl, upto, who, text: '', imgs: [], vids: [], think: '', others: [], error: '', detail: '', note: '', usage: null, ms: null, job: null, wait: null, waitBase: 0, iid: null, long: null, lastAt: 0, billed: null });
+  Object.assign(e, { ctl, upto, who, text: '', imgs: [], vids: [], think: '', others: [], error: '', detail: '', note: '', usage: null, ms: null, job: null, wait: null, waitBase: 0, iid: null, long: null, lastAt: 0, billed: null, cont: null, noAnswer: false });
+  // paid: what the finished calls of a reply in stretches used; mark: how much had arrived by then.
+  let paid = null, mark = 0, ms0 = 0, sentBody = null;
+  if (from) { e.text = from.text; e.think = from.think; e.others = [...from.others]; paid = from.paid; mark = e.text.length + e.think.length; ms0 = from.ms; e.lvl = from.body.thinking || ''; }
   const imgBase = `${slugOf(e.name, 'reply')}-${fileStamp(new Date(e.at || Date.now()))}`;
   running.add(e); renderButtons();
   e.state = 'waiting'; paint(e);
@@ -2717,6 +2780,16 @@ async function runReply(e, upto, who) {
     if (io) body.image = io;
     const sys = systemFor(e, upto, who);
     if (sys && !omni) body.system = sys;
+    if (from) { Object.assign(body, from.body, { max_tokens: Math.min(HOP_CEILING, from.hop.used + GO_ON_ROOM), hop: from.hop }); }
+    else if (hopping(e.prov, e.model, msgs, false)) { body.hops = true; body.max_tokens = hopRoom(e.lvl, MAX_TOKENS); }
+    sentBody = body;
+    const long = () => { if (e.long) return; e.long = { in: charsIn(body) }; e.lastAt = performance.now(); tick = setInterval(repaint, 1000); repaint(); };
+    // A stretch of a Gemini reply is full: keep the place, so that nothing before it is paid for again.
+    const keep = (m) => {
+      paid = addUse(paid, m.usage); mark = e.text.length + e.think.length;
+      const { hop, ...rest } = body;
+      e.cont = { hop: m.more, body: rest, text: e.text, think: e.think, others: [...e.others], paid, ctx: (m.usage.in || 0) + (m.usage.out || 0), ms: ms0 + performance.now() - t0 };
+    };
     if (omni) {
       // Gemini Omni (v0.23.0): the video options, and the last video this AI made in this chat,
       // so a follow-up edits it (Google keeps the job for that; aichat keeps only its id, here).
@@ -2730,6 +2803,7 @@ async function runReply(e, upto, who) {
     const again = () => ({ provider: e.prov, model: e.model, job: e.job, vid: body.vid, ...(e.billed ? { billed: true } : {}) });
     const take = (m) => {
       if (m.t) { e.text += m.t; e.lastAt = performance.now(); repaint(); }
+      else if (m.more && !m.done) { keep(m); long(); e.long.paid = paid; e.lastAt = performance.now(); repaint(); return { ...body, hop: m.more }; }
       else if (m.started && !m.job) atOpenAI = m.started;
       else if (m.job) { e.job = m.job; if (m.hand) { e.waitBase = e.wait || 0; return again(); } repaint(); }
       else if (m.wait != null) { e.wait = m.wait + (e.waitBase || 0); repaint(); }
@@ -2747,7 +2821,9 @@ async function runReply(e, upto, who) {
       else if (typeof m.think === 'string') { e.think += m.think; e.lastAt = performance.now(); repaint(); }
       else if (m.other) { if (!e.others.includes(m.other)) e.others.push(m.other); repaint(); }
       else if (m.done) {
-        e.usage = m.usage; e.state = 'done'; e.job = null; atOpenAI = null;
+        if (m.more) keep(m); else { e.cont = null; paid = addUse(paid, m.usage); }
+        e.usage = paid; e.state = 'done'; e.job = null; atOpenAI = null;
+        if (body.hops && m.stop === 'length' && !m.more) hopsRefused = true;
         if (m.iid) e.iid = m.iid;
         if (m.usage && m.usage.est) e.note = 'Google gave no token count for this video, so its cost is estimated from its length and resolution.';
         const got = e.text || e.imgs.length || e.vids.length || e.others.length;
@@ -2755,7 +2831,7 @@ async function runReply(e, upto, who) {
         if (m.stop === 'novideo') e.note = 'The job finished without a video.';
         if (m.stop === 'blocked' && !got) throw new CallError('blocked', 'finish reason: blocked');
         if (m.stop === 'blocked') e.note = 'The reply was stopped by the content filter.';
-        if (m.stop === 'length') e.note = 'Cut off at the length limit.';
+        if (m.stop === 'length') { e.noAnswer = !got; e.note = limitText(e.name, e.usage, got); }
         if (!got && !e.think && !m.stop) throw new CallError('empty', 'no text in the reply');
         if (!got && e.think && !m.stop) e.note = 'It gave its reasoning but no answer.';
       }
@@ -2771,14 +2847,15 @@ async function runReply(e, upto, who) {
         revokeImgs(e); Object.assign(e, { imgs: [], vids: [], text: '', think: '', waitBase: e.wait || 0 });
         return again();
       },
-      long: () => { if (e.long) return; e.long = { in: charsIn(body) }; e.lastAt = performance.now(); tick = setInterval(repaint, 1000); repaint(); },
+      long,
       drained: () => loadMonth(),
     });
   } catch (err) {
     // A video job still running at Google when the reply stops or fails is cancelled there.
     if (e.job) { const job = e.job; e.job = null; callFn({ provider: e.prov, model: e.model, job, vid: vgenOpts, cancel: true }).catch(() => {}); }
     if (atOpenAI) carryStop(e.prov, e.model, atOpenAI);
-    if (ctl.signal.aborted) e.state = 'stopped';
+    if (paid && !e.usage) e.usage = addUse(paid, restUse(e.text.length + e.think.length - mark, charsIn(sentBody)));
+    if (ctl.signal.aborted) { e.state = 'stopped'; if (from && !e.cont) e.cont = from; }
     else {
       let kind = err.kind || 'offline';
       // Gemini answers "limit: 0" on a free-tier quota when the model is not on the free tier
@@ -2789,6 +2866,10 @@ async function runReply(e, upto, who) {
       e.error = explain(kind, e.prov, e.model);
       if (e.video && /timeout/.test(kind)) e.error += ' A long video takes Gemini a while to watch: set Video detail to Light, or paste the link again and pick a shorter part.';
       if (kind === 'video_unavailable') e.error += partHint(sentVids);
+      if (kind === 'hop_refused') { hopsRefused = true; e.cont = null; }
+      else if (from && !e.cont) e.cont = from;
+      // Time ran out while it was still thinking: the same advice as at the length limit.
+      if (/timeout/.test(kind) && e.think && !e.text) { e.error += ' It was still thinking, so no answer came.'; e.noAnswer = true; }
       e.detail = err.message && err.message !== kind ? err.message : '';
       if (kind === 'signin') renderAuth();
       if (kind === 'needs_verification') oaiNoSummary = true;
@@ -2811,7 +2892,7 @@ async function runReply(e, upto, who) {
       const chars = body.reduce((n, m) => n + (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join('')).length, 0) + (systemFor(e, upto, who) || '').length;
       e.usage = { in: Math.ceil(chars / 4), out: Math.ceil((e.text.length + e.think.length) / 4), est: true };
     }
-    e.ms = performance.now() - t0;
+    e.ms = ms0 + performance.now() - t0;
     running.delete(e);
     const stick = nearBottom(); paint(e); if (stick) toBottom();
     renderButtons();
@@ -2849,7 +2930,7 @@ function renderUsage() {
     return rows.get(k);
   };
   for (const e of screen === 'group' ? gc.messages : log) {
-    if ((e.kind !== 'ai' && e.kind !== 'pass') || !e.usage || e.usage.in == null) continue;
+    if ((e.kind !== 'ai' && e.kind !== 'pass' && e.kind !== 'error') || !e.usage || e.usage.in == null) continue;
     for (const x of useParts(e.model, e.usage)) {
       const r = row(e.prov, x.model);
       r.cin += x.in; r.cout += x.out; r.cest = r.cest || !!e.usage.est;
@@ -4699,11 +4780,16 @@ function gCleanFinal(raw, member) {
 // ---------- calling a member through ac-chat ----------
 // Videos Gemini could not watch in this group chat (private, removed): not sent again.
 const gBadVid = new Set();
+// A call that failed after it was paid for: its thinking is shown and its cost counted (v0.57.0).
+function gErrCost(m, err) {
+  if (err.usage && err.usage.in != null) { gSpend(m.model, err.usage); loadMonth(); }
+  return { ...(err.think ? { think: err.think } : {}), ...(err.usage && err.usage.in != null ? { usage: err.usage } : {}) };
+}
 async function gCall(member, messages, room = G_TOKENS, search = false) {
   const ctl = new AbortController();
   gc.ctl = ctl;
   let atOpenAI = null, tick = null, lastAt = 0; // see runReply: a long ChatGPT reply takes several calls
-  let text = '', done = null, think = '';
+  let text = '', done = null, think = '', paid = null, mark = 0; // paid, mark: as in runReply
   const imgs = [], others = [], srcs = [], queries = [];
   try {
     const lvl = thinkLevel(member.model, member.think);
@@ -4715,6 +4801,13 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
     const io = takesImgOpts(member.prov, member.model) ? imgBody() : null;
     if (io) body.image = io;
     if (search) body.search = true;
+    if (hopping(member.prov, member.model, messages, search)) { body.hops = true; body.max_tokens = hopRoom(lvl, room); }
+    const long = () => {
+      if (tick) return;
+      const inn = charsIn(body); lastAt = performance.now();
+      const show = () => { if (gc.ctl === ctl) { gc.long = longText(member.model, inn, text.length + think.length, performance.now() - lastAt, 'New chat stops it.', paid); gRenderLong(); } };
+      tick = setInterval(show, 1000); show();
+    };
     const take = (j) => {
       if (typeof j.t === 'string') { text += j.t; lastAt = performance.now(); }
       else if (j.src) { if (!srcs.some((x) => x.url === j.src.url)) srcs.push(j.src); }
@@ -4723,15 +4816,11 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
       else if (typeof j.think === 'string') { think += j.think; lastAt = performance.now(); }
       else if (j.other) { if (!others.includes(j.other)) others.push(j.other); }
       else if (j.started) atOpenAI = j.started;
-      else if (j.done) { done = j; atOpenAI = null; }
+      else if (j.more && !j.done) { paid = addUse(paid, j.usage); mark = text.length + think.length; long(); lastAt = performance.now(); return { ...body, hop: j.more }; }
+      else if (j.done) { done = { ...j, usage: addUse(paid, j.usage) }; atOpenAI = null; if (body.hops && j.stop === 'length' && !j.more) hopsRefused = true; }
     };
     await readReply(body, ctl.signal, take, {
-      long: () => {
-        if (tick) return;
-        const inn = charsIn(body); lastAt = performance.now();
-        const show = () => { if (gc.ctl === ctl) { gc.long = longText(member.model, inn, text.length + think.length, performance.now() - lastAt, 'New chat stops it.'); gRenderLong(); } };
-        tick = setInterval(show, 1000); show();
-      },
+      long,
       drained: () => loadMonth(),
     });
     if (!done) throw new CallError('server', 'the reply ended early, with no end marker');
@@ -4741,13 +4830,17 @@ async function gCall(member, messages, room = G_TOKENS, search = false) {
     // ChatGPT writes its links into the text: they move to the sources, so Max characters does not cut
     // a reply short for the length of an address.
     if (search) text = text.replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, title, url) => { if (!srcs.some((x) => x.url === url)) srcs.push({ url, title }); return title; });
-    return { text, usage: done.usage || null, imgs, think, others, srcs, queries };
+    return { text, usage: done.usage || null, imgs, think, others, srcs, queries, short: done.stop === 'length' };
   } catch (err) {
     if (atOpenAI) carryStop(member.prov, member.model, atOpenAI);
     if (ctl.signal.aborted) throw new CallError('aborted');
     const e = err instanceof CallError ? err : new CallError('offline', err && err.message);
     // What had arrived was paid for: the failure's line in the chat shows it (v0.53.0).
     if (text.trim()) e.got = ` What had arrived: ${text.trim()}`;
+    // So was its thinking (v0.57.0), and what the call is known to have used counts in the session.
+    if (e.kind === 'hop_refused') hopsRefused = true;
+    if (think.trim()) e.think = think;
+    e.usage = (done && done.usage) || (paid && addUse(paid, restUse(text.length + think.length - mark, charsIn({ system: '', messages })))) || null;
     throw e;
   } finally {
     clearInterval(tick);
@@ -4793,7 +4886,7 @@ async function gSpeak(member, closer = null) {
   let c = whole ? gCleanFinal(r.text, member) : gClean(r.text, member, gMode().lines(member));
   if (c.pass && n) c = { text: '' }; // an image alone is a message, not a pass
   const read = closer ? {} : gMode().read(member, String(r.text));
-  return { ...c, read: { ...read, ...(whole && !closer ? { whole: true } : {}), ...(keeps ? {} : { loose: true }) }, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
+  return { ...c, short: r.short, read: { ...read, ...(whole && !closer ? { whole: true } : {}), ...(keeps ? {} : { loose: true }) }, usage: r.usage, raw: r.imgs, think: r.think, others: r.others, parts: vids.filter(isPart).map(partText).join(', '), srcs: r.srcs, queries: r.queries };
 }
 
 // ---------- taking turns ----------
@@ -4851,7 +4944,7 @@ async function gLoop() {
         let kind = r.kind;
         if (kind === 'free_quota' && /\blimit: 0\b/.test(r.err.message || '')) kind = 'not_free';
         const detail = r.err.message && r.err.message !== kind ? r.err.message : '';
-        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail });
+        gAdd({ kind: 'error', ...base, text: explain(kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail, ...gErrCost(m, r.err) });
         if (kind === 'no_credit') broke.add(m.prov);
         if (kind === 'free_quota' || kind === 'video_quota') broke.add(m.prov + ':' + m.model);
         if (kind === 'model_not_found' || (kind === 'not_free' && !viaVercel(m.prov)) || kind === 'no_access') unavailable.add(m.prov + ':' + m.model);
@@ -4864,7 +4957,7 @@ async function gLoop() {
         const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
         for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); else if (!others.includes('an image the page could not read')) others.push('an image the page could not read'); }
         const extra = { think: r.think, others, parts: r.parts, ...(r.srcs.length ? { srcs: r.srcs } : {}), ...(r.queries.length ? { queries: r.queries } : {}), ...r.read };
-        gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, cut: r.cut ? gs.maxChars : 0, usage: r.usage, imgs, ...extra });
+        gAdd(r.pass ? { kind: 'pass', ...base, usage: r.usage, ...extra } : { kind: 'ai', ...base, text: r.text, cut: r.cut ? gs.maxChars : 0, ...(r.short ? { short: true } : {}), usage: r.usage, imgs, ...extra });
         if (r.usage) { loadMonth(); gSpend(m.model, r.usage); }
       }
       renderChips();
@@ -4912,7 +5005,7 @@ async function gClose(key, m) {
   let msg, note = '';
   if (r.kind === 'aborted') note = `${d.label} stopped. Press ${d.label} to make it again.`;
   else if (r.err) {
-    msg = gAdd({ kind: 'error', ...base, text: `${what} failed. ` + explain(r.kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '' });
+    msg = gAdd({ kind: 'error', ...base, text: `${what} failed. ` + explain(r.kind, m.prov, m.model) + (r.err.partHint || '') + (r.err.got || ''), detail: r.err.message && r.err.message !== r.kind ? r.err.message : '', ...gErrCost(m, r.err) });
     note = `${d.label} failed. Press ${d.label} to try again.`;
   } else if (r.pass) {
     msg = gAdd({ kind: 'error', ...base, text: `the ${what} came back empty.`, usage: r.usage });
@@ -4921,7 +5014,7 @@ async function gClose(key, m) {
     const imgs = [];
     const ib = `${slugOf(gs.groupName, 'group')}-${slugOf(m.name, 'ai')}-${fileStamp(new Date())}`;
     for (const raw of r.raw) { const im = outImage(raw, ib); if (im) imgs.push(im); }
-    msg = { kind: 'ai', ...base, text: r.text, cut: 0, usage: r.usage, imgs, think: r.think, others: [...r.others], ...(d.covers && d.covers() ? { guess: 'ask' } : {}) };
+    msg = { kind: 'ai', ...base, text: r.text, cut: 0, ...(r.short ? { short: true } : {}), usage: r.usage, imgs, think: r.think, others: [...r.others], ...(d.covers && d.covers() ? { guess: 'ask' } : {}) };
     const say = d.after ? d.after(msg) : '';
     gAdd(msg);
     if (say) gAdd({ kind: 'system', text: say, on: msg });
@@ -5184,6 +5277,7 @@ function gMsgEl(m, inner = false) {
     if (cd) { d.classList.add('gfinal'); d.querySelector('.who').insertAdjacentHTML('afterend', `<span class="crit-tag final-tag" title="${escHtml(cd.spoke)}">${escHtml(cd.tag + (m.win === 'draw' ? ': DRAW' : m.win ? `: ${m.win.toUpperCase()} WINS` : ''))}</span>`); }
     d.querySelector('.t').textContent = [m.model, m.usage && m.usage.looks ? skimText(m.usage.looks) : '', m.parts ? 'watched ' + m.parts : '', gWebText(m), quietOther(m.others), hhmm(m.ts)].filter(Boolean).join(' · ');
     if (m.cut) d.querySelector('.ghead').insertAdjacentHTML('beforeend', `<span class="cut-tag" title="The reply ran past Max characters and was cut. Raise Max characters in Set up to see more.">CUT AT ${spaced(m.cut)} CHARACTERS</span>`);
+    if (m.short) d.querySelector('.ghead').insertAdjacentHTML('beforeend', '<span class="cut-tag" title="The AI used up its length limit, which counts its thinking too, so the end of the reply is missing. A lower Thinking level in Set up leaves more room.">CUT AT THE LENGTH LIMIT</span>');
     d.querySelector('.gbub').textContent = gShownText(m);
     // Copy the whole reply as its raw text (Gary, 20/12/26), like Copy under an AI chat reply.
     if (m.text) {
@@ -5209,7 +5303,7 @@ function gMsgEl(m, inner = false) {
   if (m.detail) p.title = 'Details: ' + m.detail;
   d.appendChild(p);
   if (m.kind === 'pass' && gSrcEl(m)) d.appendChild(gSrcEl(m));
-  if (m.kind === 'pass' && (m.think || (m.others && m.others.length))) {
+  if ((m.kind === 'pass' || m.kind === 'error') && (m.think || (m.others && m.others.length))) {
     const ex = document.createElement('div'); ex.className = 'extras';
     d.appendChild(ex); renderExtras(ex, m, true);
   }
@@ -5828,7 +5922,7 @@ function gMarkdown(now = new Date()) {
   ];
   for (const m of gShown()) {
     const t = hm(new Date(m.ts));
-    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
+    const extra = [m.cut ? `cut at ${m.cut} characters` : '', m.short ? 'cut off at the length limit' : '', m.imgs && m.imgs.length ? `images: ${m.imgs.map((i) => i.name).join(', ')}` : '', gSrcNote(m, (x) => `[${x.title.replace(/[[\]]/g, '')}](${x.url})`), otherNote(m.others, true)].filter(Boolean).join('; ');
     if (m.think) lines.push(`<details><summary>${m.name}'s reasoning</summary>`, '', m.think.trim(), '', '</details>', '');
     if (gGuessLine(m)) lines.push(`*${gGuessLine(m)}*`, '');
     if (m.kind === 'ai' && (m.final || m.whole)) lines.push(`**${t} ${m.name}${m.final ? ` (${gCloserDef(m).mark})` : gMark(m)}:**`, '', m.text, ...(extra ? ['', `_(${extra})_`] : []), '');
@@ -5870,7 +5964,7 @@ function gPdf() {
         (m.text ? `<div class="text">${escHtml(m.text)}</div>` : '') + (partsLine(m.videos) ? `<div class="atts">${escHtml(partsLine(m.videos))}</div>` : '') + '</div>');
       continue;
     }
-    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', gSrcNote(m, (x) => `${x.title} (${x.url})`), otherNote(m.others, true)].filter(Boolean).join(' ');
+    const nt = [m.cut ? `Cut at ${spaced(m.cut)} characters.` : '', m.short ? 'Cut off at the length limit.' : '', gSrcNote(m, (x) => `${x.title} (${x.url})`), otherNote(m.others, true)].filter(Boolean).join(' ');
     if (m.kind === 'ai') {
       if (gGuessLine(m)) out.push(`<div class="pill">${escHtml(gGuessLine(m))}</div>`);
       out.push(`<div class="turn ai" style="--pc:${printColour(m.prov)[0]}"><div class="head">${printTile(m.prov, gLetter(m))}${escHtml(m.name)}${escHtml(gMark(m))}${m.final ? ` (${escHtml(gCloserDef(m).mark)})` : ''} <span class="meta">${escHtml(m.model)} · ${t}</span></div>` +

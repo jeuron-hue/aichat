@@ -57,6 +57,20 @@ function mockFn(body, res) {
     if (c.after === 5) return res.end(line({ t: 'three ' }) + at(9, 14));
     return res.end(line({ t: 'four.' }) + line({ done: true, usage: { in: 156, out: 9000 } }));
   }
+  // a Gemini reply in stretches (v0.57.0): gemini-4-hoplong answers in the third, -hopthink only thinks,
+  // -hopno is refused in the second, -hopnone gets no token, -hopbreak breaks off in the second
+  if (/^gemini-4-hop/.test(body.model || '')) {
+    const h = body.hop, m = body.model.slice(12), last = JSON.stringify(body.messages);
+    const more = (token, used, usage) => ({ more: { token, used, size: 14000 }, usage });
+    if (h && m === 'no') { res.writeHead(502, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'hop_refused', status: 400, message: 'gemini answered 400: Bad token.' })); }
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    if (m === 'none') return res.end(line({ think: 'Hm.' }) + line({ done: true, usage: { in: 100, out: 8000 }, stop: 'length' }));
+    if (!h) return res.end(line({ think: 'Think 1. ' }) + line(more('A', 8000, { in: 100, out: 8000 })));
+    if (h.token === 'A' && m === 'break') return res.end(line({ t: 'lost half' }));
+    if (h.token === 'A') return res.end(line({ think: 'Think 2. ' }) + line(more('B', 22000, { in: 8100, out: 14000, cread: 8000 })));
+    if (h.token === 'B' && m === 'think') return res.end(line({ think: 'Think 3.' }) + line({ done: true, stop: 'length', ...more('C', 32000, { in: 22100, out: 10000, cread: 22000 }) }));
+    return res.end(line({ t: 'The answer.' }) + line({ done: true, usage: { in: 22100, out: 500, cread: 22000 } }));
+  }
   // group chat members: a short line, [pass] for the model "passer", slow for "slowg"
   // a member that answers with an image only, its reasoning, and a part the page cannot show
   if (/^You are a member of a group chat/.test(body.system || '') && body.model === 'gpaint') {
@@ -1006,6 +1020,78 @@ const server = http.createServer((req, res) => {
   assert.deepEqual(bgs().map((b) => b.carry === true || b.carry.after), [true, 3, 3]); assert.equal(bgs().filter((b) => b.cancel).length, 0);
   ok('a next call that breaks off is opened again from the same place, not paid twice');
   assert.deepEqual(await page.evaluate(() => [carries('openai', 4000), carries('openai', 8000), carries('anthropic', 8000)]), [false, true, false]);
+
+  // ---------- a Gemini reply longer than one call (v0.57.0) ----------
+  const gem = async (id) => { await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', '__other__'); await page.fill('#custom1', id); await page.press('#custom1', 'Tab'); };
+  const hops = () => seen.slice(bg0).filter((b) => /^gemini-4-hop/.test(b.model));
+  const hcard = () => page.locator('.reply').last();
+  const foot = async () => ({ note: await hcard().locator('.notebox').last().textContent(), goon: await hcard().locator('.goon').isVisible(), retry: await hcard().locator('.retry').isVisible(), meta: await hcard().locator('.meta').textContent() });
+  await gem('gemini-4-hoplong'); bg0 = seen.length;
+  await say('a hard one');
+  assert.deepEqual(hops().map((b) => [b.hops, b.max_tokens, b.hop && b.hop.token, b.hop && b.hop.used]), [[true, 32000, undefined, undefined], [true, 32000, 'A', 8000], [true, 32000, 'B', 22000]]);
+  assert.deepEqual(hops()[1].messages, hops()[0].messages);
+  assert.deepEqual(await page.evaluate(() => { const e = log.at(-1); return [e.text, e.think, e.usage, e.error, e.note, e.cont]; }), ['The answer.', 'Think 1. Think 2. ', { in: 30300, out: 22500, cread: 30000 }, '', '', null]);
+  let ft = await foot(); assert.equal(ft.goon, false); assert.equal(ft.retry, false);
+  assert.ok((await page.evaluate(() => window.__long)).some((t) => /^Long reply, still being written\./.test(t)));
+  ok('a Gemini reply that thinks past one call goes on by itself and shows its answer, on one card');
+  assert.deepEqual(await page.evaluate(() => [usd(costU('gemini-4-neon', { in: 1e6, out: 0, cread: 1e6 })), usd(costU('gemini-helium', { in: 1e6, out: 0, cread: 1e6 })), longText('gemini-4-neon', 9, 9, 9000, 'Stop ends it.', { in: 0, out: 8000 })]),
+    ['0.1500', '0.0750', 'Long reply, still being written. The longer it gets, the more it costs: at least about US$0.1200 so far. Stop ends it. No new text for 9 s: waiting for Google.']);
+  ok("Gemini's cached input costs 5% of the model's input price");
+  // the limit goes on thinking alone: said plainly, with Go on and Retry; nothing goes on by itself
+  await gem('gemini-4-hopthink'); bg0 = seen.length;
+  await say('too hard');
+  assert.equal(hops().length, 3);
+  ft = await foot();
+  assert.match(ft.note, /^No answer came: Gemini used up its whole length limit of 32 000 tokens on thinking\. That is billed as output\. Go on continues it from here, for .* Or set Thinking to Low or Medium \(click the AI's name at the top\) and press Retry\. Retry starts over and is billed again\.$/);
+  assert.equal(ft.goon, true); assert.equal(ft.retry, true);
+  await page.evaluate(() => { PRICES['gemini-4-hopthink'] = [3, 15]; paint(log.at(-1)); });
+  assert.match((await foot()).note, /at most about US\$0\.3363 more/);
+  assert.match(await page.evaluate(() => chatMarkdown()), /No answer came/);
+  bg0 = seen.length;
+  await hcard().locator('.goon').click(); await idle();
+  assert.deepEqual(hops().map((b) => [b.max_tokens, b.hop.token]), [[48000, 'C']]);
+  assert.deepEqual(await page.evaluate(() => { const e = log.at(-1); return [e.text, e.think, e.usage, e.note]; }), ['The answer.', 'Think 1. Think 2. Think 3.', { in: 52400, out: 32500, cread: 52000 }, '']);
+  assert.equal((await foot()).goon, false);
+  ok('a limit spent on thinking says so, and Go on takes the reply further without paying for it again');
+  // Retry after a lower Thinking level sends that level
+  await gem('gemini-4-hopthink'); await say('again');
+  await pk(1); await page.selectOption('#think1', 'low'); bg0 = seen.length;
+  await hcard().locator('.retry').click(); await idle();
+  assert.deepEqual([hops()[0].thinking, hops()[0].max_tokens, 'hop' in hops()[0]], ['low', 16000, false]);
+  ok('Retry sends the Thinking level as it is set now');
+  // a call that breaks off after the first stretch keeps the place
+  await gem('gemini-4-hopbreak'); bg0 = seen.length; await say('breaks');
+  br = (await lastReplies(1))[0]; assert.match(br.err, /chat server failed/); assert.equal(hops().length, 2, 'not tried again by itself');
+  ft = await foot(); assert.equal(ft.goon, true); assert.match(ft.note, /Go on continues it from the last full stretch/);
+  assert.equal(await page.evaluate(() => log.at(-1).usage.out), 8003);
+  // Google will not go on, or gives no token: said once, then single calls for the tab
+  await gem('gemini-4-hopno'); bg0 = seen.length; await say('refused');
+  br = (await lastReplies(1))[0]; assert.match(br.err, /Google would not go on with this reply/); assert.equal((await foot()).goon, false);
+  assert.deepEqual(await page.evaluate(() => [log.at(-1).usage, hopsRefused]), [{ in: 100, out: 8000 }, true]);
+  bg0 = seen.length; await gem('gemini-4-hopnone'); await say('single');
+  assert.deepEqual([hops()[0].hops, hops()[0].max_tokens], [undefined, 16000]);
+  await page.evaluate(() => { hopsRefused = false; }); await say('no token');
+  assert.equal(await page.evaluate(() => hopsRefused), true);
+  ft = await foot(); assert.equal(ft.goon, false); assert.equal(ft.retry, true);
+  await page.evaluate(() => { hopsRefused = false; });
+  ok('a broken call keeps the place; a refused one says so and the tab goes back to single calls');
+  assert.deepEqual(await page.evaluate(() => [hopping('gemini', 'gemini-helium', [], false), hopping('gemini', 'gemini-helium', [], true), hopping('gemini', 'gemini-helium', [{ content: [{ type: 'video' }] }], false), hopping('gemini', 'gemini-nano-banana-3', [], false), hopping('gemini', 'gemini-3.5-flash', [], false), hopping('openai', 'gpt-6-luna', [], false)]), [true, false, false, false, false, false]);
+  assert.deepEqual(await page.evaluate(() => [lowerLevels('gemini-4-carbon', ''), lowerLevels('gemini-4-neon', ''), lowerLevels('claude-haiku-5-5', 'low'), lowerLevels('gpt-6-luna', 'low'), lowerLevels('mystery', '')]), ['Low', 'Low or Medium', 'Off', '', '']);
+  // Group chat: the same calls, one turn; a limit spent on thinking shows the thinking and counts its cost
+  const gh = await page.evaluate(async () => {
+    const m = (model) => ({ id: 'x', name: 'Gem', prov: 'gemini', model, persona: '' });
+    const good = await gCall(m('gemini-4-hoplong'), [{ role: 'user', content: 'hi' }]);
+    let err; try { await gCall(m('gemini-4-hopthink'), [{ role: 'user', content: 'hi' }]); } catch (e) { err = e; }
+    const n = gSession.use.length, cost = gErrCost(m('gemini-4-hopthink'), err), added = gSession.use.length - n;
+    gSession.use.length = n;
+    const pill = gMsgEl({ kind: 'error', id: 1, name: 'Gem', prov: 'gemini', model: 'x', ts: 0, text: explain('length', 'gemini', 'gemini-4-neon'), ...cost });
+    return { good: [good.text, good.think, good.usage.out, good.short], err: [err.kind, cost.think, cost.usage.out, added > 0], pill: pill.textContent };
+  });
+  assert.deepEqual(gh.good, ['The answer.', 'Think 1. Think 2. ', 22500, false]);
+  assert.deepEqual(gh.err, ['length', 'Think 1. Think 2. Think 3.', 32000, true]);
+  assert.match(gh.pill, /used up its whole length limit on thinking, so no answer came[\s\S]*Reasoning \(billed as output\)[\s\S]*Think 3/);
+  ok('Group chat: a Gemini member goes on past one call, and thinking without an answer is shown and counted');
+  await page.click('#newchat');
   await pk(1); await page.selectOption('#prov1', 'gemini'); await page.selectOption('#model1', 'gemini-4-hydrogen');
   await page.click('#newchat');
 

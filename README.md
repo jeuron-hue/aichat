@@ -240,7 +240,10 @@ Supabase's free plan stops a call after 150 s, so ac-chat ends every call at 140
 - From about a minute in, the card says that the reply is long, with its cost so far. The hand-over costs nothing; the length does. The amount leaves out attached files and thinking that ChatGPT does not show, so the real cost can be higher.
 - "No new text for 20 s: waiting for OpenAI" means the page is still connected and asking. Sometimes the live text cannot be followed any more, and the rest then comes in one piece when it is finished.
 - OpenAI says it holds the reply for about 10 minutes, then deletes it. A reply that took 11 minutes to write (30/12/26) was still there at the end, so a longer one is held at least until it is finished. aichat stops a reply after 45 minutes and keeps what had arrived.
-- Claude, Gemini, DeepSeek, Qwen, Ergo and Grok still have the 140 s limit, images and YouTube videos included. What had arrived is kept.
+- Gemini 4 and Helium also write a long reply over several calls (v0.57.0), in another way. Thinking and answer share one limit, 32,000 tokens (16,000 at Low). Each call writes a stretch, and Google gives a token to go on from. The token stays in the page, and Google says it stores nothing for it. Each call reads the earlier part again, at 5% of the input price when it is in Google's cache.
+- A Gemini reply that reaches its limit, or breaks off after the first stretch, has a **Go on** button: up to 16,000 tokens more, with the most it can cost. Go on is a paid call, so it never happens by itself. Group chat has no Go on.
+- When an AI spends its whole limit on thinking, the reply says that no answer came. Set Thinking lower and press **Retry**, which starts over and is billed again.
+- Claude, DeepSeek, Qwen, Ergo and Grok still have the 140 s limit, and so has Gemini with images, a YouTube video or a web search. What had arrived is kept.
 - Gemini Omni videos are made on Google's side, so the limit does not cut them. If the connection breaks while the video comes in, the page fetches it again; it is billed once.
 
 ## Thinking (v0.13.0)
@@ -258,7 +261,7 @@ Each AI's picker (click its chip) has a **Thinking** list, and so does each memb
 | Ergo | Low, Medium, High, Extra high, Max | No | A summary |
 
 - Thinking is billed as output, whether or not you see it. A higher level usually costs more and takes longer. Seeing the summary costs nothing extra.
-- The reply room grows with the level (up to 32,000 tokens at Max), because thinking counts against it. A very long think can still hit the chat server's 140 s limit, except with ChatGPT (see Long replies).
+- The reply room grows with the level (up to 32,000 tokens at Max), because thinking counts against it. A very long think can still hit the chat server's 140 s limit, except with ChatGPT and Gemini 4 or Helium (see Long replies).
 - OpenAI gives reasoning summaries only to verified organisations (platform.openai.com, Settings, Organization, Verify). Until then the first ChatGPT reply in a tab says so, Retry goes on without summaries, and each reply names how many reasoning tokens it used.
 - A model with no known levels (under More models, or Other model id) shows no list and runs at its own default.
 - If a model refuses a level, the reply says so: pick another level and press Retry.
