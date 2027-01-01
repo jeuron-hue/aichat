@@ -1020,7 +1020,7 @@ body.scr-group.gs-open #glog,body.scr-group.gs-open .dock{margin-right:340px}
 <script src="vendor/purify-3.4.18.min.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.57.0';
+const APP_VERSION = '0.57.1';
 const PROJECT_REF = 'nnnnonspfljdkrxstslw'; // travelboard project (Gary's decision 02/12/26)
 const SUPABASE_URL = 'https://' + PROJECT_REF + '.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uvuGUpCgEIMgWzDSBwOi8Q_56z6Us-_';
@@ -1116,6 +1116,7 @@ const PRICES = {
   'qwen4-35b-a3b': [0.06, 0.36, '2026-12-15'],
   // Claude 5.6 (launched 21/12/26; platform.claude.com pricing page, read 24/12/26): the 5.5 prices.
   'claude-opus-5-6': [4, 20, '2026-12-24'], 'claude-sonnet-5-6': [2, 10, '2026-12-24'],
+  'gemini-3.1-flash-lite-image': [0.25, 30, '2027-01-01'],
 };
 // Ergo (v0.12.0, aws.amazon.com/products/ergo/pricing on 03/12/26): Standard tier, global
 // cross-Region inference; the US-only profile costs 10% more. Cached input has its own prices in PRICES (v0.29.1).
@@ -1128,7 +1129,7 @@ const PRICES = {
 const PRICES_NOTED = new Date(2026, 11, 3); // the day the built-in list was noted
 // The day the built-in prices of Gary's picks (PROVIDERS) were last checked against the
 // providers' pricing pages. The price run sets it; a picked model's age counts from here.
-const PRICES_CHECKED = '2026-12-15';
+const PRICES_CHECKED = '2027-01-01';
 const STALE_DAYS = 45; // older prices show in the warning colour
 const PRICE_PAGES = {
   anthropic: 'https://platform.claude.com/docs/en/about-claude/pricing',
@@ -1143,7 +1144,7 @@ const PRICE_PAGES = {
 // provider's pricing page. ac-chat records the number of searches as tokens in under
 // '<model>:search'. The price run checks the fee and sets the date.
 const SEARCH_FEE = { anthropic: 10, openai: 10, gemini: 14 };
-const SEARCH_CHECKED = '2026-12-25';
+const SEARCH_CHECKED = '2027-01-01';
 const isSearchRow = (model) => /:search$/.test(model);
 // Gary's own prices from ac.prices: model -> { provider, p: [in, out], at: Date }.
 const saved = new Map();

@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.57.1, 01/01/27 1831 hrs
+- Prices of the picked models checked against the five providers' pricing pages on 01/01/27 (fortnightly scheduled run).
+- New image model priced: gemini-3.1-flash-lite-image, US$0.25 in, 30 out (image output rate) per million tokens. It shows under More models.
+
 ## v0.57.0, 01/01/27 0540 hrs
 - Gemini 4 and Helium get room to finish. A gemini-4-neon reply spent its whole limit of 16,000 tokens on thinking, cost US$0.25 and brought no answer (Gary, 01/01/27). Google counts thinking and answer against one limit, and at that reply's speed a bigger limit alone would have run into the 140 s of one call. Now a long reply is written over several calls that join up on one card, with a limit of 32,000 tokens (16,000 at Low). Google's token for going on stays in the page, and Google says it stores nothing for it.
 - The limit is a ceiling: a reply that ends sooner costs what it wrote. At the limit a reply costs about US$0.24 on Helium and Hydrogen, US$0.48 on Neon and US$0.64 on Carbon and Argon, plus the input. Each further call reads the earlier part again, at 5% of the input price when Google has it in its cache.
