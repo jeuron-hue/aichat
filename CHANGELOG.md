@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. Each heading gives the version, the date and time it was released (Singapore time, 24-hour) and what changed.
 
+## v0.57.2, 01/01/27 1837 hrs
+- Prices of the picked models checked against the five providers' pricing pages on 01/01/27 (fortnightly scheduled run).
+- New image model priced: gemini-nano-banana-2.1, US$1.5 in, 30 out (image output rate) per million tokens. It shows under More models.
+- Gemini Omni and Gemini 3 Pro Image, which the v0.57.1 check could not read, were read on Google's full pricing page: no change. The price run's instructions now name that page.
+
 ## v0.57.1, 01/01/27 1831 hrs
 - Prices of the picked models checked against the five providers' pricing pages on 01/01/27 (fortnightly scheduled run).
 - New image model priced: gemini-3.1-flash-lite-image, US$0.25 in, 30 out (image output rate) per million tokens. It shows under More models.
